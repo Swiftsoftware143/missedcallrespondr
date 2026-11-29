@@ -824,10 +824,34 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   </p>
 
   <div class="callout warning">
-    <strong>CoreSwift is the integration the call path uses</strong>
-    Every inbound call is captured as a lead in CoreSwift. The other providers in the catalogue store
-    a key for the platform's own use; they are not switches on the call flow.
+    <strong>CoreSwift is the integration the call path uses — and it has its own switch</strong>
+    A captured call, contact or MCP-created person reaches CoreSwift only while this workspace's
+    lead-sync switch is <em>on</em>. The switch is stored per workspace and is <strong>off until you
+    turn it on</strong>, so a key you pasted for a one-off test never ships your later captures.
+    The other providers in the catalogue store a key for the platform's own use; they are not
+    switches on the call flow.
   </div>
+
+  <h3>Lead sync into CoreSwift</h3>
+  <p>
+    The <strong>CoreSwift</strong> card holds three settings beside the key:
+  </p>
+  <ul>
+    <li><strong>Sync captured people</strong> — the on/off switch. Off (the default) means a capture
+      stays in this app and nothing is sent anywhere; the lead shows no sync status at all.</li>
+    <li><strong>List</strong> — the CoreSwift list every captured person joins. Pick it from the
+      list the hub returns for your key; leaving it empty still delivers the contact, just not onto
+      a list.</li>
+    <li><strong>Extra tags</strong> — tag names applied to every synced person, on top of the tags the
+      capture itself carries. The capture's own tags are never renamed: the tag that describes what
+      the person responded to is the tag that lands in CoreSwift.</li>
+  </ul>
+  <p>
+    Every captured row shows the outcome of its own push: <em>pushed</em> with the time, <em>failed</em>
+    with CoreSwift's reason, or <em>skipped</em> when there is nothing to identify the person or the
+    address is a test address. A failure is kept, queued and retried with a growing delay — the capture
+    is never lost, and a key CoreSwift refuses keeps retrying hourly until you reconnect it.
+  </p>
 
   <!-- Settings -->
   <h2 id="settings">Profile &amp; Account</h2>
