@@ -87,12 +87,17 @@ pub async fn create(
     // `leads.email` is a real send target downstream (export, campaign, the WorkflowSwift hand-off):
     // a stored `not-an-email` is a guaranteed bounce against the sending domain. Empty stays legal.
     check_deliverable_email(req.email.as_deref())?;
+    // Arbitrary form answers (object or absent; anything else is refused in words). These ride
+    // through to CoreSwift as `fields` (kanban t_19e2157f).
+    let custom_fields =
+        crate::handlers::coreswift_external::capture_fields(req.custom_fields.as_ref())
+            .map_err(AppError::BadRequest)?;
     crate::features::enforce_feature_limit(&state.pool, claims.aid, "max_leads", "Leads").await?;
     let id = Uuid::new_v4();
     let now = chrono::Utc::now();
     sqlx::query(
-        "INSERT INTO leads (id, tenant_id, name, phone, email, source, status, notes, tags, call_id, created_at, updated_at) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+        "INSERT INTO leads (id, tenant_id, name, phone, email, source, status, notes, tags, call_id, custom_fields, created_at, updated_at) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
     )
     .bind(id)
     .bind(claims.aid)
@@ -104,6 +109,7 @@ pub async fn create(
     .bind(&req.notes)
     .bind(&req.tags)
     .bind(req.call_id)
+    .bind(serde_json::Value::Object(custom_fields.clone()))
     .bind(now)
     .bind(now)
     .execute(&state.pool)
@@ -128,7 +134,7 @@ pub async fn create(
             tags: item.tags.clone().unwrap_or_default(),
             source: Some(item.source.clone()),
             list_id: None,
-            fields: serde_json::Map::new(),
+            fields: custom_fields,
         },
     );
 
@@ -211,9 +217,21 @@ pub async fn update(
     // lead_handler.rs:592). Re-checking the row's existing value would block an unrelated edit on a
     // lead captured before this guard — and the UPDATE keeps that value either way, untouched.
     check_deliverable_email(req.email.as_deref())?;
+    // Arbitrary form answers (object or absent; anything else is refused in words).
+    let custom_fields = match req.custom_fields.as_ref() {
+        None => None,
+        Some(v) => Some(
+            crate::handlers::coreswift_external::capture_fields(Some(v))
+                .map_err(AppError::BadRequest)?,
+        ),
+    };
+    let custom_fields_value = match custom_fields {
+        Some(map) => serde_json::Value::Object(map),
+        None => existing.custom_fields.clone(),
+    };
     let now = chrono::Utc::now();
     sqlx::query(
-        "UPDATE leads SET name=$1, phone=$2, email=$3, source=$4, status=$5, notes=$6, tags=$7, call_id=$8, updated_at=$9 WHERE id=$10",
+        "UPDATE leads SET name=$1, phone=$2, email=$3, source=$4, status=$5, notes=$6, tags=$7, call_id=$8, custom_fields=$9, updated_at=$10 WHERE id=$11",
     )
     .bind(req.name.as_ref().unwrap_or(&existing.name))
     .bind(req.phone.as_ref().or(existing.phone.as_ref()))
@@ -223,6 +241,7 @@ pub async fn update(
     .bind(req.notes.as_ref().or(existing.notes.as_ref()))
     .bind(req.tags.as_ref().or(existing.tags.as_ref()))
     .bind(req.call_id.or(existing.call_id))
+    .bind(custom_fields_value)
     .bind(now)
     .bind(id)
     .execute(&state.pool)

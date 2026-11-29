@@ -20,12 +20,15 @@ Scenarios (each prints PASS/FAIL):
   MANUAL     — a manual push carrying fields.company_size=999 lands on the hub as the auto-created
                custom field "Employee Count" = 999, while the rule aimed at `company` does NOT
                overwrite the company the caller supplied.
-  CAPTURE    — a contact created through POST /api/v1/contacts, then given the custom-field answer
-               company_size=999, lands `field:company_size` on the hub as "Employee Count" = 999 and
-               keeps the capture's own company.
+  CAPTURE_LEADS    — POST /api/v1/leads with custom_fields {"company_size":6363} lands the hub
+                     contact's "Employee Count" = 6363 AND the lead row's jsonb holds 6363.
+  CAPTURE_CONTACTS — POST /api/v1/contacts with custom_fields {"company_size":6464} lands the hub
+                     field = 6464 AND auto-creates the company_size definition + value (the editor's
+                     `field:` dropdown will list it).
+  REFUSAL          — a non-object custom_fields answers 400 in words; an unknown key is accepted.
 
-The capture door skips the `probe-*@swiftsoftware.com` harness class, so the CAPTURE arm uses a
-non-harness address.
+The capture doors skip reserved/harness addresses, so the capture arms use non-harness proof
+domains.
 
 Usage: python3 scripts/verify-coreswift-mapping.py
 Run from the app repo root. Exit 0 only if every check passes; always drops its scratch DBs.
@@ -399,37 +402,87 @@ def main():
     check("MANUAL: company kept the capture's own value (mapping never overwrites)",
           hub_company(manual_email) == "Captured Co", f"company={hub_company(manual_email)!r}")
 
-    # ── CAPTURE (the automatic door) ─────────────────────────────────────────
-    # NOT a probe-*@swiftsoftware.com address: this app deliberately keeps that harness class out of
-    # the hub, so a capture there could never prove the fold.
-    cap_email = f"{PROBE_EMAIL_PREFIX}-capture@probe-t-5bd8a3ab-proof.com"
+    # ── CAPTURE (the one-shot doors) ─────────────────────────────────────────
+    # Arm a single mapping so the capture arms prove field:company_size -> "Employee Count".
+    code, resp = http("PUT", sync_url, token, {
+        "enabled": True, "list_id": "", "tags": [], "mapping": [
+            {"from": "field:company_size", "to": "Employee Count"},
+        ],
+    })
+    check("CAPTURE: single-rule mapping armed", code == 200, f"code={code}")
+
+    # CAPTURE_LEADS: POST /api/v1/leads with custom_fields {"company_size":6363}.
+    lead_email = f"{PROBE_EMAIL_PREFIX}-lead@probe-t-19e2157f-proof.com"
+    code, lead = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Lead One-Shot",
+        "phone": "+13055550144",
+        "email": lead_email,
+        "source": "probe",
+        "custom_fields": {"company_size": 6363},
+    })
+    lead_id = lead.get("id") if isinstance(lead, dict) else None
+    check("CAPTURE_LEADS: lead create with custom_fields answers 200", code == 200 and lead_id,
+          f"code={code} resp={lead}")
+    got = wait_for(lambda: hub_field(lead_email, "Employee Count"), 40)
+    check("CAPTURE_LEADS: field:company_size landed as hub field 'Employee Count' = 6363",
+          got == "6363", f"value={got!r}")
+    lead_jsonb = psql(spoke_copy,
+                      f"SELECT coalesce(custom_fields->>'company_size','') FROM leads WHERE id = '{lead_id}'") if lead_id else ""
+    check("CAPTURE_LEADS: the lead row's jsonb holds the answer", lead_jsonb == "6363",
+          f"jsonb={lead_jsonb!r}")
+
+    # CAPTURE_CONTACTS: POST /api/v1/contacts with custom_fields {"company_size":6464}.
+    # Make the auto-create assertion deterministic: remove any pre-existing company_size definition
+    # from the scratch copy (this is a COPY, never the live database).
+    psql(spoke_copy,
+         "DELETE FROM contact_field_values WHERE field_id IN "
+         f"(SELECT id FROM contact_custom_fields WHERE tenant_id='{aid}' AND lower(field_name)='company_size')")
+    psql(spoke_copy,
+         f"DELETE FROM contact_custom_fields WHERE tenant_id='{aid}' AND lower(field_name)='company_size'")
+    pre = psql(spoke_copy,
+               f"SELECT count(*) FROM contact_custom_fields WHERE tenant_id='{aid}' AND lower(field_name)='company_size'")
+    cap_email = f"{PROBE_EMAIL_PREFIX}-contact@probe-t-19e2157f-proof.com"
     code, contact = http("POST", f"{spoke_base}/api/v1/contacts", token, {
-        "name": "Probe Capture",
-        "phone": "+13055550143",
+        "name": "Probe Contact One-Shot",
+        "phone": "+13055550145",
         "email": cap_email,
-        "company": "Capture Co",
-        "tags": ["Mapping Probe"],
+        "company": "One-Shot Co",
+        "custom_fields": {"company_size": 6464},
     })
     contact_id = contact.get("id") if isinstance(contact, dict) else None
-    check("CAPTURE: contact create answers 200", code == 200 and contact_id,
+    check("CAPTURE_CONTACTS: contact create with custom_fields answers 200", code == 200 and contact_id,
           f"code={code} resp={contact}")
+    got = wait_for(lambda: hub_field(cap_email, "Employee Count"), 40)
+    check("CAPTURE_CONTACTS: field:company_size landed as hub field 'Employee Count' = 6464",
+          got == "6464", f"value={got!r}")
+    post_def = psql(spoke_copy,
+                    f"SELECT count(*) FROM contact_custom_fields WHERE tenant_id='{aid}' AND lower(field_name)='company_size'")
+    check("CAPTURE_CONTACTS: company_size definition auto-created",
+          pre == "0" and post_def == "1", f"pre={pre} post={post_def}")
+    if contact_id:
+        val = psql(spoke_copy,
+                   "SELECT coalesce(v.value,'') FROM contact_field_values v "
+                   "JOIN contact_custom_fields f ON f.id = v.field_id "
+                   f"WHERE v.contact_id = '{contact_id}' AND lower(f.field_name) = 'company_size'")
+    else:
+        val = ""
+    check("CAPTURE_CONTACTS: contact_field_values holds the answer", val == "6464", f"value={val!r}")
 
-    code, fld = http("POST", f"{spoke_base}/api/v1/contacts/custom-fields", token,
-                     {"field_name": "company_size", "field_type": "text"})
-    field_id = fld.get("id") if isinstance(fld, dict) else None
-    check("CAPTURE: custom field company_size defined", code == 200 and field_id,
-          f"code={code} resp={fld}")
-
-    if contact_id and field_id:
-        code, resp = http("PUT", f"{spoke_base}/api/v1/contacts/{contact_id}/fields/{field_id}",
-                          token, {"value": "999"})
-        check("CAPTURE: custom-field answer saved (re-push)", code == 200,
-              f"code={code} resp={resp}")
-        got = wait_for(lambda: hub_field(cap_email, "Employee Count"), 40)
-        check("CAPTURE: field:company_size landed as hub field 'Employee Count' = 999",
-              got == "999", f"value={got!r}")
-        check("CAPTURE: company kept the capture's own value",
-              hub_company(cap_email) == "Capture Co", f"company={hub_company(cap_email)!r}")
+    # REFUSAL: a non-object custom_fields is a 400 in words; unknown keys are data, not an error.
+    code, resp = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Refusal",
+        "phone": "+13055550146",
+        "custom_fields": [1, 2],
+    })
+    check("REFUSAL: a non-object custom_fields answers 400 in words",
+          code == 400 and "custom_fields" in json.dumps(resp), f"code={code} resp={resp}")
+    code, resp = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Unknown Key",
+        "phone": "+13055550147",
+        "custom_fields": {"totally_new_key": "x"},
+    })
+    check("REFUSAL: an unknown key is accepted (data, not an error)", code == 200,
+          f"code={code} resp={resp}")
 
     # ── teardown ─────────────────────────────────────────────────────────────
     for proc in (spoke_proc, hub_proc):

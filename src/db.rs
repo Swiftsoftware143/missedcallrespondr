@@ -608,6 +608,15 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000072_coreswift_sync_default_backfill",
             include_str!("../migrations/000072_coreswift_sync_default_backfill.sql"),
         ),
+        // Every person-capture door carries arbitrary form answers (kanban t_19e2157f): a captured
+        // lead/contact keeps its exact answers in a `custom_fields` jsonb even where no per-workspace
+        // field definition exists. Fully idempotent (ADD COLUMN IF NOT EXISTS) because this runner
+        // replays every file each boot with no ledger, and `include_str!` of a brand-new file is
+        // also what forces the rebuild to embed the new .sql.
+        (
+            "000073_capture_custom_fields",
+            include_str!("../migrations/000073_capture_custom_fields.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {

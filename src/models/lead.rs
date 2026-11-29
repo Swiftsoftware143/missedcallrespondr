@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -15,6 +16,9 @@ pub struct Lead {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub call_id: Option<Uuid>,
+    /// Arbitrary form answers carried on the capture (kanban t_19e2157f), kept verbatim.
+    #[serde(default)]
+    pub custom_fields: Value,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -29,6 +33,9 @@ pub struct CreateLeadRequest {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub call_id: Option<Uuid>,
+    /// Arbitrary form answers (a JSON object, or absent). Anything else is a 400.
+    #[serde(default)]
+    pub custom_fields: Option<Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -41,4 +48,7 @@ pub struct UpdateLeadRequest {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub call_id: Option<Uuid>,
+    /// Arbitrary form answers (a JSON object, or absent). Anything else is a 400.
+    #[serde(default)]
+    pub custom_fields: Option<Value>,
 }

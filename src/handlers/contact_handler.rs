@@ -167,6 +167,11 @@ pub async fn create_contact(
         req.tags.as_ref(),
     )?;
 
+    // Arbitrary form answers (object or absent; anything else is refused in words).
+    let custom_fields =
+        crate::handlers::coreswift_external::capture_fields(req.custom_fields.as_ref())
+            .map_err(AppError::BadRequest)?;
+
     features::enforce_feature_limit(&state.pool, claims.aid, "max_contacts", "Contacts").await?;
 
     // Check for duplicate email within tenant
@@ -194,7 +199,7 @@ pub async fn create_contact(
     let now = chrono::Utc::now().naive_utc();
 
     sqlx::query(
-        "INSERT INTO contacts (id, name, phone, email, company, notes, tags, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        "INSERT INTO contacts (id, name, phone, email, company, notes, tags, tenant_id, custom_fields, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
     )
     .bind(id)
     .bind(&req.name)
@@ -204,6 +209,7 @@ pub async fn create_contact(
     .bind(&req.notes)
     .bind(&req.tags)
     .bind(claims.aid)
+    .bind(serde_json::Value::Object(custom_fields.clone()))
     .bind(now)
     .bind(now)
     .execute(&state.pool)
@@ -213,6 +219,16 @@ pub async fn create_contact(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
+
+    // Persist the one-shot answers into the field store BEFORE the push (kanban t_19e2157f), so the
+    // capture's `field:` answers ride along on the very push that delivers the contact.
+    crate::handlers::coreswift_external::persist_contact_capture_fields(
+        &state.pool,
+        claims.aid,
+        id,
+        &custom_fields,
+    )
+    .await?;
 
     // Activity feed (best-effort): a captured contact shows on the customer's dashboard.
     crate::activity::contact_created(
@@ -290,6 +306,15 @@ pub async fn update_contact(
         req.tags.as_ref(),
     )?;
 
+    // Arbitrary form answers (object or absent; anything else is refused in words).
+    let custom_fields = match req.custom_fields.as_ref() {
+        None => None,
+        Some(v) => Some(
+            crate::handlers::coreswift_external::capture_fields(Some(v))
+                .map_err(AppError::BadRequest)?,
+        ),
+    };
+
     let existing =
         sqlx::query_as::<_, Contact>("SELECT * FROM contacts WHERE id = $1 AND tenant_id = $2")
             .bind(id)
@@ -317,6 +342,18 @@ pub async fn update_contact(
         .bind(id)
         .fetch_one(&state.pool)
         .await?;
+
+    // Persist one-shot answers before the re-push (kanban t_19e2157f), so a `field:` answer supplied
+    // on an update rides along on the push that follows.
+    if let Some(map) = &custom_fields {
+        crate::handlers::coreswift_external::persist_contact_capture_fields(
+            &state.pool,
+            item.tenant_id,
+            item.id,
+            map,
+        )
+        .await?;
+    }
 
     // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery. A
     // contact whose tags change is re-pushed with the new tags — but only when the switch is ON.

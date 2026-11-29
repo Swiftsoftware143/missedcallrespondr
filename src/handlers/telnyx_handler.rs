@@ -714,6 +714,21 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     //        delivery. This is the REAL missed-call capture path, so the push happens
     //        automatically — but only when the workspace's switch is ON. OFF (or absent) means
     //        the caller stays local. Fire-and-forget, never in the call-control request path.
+    // A provider event that carries its own arbitrary answers rides them through as `fields`
+    // (kanban t_19e2157f). Telnyx wraps an event in `data`, so look for `custom_fields` at the top
+    // level first, then under `data`. Absent -> an empty map, exactly as before.
+    let mut capture_custom_fields = serde_json::Map::new();
+    if let Some(obj) = body
+        .get("custom_fields")
+        .and_then(|v| v.as_object())
+        .or_else(|| {
+            body.get("data")
+                .and_then(|d| d.get("custom_fields"))
+                .and_then(|v| v.as_object())
+        })
+    {
+        capture_custom_fields = obj.clone();
+    }
     crate::handlers::coreswift_external::spawn_lead_push(
         state.pool.clone(),
         tenant_id,
@@ -726,7 +741,7 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
             tags: vec![],
             source: Some("missed_call".to_string()),
             list_id: None,
-            fields: serde_json::Map::new(),
+            fields: capture_custom_fields,
         },
     );
 

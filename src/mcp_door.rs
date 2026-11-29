@@ -304,6 +304,21 @@ fn opt_tags(args: &Value) -> Result<Option<Vec<String>>, ToolError> {
     }
 }
 
+/// An optional `custom_fields` object (`leads.custom_fields` / `contacts.custom_fields` jsonb). A
+/// non-object value is refused in words, so a machine caller cannot silently lose its answers.
+fn opt_object(
+    args: &Value,
+    key: &str,
+) -> Result<Option<serde_json::Map<String, Value>>, ToolError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(obj)) => Ok(Some(obj.clone())),
+        Some(_) => Err(ToolError::Invalid(format!(
+            "`{key}` must be an object of key/value answers"
+        ))),
+    }
+}
+
 /// An optional json field, serialized for a `::jsonb` bind.
 fn opt_json(args: &Value, key: &str) -> Result<Option<String>, ToolError> {
     match args.get(key) {
@@ -596,8 +611,8 @@ const SQL_SUPPRESSIONS: &str = "SELECT s.id::text AS id, s.address, s.mail_class
 // that answers not_found.
 
 const SQL_CREATE_CONTACT: &str = "INSERT INTO contacts \
-        (id, tenant_id, name, phone, email, company, notes, tags, created_at, updated_at) \
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) RETURNING id::text";
+        (id, tenant_id, name, phone, email, company, notes, tags, custom_fields, created_at, updated_at) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()) RETURNING id::text";
 
 const SQL_UPDATE_CONTACT: &str = "UPDATE contacts SET name = COALESCE($3, name), \
         phone = COALESCE($4, phone), email = COALESCE($5, email), company = COALESCE($6, company), \
@@ -748,8 +763,8 @@ const SQL_CUSTOM_FIELDS: &str = "SELECT f.id::text AS id, f.field_name, f.field_
 // ── agent-parity writes (kanban t_8df5d174) ──────────────────────────────────────────────────────
 
 const SQL_CREATE_LEAD: &str = "INSERT INTO leads \
-        (id, tenant_id, name, phone, email, source, status, notes, tags, call_id, created_at, updated_at) \
-        VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'call'), COALESCE($7, 'new'), $8, $9, $10, now(), now()) \
+        (id, tenant_id, name, phone, email, source, status, notes, tags, call_id, custom_fields, created_at, updated_at) \
+        VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'call'), COALESCE($7, 'new'), $8, $9, $10, $11, now(), now()) \
         RETURNING id::text";
 
 const SQL_UPDATE_LEAD: &str = "UPDATE leads SET name = COALESCE($3, name), \
@@ -1329,8 +1344,8 @@ pub fn registry(pool: PgPool) -> Registry {
                 "Create contact",
                 "Create one contact in this workspace. The tenant is the caller's own — no account \
                  argument exists, so a contact can never be written into another workspace. Returns \
-                 the new contact's id. `name` and `phone` are required; `email`, `company`, `notes` \
-                 and `tags` are optional.",
+                 the new contact's id. `name` and `phone` are required; `email`, `company`, `notes`, \
+                 `tags` and `custom_fields` (an object of arbitrary answers) are optional.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -1339,7 +1354,8 @@ pub fn registry(pool: PgPool) -> Registry {
                         "email": str_prop("Email address"),
                         "company": str_prop("Company"),
                         "notes": str_prop("Free-text notes (untrusted staff text)"),
-                        "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags" }
+                        "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags" },
+                        "custom_fields": { "type": "object", "description": "Arbitrary form answers (key/value); auto-created as custom fields" }
                     },
                     "required": ["name", "phone"],
                     "additionalProperties": false
@@ -1357,6 +1373,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let company = opt_str(&args, "company")?;
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
+                        let custom_fields = opt_object(&args, "custom_fields")?.unwrap_or_default();
                         // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
                         let name_p = name.clone();
                         let phone_p = phone.clone();
@@ -1374,10 +1391,23 @@ pub fn registry(pool: PgPool) -> Registry {
                                 .bind(company)
                                 .bind(notes)
                                 .bind(tags)
+                                .bind(Value::Object(custom_fields.clone()))
                                 .fetch_optional(&pool)
                                 .await,
                             "create contact",
                         )?;
+                        // Persist one-shot answers into the field store (kanban t_19e2157f) so the
+                        // mapping editor's `field:` dropdown lists them.
+                        if !custom_fields.is_empty() {
+                            crate::handlers::coreswift_external::persist_contact_capture_fields(
+                                &pool,
+                                tenant,
+                                id,
+                                &custom_fields,
+                            )
+                            .await
+                            .map_err(|e| db_error("persist contact capture fields", e))?;
+                        }
                         // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns
                         // CoreSwift delivery. OFF (or absent) means the capture stays local.
                         crate::handlers::coreswift_external::spawn_lead_push(
@@ -1392,7 +1422,7 @@ pub fn registry(pool: PgPool) -> Registry {
                                 tags: tags_p.unwrap_or_default(),
                                 source: Some("mcp".to_string()),
                                 list_id: None,
-                                fields: serde_json::Map::new(),
+                                fields: custom_fields,
                             },
                         );
                         Ok(json!({ "id": new_id }))
@@ -2473,8 +2503,8 @@ pub fn registry(pool: PgPool) -> Registry {
                 "Create lead",
                 "Create one lead in this workspace. The tenant is the caller's own — no account \
                  argument exists, so a lead can never be written into another workspace. `name` is \
-                 required; `phone`, `email`, `source`, `status`, `notes`, `tags` and `call_id` are \
-                 optional. Returns the lead's id.",
+                 required; `phone`, `email`, `source`, `status`, `notes`, `tags`, `call_id` and \
+                 `custom_fields` (an object of arbitrary answers) are optional. Returns the lead's id.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -2485,7 +2515,8 @@ pub fn registry(pool: PgPool) -> Registry {
                         "status": str_prop("Lead status, default 'new'"),
                         "notes": str_prop("Free-text notes (untrusted staff text)"),
                         "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags" },
-                        "call_id": str_prop("Inbound call this lead came from")
+                        "call_id": str_prop("Inbound call this lead came from"),
+                        "custom_fields": { "type": "object", "description": "Arbitrary form answers (key/value)" }
                     },
                     "required": ["name"],
                     "additionalProperties": false
@@ -2505,6 +2536,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
                         let call_id = opt_uuid(&args, "call_id")?;
+                        let custom_fields = opt_object(&args, "custom_fields")?.unwrap_or_default();
                         // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
                         let name_p = name.clone();
                         let phone_p = phone.clone();
@@ -2524,6 +2556,7 @@ pub fn registry(pool: PgPool) -> Registry {
                                 .bind(notes)
                                 .bind(tags)
                                 .bind(call_id)
+                                .bind(Value::Object(custom_fields.clone()))
                                 .fetch_optional(&pool)
                                 .await,
                             "create lead",
@@ -2542,7 +2575,7 @@ pub fn registry(pool: PgPool) -> Registry {
                                 tags: tags_p.unwrap_or_default(),
                                 source: Some(source_p.unwrap_or_else(|| "call".to_string())),
                                 list_id: None,
-                                fields: serde_json::Map::new(),
+                                fields: custom_fields,
                             },
                         );
                         Ok(json!({ "id": new_id }))

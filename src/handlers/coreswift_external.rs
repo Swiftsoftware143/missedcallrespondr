@@ -610,6 +610,100 @@ fn apply_mapping(obj: &mut serde_json::Map<String, Value>, settings: &SyncSettin
     }
 }
 
+/// Normalize a `custom_fields` capture into a key/value map. Absent or `null` yields an empty map; a
+/// JSON object yields its entries; anything else is refused with a sentence the caller can read. This
+/// is the ONE shape every person-capture door validates with, so a non-object answer is a 400 in
+/// words everywhere rather than a silent drop.
+pub fn capture_fields(v: Option<&Value>) -> Result<serde_json::Map<String, Value>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(serde_json::Map::new()),
+        Some(Value::Object(obj)) => Ok(obj.clone()),
+        Some(_) => Err("`custom_fields` must be a JSON object of key/value answers".to_string()),
+    }
+}
+
+/// Persist one capture's arbitrary answers on a contact: each answer lands in BOTH the contact's own
+/// `custom_fields` jsonb (the raw value, type preserved) AND the per-workspace custom-field store
+/// (`contact_custom_fields` definition + `contact_field_values` value), so a captured answer appears
+/// in the console grid AND in the mapping editor's `field:` dropdown. A definition is auto-created
+/// when absent; `null` answers are skipped; non-string scalars are rendered as text.
+pub async fn persist_contact_capture_fields(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    contact_id: Uuid,
+    map: &serde_json::Map<String, Value>,
+) -> Result<(), sqlx::Error> {
+    if map.is_empty() {
+        return Ok(());
+    }
+    // Fold the raw answers into the contact's jsonb (merge, never overwrite — a later capture of a
+    // different key must not drop the earlier one).
+    sqlx::query(
+        "UPDATE contacts SET custom_fields = custom_fields || $2, updated_at = now() WHERE id = $1",
+    )
+    .bind(contact_id)
+    .bind(Value::Object(map.clone()))
+    .execute(pool)
+    .await?;
+
+    for (key, value) in map {
+        if value.is_null() {
+            continue;
+        }
+        let field_name = key.trim().to_string();
+        if field_name.is_empty() {
+            continue;
+        }
+        // Value rendering: a JSON string as-is; number/bool to_string(); object/array as JSON text.
+        let rendered = match value {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            Value::Array(_) | Value::Object(_) => value.to_string(),
+            Value::Null => continue,
+        };
+        // Ensure the per-tenant definition exists (case-insensitive match on the name, as the
+        // console's field store treats it), creating it as a plain non-required text field in
+        // display order 0.
+        let field_id: Uuid = match sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM contact_custom_fields \
+             WHERE tenant_id = $1 AND lower(field_name) = lower($2)",
+        )
+        .bind(tenant_id)
+        .bind(&field_name)
+        .fetch_optional(pool)
+        .await?
+        {
+            Some(id) => id,
+            None => {
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "INSERT INTO contact_custom_fields \
+                     (id, tenant_id, field_name, field_type, is_required, field_order, created_at) \
+                     VALUES ($1, $2, $3, 'text', false, 0, now())",
+                )
+                .bind(id)
+                .bind(tenant_id)
+                .bind(&field_name)
+                .execute(pool)
+                .await?;
+                id
+            }
+        };
+        sqlx::query(
+            "INSERT INTO contact_field_values (contact_id, field_id, value, updated_at) \
+             VALUES ($1, $2, $3, now()) \
+             ON CONFLICT (contact_id, field_id) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        )
+        .bind(contact_id)
+        .bind(field_id)
+        .bind(&rendered)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
 /// The workspace's custom-field VALUES for one contact, in the hub's `fields` shape.
 ///
 /// WHY: the mapping's `field:<key>` sources have to come from somewhere. In FunnelSwift they are a
@@ -617,11 +711,41 @@ fn apply_mapping(obj: &mut serde_json::Map<String, Value>, settings: &SyncSettin
 /// fills in (`contact_custom_fields` + `contact_field_values`), so the same Zapier mapping works
 /// without inventing a second store. Only NON-EMPTY values ride along — an unanswered field must not
 /// overwrite anything downstream. A read error returns nothing (the capture still pushes).
+///
+/// A contact's own raw capture answers (`contacts.custom_fields` jsonb, kanban t_19e2157f) are folded
+/// in FIRST so a one-shot capture is not lost even where no definition exists; the per-field store
+/// wins on a name clash, so a defined field is the answer of record.
 pub async fn contact_extra_fields(
     db: &PgPool,
     tenant_id: Uuid,
     contact_id: Uuid,
 ) -> serde_json::Map<String, Value> {
+    let mut out = serde_json::Map::new();
+
+    // 1. The contact row's own raw capture answers (`custom_fields` jsonb).
+    let raw: Result<Option<Value>, sqlx::Error> =
+        sqlx::query_scalar("SELECT custom_fields FROM contacts WHERE id = $1")
+            .bind(contact_id)
+            .fetch_optional(db)
+            .await;
+    match raw {
+        Ok(Some(Value::Object(obj))) => {
+            for (name, value) in obj {
+                let name = name.trim();
+                if name.is_empty() || value.is_null() {
+                    continue;
+                }
+                out.insert(name.to_string(), value);
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(
+            %contact_id,
+            "coreswift push: contact custom_fields jsonb unreadable, pushing without it: {e}"
+        ),
+    }
+
+    // 2. The per-workspace field VALUES (win over the raw jsonb on a name clash).
     let rows: Result<Vec<(String, String)>, sqlx::Error> = sqlx::query_as(
         "SELECT ccf.field_name, cfv.value FROM contact_field_values cfv \
          JOIN contact_custom_fields ccf ON ccf.id = cfv.field_id \
@@ -632,7 +756,6 @@ pub async fn contact_extra_fields(
     .bind(tenant_id)
     .fetch_all(db)
     .await;
-    let mut out = serde_json::Map::new();
     match rows {
         Ok(rows) => {
             for (name, value) in rows {

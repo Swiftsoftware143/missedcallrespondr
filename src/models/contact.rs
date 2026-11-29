@@ -1,5 +1,6 @@
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -13,6 +14,9 @@ pub struct Contact {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub tenant_id: Uuid,
+    /// Arbitrary form answers carried on the capture (kanban t_19e2157f), kept verbatim.
+    #[serde(default)]
+    pub custom_fields: Value,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }
@@ -25,6 +29,9 @@ pub struct CreateContactRequest {
     pub company: Option<String>,
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
+    /// Arbitrary form answers (a JSON object, or absent). Anything else is a 400.
+    #[serde(default)]
+    pub custom_fields: Option<Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,4 +42,7 @@ pub struct UpdateContactRequest {
     pub company: Option<String>,
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
+    /// Arbitrary form answers (a JSON object, or absent). Anything else is a 400.
+    #[serde(default)]
+    pub custom_fields: Option<Value>,
 }
