@@ -2604,12 +2604,21 @@ const Tickets = () => {
 // pinned first as the upgrade path. Keys are BYOK per tenant: stored via
 // POST /api/v1/provider-keys, masked on read, never rendered raw.
 const Integrations = () => {
-  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false });
+  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null });
   const load = async () => {
     try { const p = await API.get('/available-providers'); st.providers = Array.isArray(p) ? p : (p.providers || []); }
     catch (e) { st.error = 'Could not load providers: ' + e.message; }
     try { const k = await API.get('/provider-keys'); st.keys = Array.isArray(k) ? k : (k.keys || []); } catch (e) { st.keys = []; }
     try { st.hubStatus = await API.get('/integrations/coreswift/status'); } catch (e) { st.hubStatus = null; }
+    // The workspace's OWN lead-sync switch (kanban t_92edf064): the same document the capture doors
+    // read, so the screen shows the real state instead of guessing. Absent reads as off.
+    const hs = st.hubStatus || {};
+    st.hubSync = { enabled: !!(hs.sync && hs.sync.enabled), list_id: (hs.sync && hs.sync.list_id) || '', tags: (((hs.sync && hs.sync.tags) || []).join(', ')) };
+    st.hubLists = [];
+    if (hs.connected) {
+      try { const l = await API.get('/integrations/coreswift/lists'); st.hubLists = Array.isArray(l) ? l : (l.lists || []); }
+      catch (e) { st.hubLists = []; }
+    }
     renderApp();
   };
   if (!st._loaded) { st._loaded = true; load(); }
@@ -2705,6 +2714,23 @@ const Integrations = () => {
     catch (e) { st.pushRes = { ok: false, text: 'Push failed: ' + e.message }; }
     st.pushBusy = false; renderApp();
   };
+  // Save the workspace's lead-sync switch through the ONE write door
+  // (PUT /integrations/coreswift/sync). The server normalises and refuses "on" with no key in
+  // words, so the screen never has to invent a reason.
+  const saveSync = async () => {
+    const s = st.hubSync || {};
+    st.syncBusy = true; st.syncMsg = null; st.error = null; renderApp();
+    const tags = (s.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+    try {
+      const r = await API.put('/integrations/coreswift/sync', { enabled: !!s.enabled, list_id: (s.list_id || '').trim(), tags });
+      const on = !!(r && r.sync && r.sync.enabled);
+      st.syncMsg = { ok: true, text: on ? 'Lead sync is ON — new captures go to CoreSwift.' : 'Lead sync is OFF — captures stay in this app.' };
+      st.hubStatus = await API.get('/integrations/coreswift/status');
+      const hs2 = st.hubStatus || {};
+      st.hubSync = { enabled: !!(hs2.sync && hs2.sync.enabled), list_id: (hs2.sync && hs2.sync.list_id) || '', tags: (((hs2.sync && hs2.sync.tags) || []).join(', ')) };
+    } catch (e) { st.syncMsg = { ok: false, text: e.message }; }
+    st.syncBusy = false; renderApp();
+  };
   const list = ordered();
   const core = list.find(p => p.key === 'coreswift');
   const rest = list.filter(p => p.key !== 'coreswift');
@@ -2729,6 +2755,34 @@ const Integrations = () => {
           <div class="mt-2"><a class="text-xs text-blue-600" id="billing-link" href="#" onClick=${e => { e.preventDefault(); S.view = 'billing'; renderApp(); }}>See plans & upgrade</a></div>
         </div>
       </div>
+    </div>` : ''}
+    ${core && st.hubStatus && st.hubStatus.connected ? html`<div class="card" style="border-left:4px solid #2563eb">
+      <h3 class="font-semibold">Lead sync into CoreSwift</h3>
+      <p class="text-sm text-gray-600 mt-1">When this is on, every caller and lead you capture here is sent to CoreSwift automatically — into the list you pick, carrying this product's own tag. When it is off, nothing leaves this app.</p>
+      ${st.hubSync ? html`<div class="space-y-3 mt-3">
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" id="coreswift-sync-enabled" aria-label="Send new leads to CoreSwift automatically" checked=${st.hubSync.enabled} onChange=${e => { st.hubSync.enabled = e.target.checked; renderApp(); }} />
+          Send new leads to CoreSwift automatically
+        </label>
+        <div>
+          <label class="text-sm font-medium block mb-1" for="coreswift-sync-list">CoreSwift list</label>
+          <select class="input" id="coreswift-sync-list" aria-label="CoreSwift list" value=${st.hubSync.list_id || ''} onChange=${e => { st.hubSync.list_id = e.target.value; renderApp(); }}>
+            <option value="">No list — just the contact</option>
+            ${(st.hubLists || []).map(l => html`<option value=${l.id}>${l.name || l.id}</option>`)}
+            ${st.hubSync.list_id && !(st.hubLists || []).some(l => l.id === st.hubSync.list_id) ? html`<option value=${st.hubSync.list_id}>${st.hubSync.list_id} (current)</option>` : ''}
+          </select>
+          ${(st.hubLists || []).length === 0 ? html`<p class="text-xs text-gray-500 mt-1">No lists found in your CoreSwift account yet — create one there and press Refresh, or leave this on "No list".</p>` : ''}
+        </div>
+        <div>
+          <label class="text-sm font-medium block mb-1" for="coreswift-sync-tags">Extra tags for every synced lead (comma separated)</label>
+          <input class="input" id="coreswift-sync-tags" aria-label="Extra tags for every synced lead" placeholder="e.g. MissedCall Prospect" value=${st.hubSync.tags} onInput=${e => { st.hubSync.tags = e.target.value; }} />
+          <p class="text-xs text-gray-500 mt-1">Each lead also carries its own tags. A tag CoreSwift does not have yet is created there automatically.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <button class="btn btn-sm" id="coreswift-sync-save" disabled=${st.syncBusy} onClick=${saveSync}>${st.syncBusy ? 'Saving…' : 'Save lead sync'}</button>
+          ${st.syncMsg && html`<span class="text-xs ${st.syncMsg.ok ? 'text-green-700' : 'text-red-600'}">${st.syncMsg.text}</span>`}
+        </div>
+      </div>` : ''}
     </div>` : ''}
     ${core && st.hubStatus && st.hubStatus.connected ? html`<div class="card" style="border-left:4px solid #059669">
       <h3 class="font-semibold">Push a lead to CoreSwift now</h3>
