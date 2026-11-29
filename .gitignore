@@ -42,3 +42,4 @@ credentials.json
 !*.example
 !*.sample
 !*.template
+__pycache__/
