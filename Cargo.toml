@@ -31,6 +31,8 @@ aes-gcm = "0.10"
 sha2 = "0.10"
 async-trait = "0.1"
 hmac = "0.12"
+# HMAC-SHA1, which Twilio signs its webhook deliveries with (kanban t_f6841613).
+sha1 = "0.10"
 # The private inbox's SMTP provider arm (customer's own SMTP mailbox, ported from ADASwift).
 lettre = { version = "0.11.22", features = ["tokio1", "tokio1-native-tls"] }
 base64 = "0.22"

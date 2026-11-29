@@ -357,6 +357,17 @@ writer of `messages` rows. It now transmits: an `outbound` message calls
 - **Inbound** is a recording arm, not a transport: a hand-recorded `direction=inbound` row is stored
   `logged` with `sent_at` NULL and nothing is transmitted.
 
+### Twilio (platform provider)
+
+The operator panel at Admin -> Ops -> Twilio calls `GET /api/v1/admin/twilio-config` and
+`PUT /api/v1/admin/twilio-config` with body `{account_sid, auth_token, default_from_number}`. The
+Auth Token is shown masked, and re-posting the masked value keeps the stored one. Saving validates
+the credential against Twilio's Account API and reports `validated` / `validation_error`. Configure
+each Twilio number's Voice webhook AND Status callback to
+`https://app.missedcallrespondr.com/api/v1/twilio/webhook` (numbers bought through the app are
+configured automatically). Inbound calls and texts are verified against the Twilio
+`X-Twilio-Signature` header, so the Auth Token must be the account's real token.
+
 ## Response Rules (the call-path evaluator)
 
 `response_rules` (kanban t_31f9cf38) is **evaluated**, not just stored. Before this change it was

@@ -14,7 +14,7 @@ use crate::{
         contact_custom_field_handler, contact_handler, coreswift_integration_handler,
         dashboard_handler, follow_up_handler, integration_handler, integration_target_handler,
         lists_handler, message_handler, message_template_handler, portfolio_handler,
-        provider_keys_handler, response_rule_handler, telnyx_handler,
+        provider_keys_handler, response_rule_handler, telnyx_handler, twilio_handler,
     },
     state::AppState,
 };
@@ -142,6 +142,12 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // delivery's own Ed25519 signature, verified by `telnyx_handler::webhook` before any byte of
         // the event is read (kanban t_0e4ae7b7) — see `crate::security::telnyx_signature`.
         .route("/api/v1/telnyx/webhook", post(telnyx_handler::webhook))
+        // Twilio's webhook (kanban t_f6841613): ONE URL for the voice request, the call status
+        // callback and the message status callback. The credential is `X-Twilio-Signature`, an
+        // HMAC-SHA1 over the exact URL Twilio signed plus the posted parameters, verified against
+        // the Auth Token of the account that owns the number before any parameter is applied (see
+        // `crate::security::twilio_signature`). Listed in `auth::route_policy::PUBLIC_ROUTES`.
+        .route("/api/v1/twilio/webhook", post(twilio_handler::webhook))
         // Payment webhooks (public — providers send unauthenticated requests)
         .route(
             "/api/v1/webhooks/stripe",
@@ -665,6 +671,16 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/telnyx/numbers/:id",
             delete(telnyx_handler::delete_number),
         )
+        // Twilio numbers (kanban t_f6841613). `GET /api/v1/telnyx/numbers` above is the app's ONE
+        // list of held numbers whatever the provider; these two arms are the Twilio buy/release.
+        .route(
+            "/api/v1/twilio/numbers",
+            get(twilio_handler::list_numbers).post(twilio_handler::purchase_number),
+        )
+        .route(
+            "/api/v1/twilio/numbers/:id",
+            delete(twilio_handler::delete_number),
+        )
         // Campaign Triggers
         .route(
             "/api/v1/triggers/email",
@@ -979,6 +995,12 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         .route(
             "/api/v1/admin/telnyx-config",
             get(telnyx_handler::get_admin_config).put(telnyx_handler::put_admin_config),
+        )
+        // Admin Twilio config (kanban t_f6841613) — the platform peer of the Telnyx panel. Saving
+        // VALIDATES the Account SID + Auth Token against Twilio's Account API before it is stored.
+        .route(
+            "/api/v1/admin/twilio-config",
+            get(twilio_handler::get_admin_config).put(twilio_handler::put_admin_config),
         )
         // Admin system-mail provider (kanban t_6d575da6) — the panel-managed slot every fleet app
         // has. `/api/v1/admin/*` is platform-admin only at the middleware, so this inherits it.

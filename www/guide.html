@@ -793,8 +793,8 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     </thead>
     <tbody>
       <tr><td>CoreSwift CRM</td><td>Push leads into CoreSwift CRM. Pinned first as <em>Recommended</em>, and the integration every captured call flows into.</td></tr>
-      <tr><td>Telnyx</td><td>Bring your own Telnyx account (BYOK): calls, SMS and number management.</td></tr>
-      <tr><td>Twilio</td><td>Bring your own Twilio account (BYOK): calls, SMS and number management.</td></tr>
+      <tr><td>Telnyx</td><td>Bring your own Telnyx account (BYOK): calls, SMS and number management. Paste your Telnyx API key.</td></tr>
+      <tr><td>Twilio</td><td>Bring your own Twilio account (BYOK): calls, SMS and number management. Paste your Twilio Account SID and Auth Token.</td></tr>
       <tr><td>Mailgun, SendGrid, Sendiio</td><td>Transactional and campaign email delivery.</td></tr>
       <tr><td>OpenAI, DeepSeek</td><td>AI models for content generation.</td></tr>
       <tr><td>Nexweave</td><td>Personalized video/image generation.</td></tr>
@@ -805,6 +805,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <h3>Connecting a Provider</h3>
   <ol>
     <li>Paste the provider's API key into the field on its card.</li>
+    <li>Telnyx takes its API key. Twilio takes your Account SID and Auth Token — paste them as one value, <code>ACxxxxxxxx:your-auth-token</code>, or paste the Auth Token and put the Account SID in the optional metadata field.</li>
     <li>Click <strong>Connect</strong>. A provider that can use another endpoint also shows an
       optional <em>Base URL</em> field.</li>
     <li>Click <strong>Test connection</strong> to run the live probe. CoreSwift is probed against the

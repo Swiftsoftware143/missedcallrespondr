@@ -2313,7 +2313,7 @@ const OPSAPI = API;
 const OPS_PANELS = [
 {
 "title": "1. Provider Keys (BYOK)",
-"note": "Coming Soon — openai, deepseek, nexweave, sam_gov and twilio are listed in the catalogue but nothing in this app reads their key, so POST /provider-keys refuses them with 400. Do not collect a key for them.",
+"note": "Coming Soon — openai, deepseek, nexweave and sam_gov are listed in the catalogue but nothing in this app reads their key, so POST /provider-keys refuses them with 400. Do not collect a key for them. Telnyx and Twilio ARE wired (Twilio takes `ACxxxxxxxx:auth-token` as one value, or the token plus a metadata Account SID).",
 "list": "/provider-keys",
 "actions": [
 {
@@ -2571,6 +2571,45 @@ const OPS_PANELS = [
 "label": "Release number",
 "method": "DELETE",
 "path": "/telnyx/numbers/:id",
+"fields": [
+"id"
+]
+}
+]
+},
+{
+"title": "5b. Twilio Config & Numbers",
+"note": "The PLATFORM Twilio account (kanban t_f6841613). Saving validates the Account SID and Auth Token against Twilio's Account API before they are stored; re-posting the masked token keeps the stored one. Every Twilio number needs its Voice URL AND its Status callback set to /api/v1/twilio/webhook — numbers bought here are configured automatically. A tenant that brings its own Twilio account connects it on that tenant's Integrations screen instead.",
+"list": "/admin/twilio-config",
+"actions": [
+{
+"label": "Save Twilio config",
+"method": "PUT",
+"path": "/admin/twilio-config",
+"fields": [
+"account_sid",
+"auth_token",
+"default_from_number"
+]
+},
+{
+"label": "List Twilio numbers",
+"method": "GET",
+"path": "/twilio/numbers"
+},
+{
+"label": "Purchase Twilio number",
+"method": "POST",
+"path": "/twilio/numbers",
+"fields": [
+"number",
+"friendly_name"
+]
+},
+{
+"label": "Release Twilio number",
+"method": "DELETE",
+"path": "/twilio/numbers/:id",
 "fields": [
 "id"
 ]

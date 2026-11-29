@@ -166,14 +166,17 @@ async fn deduct_credit(pool: &sqlx::PgPool, tenant_id: Uuid) -> Result<bool, App
 }
 
 /// Check if the tenant has their own (BYOK) Telnyx API key.
+///
+/// Delegates to the provider seam (kanban t_f6841613) so the credit decision on an inbound call
+/// asks about the provider that actually delivered it. Kept as a named function because the
+/// Telnyx-number routes read it in three places and the name is what the reader needs there.
 async fn tenant_has_own_telnyx(pool: &sqlx::PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
-    let count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM provider_keys WHERE tenant_id = $1 AND provider = 'telnyx' AND is_active = true"
+    crate::handlers::telephony::tenant_has_own_provider(
+        pool,
+        tenant_id,
+        crate::handlers::telephony::TelephonyProvider::Telnyx,
     )
-    .bind(tenant_id)
-    .fetch_one(pool)
-    .await?;
-    Ok(count > 0)
+    .await
 }
 
 /// Fetch our global Telnyx config (single row).
@@ -378,43 +381,12 @@ async fn handle_message_event(
         mapped
     };
 
-    let affected = match mapped {
-        Some("delivered") => {
-            let now = chrono::Utc::now().naive_utc();
-            sqlx::query(
-                "UPDATE messages
-                 SET status = 'delivered', sent_at = COALESCE(sent_at, $2), delivered_at = COALESCE(delivered_at, $2)
-                 WHERE provider_message_id = $1",
-            )
-            .bind(&provider_id)
-            .bind(now)
-            .execute(&state.pool)
-            .await?
-            .rows_affected()
-        }
-        Some("sent") => {
-            let now = chrono::Utc::now().naive_utc();
-            sqlx::query(
-                "UPDATE messages
-                 SET status = 'sent', sent_at = COALESCE(sent_at, $2)
-                 WHERE provider_message_id = $1 AND status <> 'delivered'",
-            )
-            .bind(&provider_id)
-            .bind(now)
-            .execute(&state.pool)
-            .await?
-            .rows_affected()
-        }
-        Some("failed") => sqlx::query(
-            "UPDATE messages SET status = 'failed'
-             WHERE provider_message_id = $1 AND status <> 'delivered'",
-        )
-        .bind(&provider_id)
-        .execute(&state.pool)
-        .await?
-        .rows_affected(),
-        _ => 0,
-    };
+    // ONE writer for a provider's delivery verdict (kanban t_f6841613): Twilio's status callback
+    // calls the same function, so a row can never move differently depending on which transport
+    // sent the message.
+    let affected =
+        crate::handlers::message_handler::apply_message_status(&state.pool, &provider_id, mapped)
+            .await?;
 
     tracing::info!(
         "Telnyx {} for message {} -> {} (rows affected: {})",
@@ -611,16 +583,144 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         return handle_message_event(state, &event_type, body).await;
     }
 
-    // -- 3. Only process inbound calls
+    // -- 3. CALL HANG-UP (kanban t_f6841613): write the call's LENGTH from the provider's own
+    //        timing. Before this arm existed the receiver acked `call.hangup` with empty commands
+    //        and read nothing, so `inbound_calls.duration` stayed NULL for every real call while
+    //        the console printed a Duration column. `start_time`/`end_time` are the same
+    //        end-minus-start arithmetic Twilio's status callback performs.
+    if event_key == "call_hangup" {
+        let duration = telnyx_call_duration(body);
+        let matched = crate::handlers::telephony::finish_call(
+            &state.pool,
+            crate::handlers::telephony::TelephonyProvider::Telnyx,
+            call_control_id.as_deref(),
+            duration,
+        )
+        .await?;
+        tracing::info!(
+            call_control_id = ?call_control_id,
+            duration_secs = ?duration,
+            matched,
+            "Telnyx call ended: duration written when the event carried it"
+        );
+        return Ok(Json(
+            json!({ "commands": [], "duration_recorded": matched > 0 }),
+        ));
+    }
+
+    // -- 4. Only process inbound calls
     match event_key.as_str() {
         "call_received" | "call_initiated" => { /* proceed */ }
         _ => {
-            // Ack other events (answered, ringing, hangup, etc.) with empty commands
+            // Ack other events (answered, ringing, etc.) with empty commands
             return Ok(Json(json!({ "commands": [] })));
         }
     }
 
-    // -- 3. Resolve tenant by the called number (the number the caller dialed)
+    // -- 5. INTAKE (kanban t_f6841613): the SAME path Twilio's receiver calls. A `None` answer
+    //        means the tenant could not pay for the call — the receiver hangs up, exactly as the
+    //        inline arm below did before it moved.
+    let call_id = intake_inbound_call(
+        state,
+        crate::handlers::telephony::TelephonyProvider::Telnyx.as_str(),
+        call_control_id.as_deref(),
+        from_number.clone(),
+        to_number.clone(),
+        capture_custom_fields(body),
+    )
+    .await?;
+
+    // -- 8. Return the Telnyx call-control reply: ANSWER ONLY (kanban t_6e679d39 — the gather arm
+    //        is retired; see `answer_response` for the four measurements behind it).
+    match call_id {
+        Some(call_id) => {
+            tracing::info!(
+                "Processed Telnyx call: call_id={} (call-control reply: answer only; the gather arm is retired)",
+                call_id
+            );
+            Ok(answer_response())
+        }
+        None => Ok(hangup_response()),
+    }
+}
+
+/// Where a provider event's arbitrary answers live: `custom_fields` at the top level or under
+/// `data` (Telnyx wraps its event in `data`; Twilio's params are already a flat map). Absent ->
+/// an empty map, exactly as before.
+fn capture_custom_fields(body: &Value) -> serde_json::Map<String, Value> {
+    body.get("custom_fields")
+        .and_then(|v| v.as_object())
+        .or_else(|| {
+            body.get("data")
+                .and_then(|d| d.get("custom_fields"))
+                .and_then(|v| v.as_object())
+        })
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The call's length from a Telnyx hang-up event.
+///
+/// `call.hangup` carries `start_time` and `end_time` (RFC 3339); some payload versions also carry
+/// `call_duration_secs` / `duration_millis`, which win when present because they are the provider's
+/// own arithmetic. Nothing is invented when the event carries no timing at all — a guessed number
+/// would be a fabricated measurement on the customer's call log.
+fn telnyx_call_duration(body: &Value) -> Option<i64> {
+    let payload = body.pointer("/data/payload")?;
+    if let Some(secs) = payload
+        .get("call_duration_secs")
+        .and_then(|v| v.as_i64())
+        .filter(|s| *s >= 0)
+    {
+        return Some(secs);
+    }
+    if let Some(millis) = payload
+        .get("duration_millis")
+        .and_then(|v| v.as_i64())
+        .filter(|m| *m >= 0)
+    {
+        return Some(millis / 1000);
+    }
+    let start = payload
+        .get("start_time")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s.trim()).ok());
+    let end = payload
+        .get("end_time")
+        .and_then(|v| v.as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s.trim()).ok());
+    match (start, end) {
+        (Some(start), Some(end)) => Some((end - start).num_seconds().max(0)),
+        _ => None,
+    }
+}
+
+/// The ONE inbound-call intake path (kanban t_f6841613).
+///
+/// Both receivers call this: Telnyx's `call.initiated`/`call.received` and Twilio's voice webhook.
+/// It resolves the tenant from the number that was dialled, spends a credit unless the tenant pays
+/// their provider directly (BYOK for THAT provider), records the call and its `call_logs` twin,
+/// pushes the caller into CoreSwift when the workspace's switch is on, and fires the tenant's
+/// response rules — the last two fire-and-forget, so a slow provider call can never delay the
+/// call-control answer the provider is waiting for.
+///
+/// `provider` and `provider_call_id` are STORED on the row: the id is what a later hang-up /
+/// status callback matches to write the call's duration (`telephony::finish_call`).
+///
+/// `Ok(None)` means the call was refused for credits and NOTHING was written; the caller answers
+/// with its own hang-up (Telnyx JSON commands, Twilio empty TwiML).
+pub(crate) async fn intake_inbound_call(
+    state: &AppState,
+    provider: &str,
+    provider_call_id: Option<&str>,
+    from_number: Option<String>,
+    to_number: Option<String>,
+    capture_fields: serde_json::Map<String, Value>,
+) -> ApiResult<Option<Uuid>> {
+    let provider_kind = crate::handlers::telephony::TelephonyProvider::from_key(provider)
+        .unwrap_or(crate::handlers::telephony::TelephonyProvider::Telnyx);
+
+    // -- Resolve tenant by the called number (the number the caller dialed)
     let called = to_number.clone().unwrap_or_default();
 
     // Normalize E.164
@@ -637,11 +737,13 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
             AppError::NotFound(format!("No tenant found for number: {}", normalized_called))
         })?;
 
-    // -- 4. Check if tenant uses their own Telnyx key (BYOK) or our system
-    let byok = tenant_has_own_telnyx(&state.pool, tenant_id).await?;
+    // -- Check if tenant uses their own key (BYOK) for THIS provider, or our system
+    let byok =
+        crate::handlers::telephony::tenant_has_own_provider(&state.pool, tenant_id, provider_kind)
+            .await?;
 
     if !byok {
-        // -- 5. Spend a credit, if one is left (see `deduct_credit`: the last credit pays for a call)
+        // Spend a credit, if one is left (see `deduct_credit`: the last credit pays for a call)
         let has_credits = deduct_credit(&state.pool, tenant_id).await?;
         if !has_credits {
             tracing::warn!(
@@ -649,11 +751,11 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
                 tenant_id,
                 from_number.as_deref().unwrap_or("unknown")
             );
-            return Ok(hangup_response());
+            return Ok(None);
         }
     }
 
-    // -- 6. Insert inbound_call record
+    // -- Insert inbound_call record
     let caller = from_number.clone().unwrap_or_else(|| "unknown".to_string());
     let normalized_caller = if caller.starts_with('+') {
         caller.clone()
@@ -665,8 +767,8 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     let now = chrono::Utc::now().naive_utc();
 
     sqlx::query(
-        "INSERT INTO inbound_calls (id, caller_number, caller_name, called_number, call_time, disposition, tenant_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+        "INSERT INTO inbound_calls (id, caller_number, caller_name, called_number, call_time, disposition, tenant_id, provider, provider_call_id, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
     )
     .bind(call_id)
     .bind(&normalized_caller)
@@ -675,6 +777,8 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     .bind(now)
     .bind("missed")
     .bind(tenant_id)
+    .bind(provider_kind.as_str())
+    .bind(provider_call_id)
     .bind(now)
     .bind(now)
     .execute(&state.pool)
@@ -691,13 +795,14 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     )
     .await;
 
-    // -- 7. Insert call_log record
+    // -- Insert call_log record
     sqlx::query(
         // `recorded` was dropped from the table (kanban t_1d4fc956 RETIRE-VOICEMAILS): this writer
         // hardcoded `false` and no surface ever read the column, so it asserted a recording that
         // cannot exist. `notes` is untouched.
-        "INSERT INTO call_logs (id, caller_number, called_number, duration, disposition, cost, tenant_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
+        // `call_id` + `provider_call_id` (kanban t_f6841613) are what the hang-up arm updates.
+        "INSERT INTO call_logs (id, caller_number, called_number, duration, disposition, cost, tenant_id, call_id, provider_call_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
     )
     .bind(Uuid::new_v4())
     .bind(&normalized_caller)
@@ -706,29 +811,16 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     .bind("missed")
     .bind(if byok { None } else { Some(1.0) }) // cost (1 credit)
     .bind(tenant_id)
+    .bind(call_id)
+    .bind(provider_call_id)
     .bind(now)
     .execute(&state.pool)
     .await?;
 
-    // -- 7b. CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift
-    //        delivery. This is the REAL missed-call capture path, so the push happens
-    //        automatically — but only when the workspace's switch is ON. OFF (or absent) means
-    //        the caller stays local. Fire-and-forget, never in the call-control request path.
-    // A provider event that carries its own arbitrary answers rides them through as `fields`
-    // (kanban t_19e2157f). Telnyx wraps an event in `data`, so look for `custom_fields` at the top
-    // level first, then under `data`. Absent -> an empty map, exactly as before.
-    let mut capture_custom_fields = serde_json::Map::new();
-    if let Some(obj) = body
-        .get("custom_fields")
-        .and_then(|v| v.as_object())
-        .or_else(|| {
-            body.get("data")
-                .and_then(|d| d.get("custom_fields"))
-                .and_then(|v| v.as_object())
-        })
-    {
-        capture_custom_fields = obj.clone();
-    }
+    // -- CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift
+    //    delivery. This is the REAL missed-call capture path, so the push happens automatically —
+    //    but only when the workspace's switch is ON. OFF (or absent) means the caller stays local.
+    //    Fire-and-forget, never in the call-control request path.
     crate::handlers::coreswift_external::spawn_lead_push(
         state.pool.clone(),
         tenant_id,
@@ -741,16 +833,16 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
             tags: vec![],
             source: Some("missed_call".to_string()),
             list_id: None,
-            fields: capture_custom_fields,
+            fields: capture_fields,
         },
     );
 
-    // -- 7c. RESPONSE RULES (kanban t_31f9cf38). The tenant's ACTIVE rules are evaluated for this
-    //        call: the first match by priority performs its action — a text back to the caller
-    //        through the same Telnyx transport the Send Message form uses, or a callback queued in
-    //        `follow_ups`. Spawned like 7b, so a slow provider call can never delay the call-control
-    //        answer Telnyx is waiting for; what happened lands as a row in the tenant's Messages /
-    //        Follow Ups log either way.
+    // -- RESPONSE RULES (kanban t_31f9cf38). The tenant's ACTIVE rules are evaluated for this
+    //    call: the first match by priority performs its action — a text back to the caller through
+    //    whichever transport owns the number, or a callback queued in `follow_ups`. Spawned like
+    //    the push above, so a slow provider call can never delay the call-control answer the
+    //    provider is waiting for; what happened lands as a row in the tenant's Messages / Follow
+    //    Ups log either way.
     {
         let st = AppState::clone(state);
         let rule_tenant = tenant_id;
@@ -769,14 +861,7 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         });
     }
 
-    // -- 8. Return the Telnyx call-control reply: ANSWER ONLY (kanban t_6e679d39 — the gather arm
-    //        is retired; see `answer_response` for the four measurements behind it).
-    tracing::info!(
-        "Processed Telnyx call for tenant {}: call_id={} (call-control reply: answer only; the gather arm is retired)",
-        tenant_id,
-        call_id
-    );
-    Ok(answer_response())
+    Ok(Some(call_id))
 }
 
 // ---------------------------------------------------------------------------
@@ -790,6 +875,11 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
 /// (`purchase_number`). The released row stays in the table for history; it is simply no longer
 /// part of the tenant's inventory. The admin console reads the same route, so a released number
 /// leaves the panel listing the same way it leaves the tenant console.
+///
+/// PROVIDER-AGNOSTIC (kanban t_f6841613): this is the app's ONE list of held numbers — the console,
+/// the Send Message form's From picker and the admin panel all read it — so it returns every
+/// ACTIVE row whatever bought it. The route name is historical; the response carries `provider`
+/// on each row, and the Twilio buy/release arms are `POST/DELETE /api/v1/twilio/numbers`.
 pub async fn list_numbers(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -797,7 +887,7 @@ pub async fn list_numbers(
     let numbers = sqlx::query_as::<_, PhoneNumber>(
         "SELECT id, tenant_id, number, friendly_name, provider, is_active, telnyx_connection_id, created_at, updated_at
          FROM phone_numbers
-         WHERE tenant_id = $1 AND is_active = true AND (provider = 'telnyx' OR telnyx_connection_id IS NOT NULL)
+         WHERE tenant_id = $1 AND is_active = true
          ORDER BY number ASC"
     )
     .bind(claims.aid)
@@ -1030,7 +1120,15 @@ pub async fn delete_number(
     .await?
     .ok_or_else(|| AppError::NotFound("Phone number not found or not owned by tenant".into()))?;
 
-    // If using our Telnyx (not BYOK), release via API
+    // If using our Telnyx (not BYOK), release via API. A number another provider owns is refused
+    // rather than silently released here (kanban t_f6841613): the Telnyx API would answer 404 and
+    // the local row would go inactive while the Twilio number stayed billed and live.
+    if number.provider != "telnyx" {
+        return Err(AppError::BadRequest(format!(
+            "That number belongs to {}, not Telnyx — release it from the {} numbers list.",
+            number.provider, number.provider
+        )));
+    }
     let byok = tenant_has_own_telnyx(&state.pool, tenant_id).await?;
     if !byok {
         if let Some(conf) = get_telnyx_config(&state.pool).await? {

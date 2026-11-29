@@ -199,6 +199,98 @@ pub(crate) fn suppressed_number(to: &str) -> Option<ProviderOutcome> {
     })
 }
 
+/// Apply one provider delivery event to the row the send path stored (kanban t_2ed95642).
+///
+/// Both transports call this: Telnyx matches its MDR id, Twilio matches the message `Sid`, and the
+/// stored `messages.provider_message_id` holds whichever the provider that sent the message
+/// issued. The rules are the provider's own words, and they are the same for both:
+///
+/// * a delivery is TERMINAL — no later event may un-confirm it;
+/// * `sent` fills `sent_at` and never downgrades a delivered row;
+/// * a failure moves the row to `failed` unless it was already delivered;
+/// * an event that matches no row (a message written before the transport existed, or an inbound
+///   event this app does not store) changes nothing and is acked.
+///
+/// Returns how many rows moved. The caller logs it; the endpoint answers only whether a row
+/// matched, never the row's contents.
+pub(crate) async fn apply_message_status(
+    pool: &sqlx::PgPool,
+    provider_message_id: &str,
+    mapped: Option<&str>,
+) -> Result<u64, AppError> {
+    let affected = match mapped {
+        Some("delivered") => {
+            let now = chrono::Utc::now().naive_utc();
+            sqlx::query(
+                "UPDATE messages
+                 SET status = 'delivered', sent_at = COALESCE(sent_at, $2), delivered_at = COALESCE(delivered_at, $2)
+                 WHERE provider_message_id = $1",
+            )
+            .bind(provider_message_id)
+            .bind(now)
+            .execute(pool)
+            .await?
+            .rows_affected()
+        }
+        Some("sent") => {
+            let now = chrono::Utc::now().naive_utc();
+            sqlx::query(
+                "UPDATE messages
+                 SET status = 'sent', sent_at = COALESCE(sent_at, $2)
+                 WHERE provider_message_id = $1 AND status <> 'delivered'",
+            )
+            .bind(provider_message_id)
+            .bind(now)
+            .execute(pool)
+            .await?
+            .rows_affected()
+        }
+        Some("failed") => sqlx::query(
+            "UPDATE messages SET status = 'failed'
+             WHERE provider_message_id = $1 AND status <> 'delivered'",
+        )
+        .bind(provider_message_id)
+        .execute(pool)
+        .await?
+        .rows_affected(),
+        _ => 0,
+    };
+    Ok(affected)
+}
+
+/// Hand one message to whichever provider owns the sender number (kanban t_f6841613).
+///
+/// The route was already resolved by `telephony::resolve_sms`, which preferred a tenant's own BYOK
+/// credential and fell back to the operator's platform row. This function only chooses the
+/// transport; both return the same [`ProviderOutcome`] vocabulary.
+pub(crate) async fn deliver_with_route(
+    route: &crate::handlers::telephony::SmsRoute,
+    from: &str,
+    to: &str,
+    body: &str,
+) -> ProviderOutcome {
+    use crate::handlers::telephony::SmsRoute;
+    match route {
+        SmsRoute::Telnyx {
+            api_key,
+            messaging_profile_id,
+        } => {
+            deliver_outbound(
+                &telnyx_api_base(),
+                api_key.as_str(),
+                messaging_profile_id.as_str(),
+                from,
+                to,
+                body,
+            )
+            .await
+        }
+        SmsRoute::Twilio(credential) => {
+            crate::handlers::twilio_handler::deliver_sms(credential, from, to, body).await
+        }
+    }
+}
+
 /// Hand one message to Telnyx and report what its answer means.
 ///
 /// Runs AFTER the sender check, the plan gate and the configuration check: nothing is transmitted
@@ -305,7 +397,7 @@ pub async fn create_message(
         "SELECT COUNT(*) FROM phone_numbers
          WHERE tenant_id = $1
            AND is_active = true
-           AND (provider = 'telnyx' OR telnyx_connection_id IS NOT NULL)
+           AND provider IN ('telnyx', 'twilio')
            AND length(regexp_replace($2, '[^0-9]', '', 'g')) >= 7
            AND regexp_replace(number, '[^0-9]', '', 'g') = regexp_replace($2, '[^0-9]', '', 'g')",
     )
@@ -337,40 +429,22 @@ pub async fn create_message(
     let outcome = if let Some(reserved) = reserved {
         reserved
     } else if is_outbound {
-        // The credential and the messaging profile are an OPERATOR's responsibility. With either
-        // missing there is nothing to send with: refuse, name what is missing, and write no row —
-        // an entry in the log would imply an attempt that never happened.
-        let conf = crate::handlers::telnyx_handler::get_telnyx_config(&state.pool)
+        // WHICH PROVIDER OWNS THIS NUMBER (kanban t_f6841613): the seam resolves the sender
+        // number's provider and that provider's credential — the tenant's own BYOK key first, the
+        // operator's platform row second. With nothing resolved there is nothing to send with:
+        // refuse, name what is missing, and write no row — an entry in the log would imply an
+        // attempt that never happened.
+        let route = crate::handlers::telephony::resolve_sms(&state.pool, tenant_id, own_number)
             .await?
-            .filter(|c| {
-                !c.api_key.trim().is_empty()
-                    && c.messaging_profile_id
-                        .as_deref()
-                        .map(|m| !m.trim().is_empty())
-                        .unwrap_or(false)
-            })
             .ok_or_else(|| {
                 AppError::ServiceUnavailable(
-                    "Text delivery is not configured: an administrator must save the Telnyx API key \
-                     and the messaging profile id of a messaging-enabled number (Admin, Telnyx \
-                     Config) before messages can be sent."
+                    "Text delivery is not configured: an administrator must save a Telnyx API key \
+                     (with its messaging profile id) or a Twilio Account SID and Auth Token in \
+                     Admin → Ops before messages can be sent."
                         .to_string(),
                 )
             })?;
-        let profile = conf
-            .messaging_profile_id
-            .as_deref()
-            .unwrap_or_default()
-            .trim();
-        deliver_outbound(
-            &telnyx_api_base(),
-            conf.api_key.trim(),
-            profile,
-            own_number,
-            req.to_number.trim(),
-            &req.body,
-        )
-        .await
+        deliver_with_route(&route, own_number, req.to_number.trim(), &req.body).await
     } else {
         ProviderOutcome {
             provider_message_id: None,
@@ -473,39 +547,18 @@ pub(crate) async fn send_rule_sms(
     let outcome = match suppressed_number(to) {
         Some(reserved) => reserved,
         None => {
-            let conf = crate::handlers::telnyx_handler::get_telnyx_config(&state.pool)
+            let route = crate::handlers::telephony::resolve_sms(&state.pool, tenant_id, from)
                 .await?
-                .filter(|c| {
-                    !c.api_key.trim().is_empty()
-                        && c.messaging_profile_id
-                            .as_deref()
-                            .map(|m| !m.trim().is_empty())
-                            .unwrap_or(false)
-                })
                 .ok_or_else(|| {
                     AppError::ServiceUnavailable(
-                        "Text delivery is not configured: an administrator must save the Telnyx API key \
-                         and the messaging profile id of a messaging-enabled number (Admin, Telnyx Config) \
-                         before a response rule can text a caller back."
+                        "Text delivery is not configured: an administrator must save a Telnyx API \
+                         key (with its messaging profile id) or a Twilio Account SID and Auth Token \
+                         in Admin → Ops before a response rule can text a caller back."
                             .to_string(),
                     )
                 })?;
 
-            let profile = conf
-                .messaging_profile_id
-                .as_deref()
-                .unwrap_or_default()
-                .trim();
-
-            deliver_outbound(
-                &telnyx_api_base(),
-                conf.api_key.trim(),
-                profile,
-                from,
-                to,
-                body,
-            )
-            .await
+            deliver_with_route(&route, from, to, body).await
         }
     };
 

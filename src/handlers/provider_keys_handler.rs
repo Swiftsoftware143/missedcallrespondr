@@ -155,8 +155,9 @@ pub async fn upsert_provider_key(
         )));
     }
 
-    // BYOK gate: when saving a telnyx key, check the tenant's plan allows BYOK
-    if req.provider == "telnyx" {
+    // BYOK gate: when saving a telephony key, check the tenant's plan allows BYOK. Both providers
+    // are telephony credentials this app spends, so both are gated identically (kanban t_f6841613).
+    if req.provider == "telnyx" || req.provider == "twilio" {
         let plan_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT plan_id FROM tenant_plans WHERE tenant_id = $1 AND status = 'active'",
         )
@@ -178,9 +179,11 @@ pub async fn upsert_provider_key(
             let allowed = matches!(byok_allowed, Some(v) if v != 0);
 
             if !allowed {
-                return Err(AppError::BadRequest(
-                    String::from("Bring Your Own Key is not available on your current plan. Upgrade to Pro or Enterprise to use your own Telnyx key.")
-                ));
+                return Err(AppError::BadRequest(format!(
+                    "Bring Your Own Key is not available on your current plan. Upgrade to Pro or \
+                     Enterprise to use your own {} key.",
+                    req.provider
+                )));
             }
         } else {
             return Err(AppError::BadRequest(String::from(
@@ -190,6 +193,33 @@ pub async fn upsert_provider_key(
     }
 
     let scope = req.scope.unwrap_or_else(|| String::from("tenant"));
+
+    // TWILIO CREDENTIAL SHAPE + LIVE VALIDATION (kanban t_f6841613). Twilio authenticates with an
+    // Account SID and an Auth Token, where every other provider here has one key. The pair is
+    // normalised BEFORE storage — the Auth Token is what goes in `api_key` (encrypted like every
+    // other key), the SID rides in `metadata.account_sid` — and the pair is checked against
+    // Twilio's Account API, so a typo is refused at the write instead of failing on the first
+    // customer call. A masked preview is a no-op save: nothing is re-validated and nothing is
+    // overwritten.
+    let mut submitted_api_key = req.api_key.clone();
+    let mut metadata = req.metadata.clone();
+    if req.provider == "twilio" && !crate::security::provider_key_crypto::is_mask_like(&req.api_key)
+    {
+        let (account_sid, auth_token) =
+            crate::handlers::twilio_handler::split_credential(&req.api_key, req.metadata.as_ref())
+                .map_err(AppError::BadRequest)?;
+        crate::handlers::twilio_handler::validate_credentials(&account_sid, &auth_token)
+            .await
+            .map_err(AppError::BadRequest)?;
+        submitted_api_key = auth_token;
+        let mut map = metadata
+            .as_ref()
+            .and_then(|m| m.as_object())
+            .cloned()
+            .unwrap_or_default();
+        map.insert("account_sid".into(), json!(account_sid));
+        metadata = Some(Value::Object(map));
+    }
 
     // THE MASKED ROUND-TRIP (measured live 2026-11-07 on FunnelSwift; see
     // `provider_key_crypto::is_mask_like`). The Integration Center shows every saved key as
@@ -206,7 +236,7 @@ pub async fn upsert_provider_key(
     .fetch_optional(&state.pool)
     .await?;
     let stored_key = stored_key.unwrap_or_default();
-    let key_kept = crate::security::provider_key_crypto::is_mask_like(&req.api_key);
+    let key_kept = crate::security::provider_key_crypto::is_mask_like(&submitted_api_key);
     if key_kept && stored_key.trim().is_empty() {
         return Err(AppError::BadRequest(String::from(
             "That is the masked preview of a saved key, not the key itself — paste the full credential.",
@@ -220,7 +250,8 @@ pub async fn upsert_provider_key(
     let encrypted_key = if key_kept {
         stored_key.trim().to_string()
     } else {
-        crate::security::provider_key_crypto::encrypt_for_storage(&state.pool, &req.api_key).await?
+        crate::security::provider_key_crypto::encrypt_for_storage(&state.pool, &submitted_api_key)
+            .await?
     };
 
     let result = sqlx::query_as::<_, ProviderKey>(
@@ -238,7 +269,7 @@ pub async fn upsert_provider_key(
     .bind(&req.provider)
     .bind(&encrypted_key)
     .bind(&req.base_url)
-    .bind(&req.metadata)
+    .bind(&metadata)
     .bind(&scope)
     .fetch_one(&state.pool)
     .await?;
@@ -265,7 +296,7 @@ pub async fn upsert_provider_key(
             Err(_) => String::from("****"),
         }
     } else {
-        mask_key(&req.api_key)
+        mask_key(&submitted_api_key)
     };
 
     Ok(Json(json!({

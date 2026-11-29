@@ -365,6 +365,44 @@ pub async fn test_provider_key(
     State(state): State<AppState>,
     Path(provider): Path<String>,
 ) -> Result<Json<Value>, AppError> {
+    // Twilio (kanban t_f6841613): the same read-only Account API call the save path makes, so
+    // "Test connection" tells an operator the truth about the credential that is stored.
+    if provider == "twilio" {
+        let credential =
+            crate::handlers::telephony::resolve_twilio_credentials(&state.pool, claims.aid).await?;
+        let Some(credential) = credential else {
+            return Ok(Json(json!({
+                "provider": "twilio",
+                "ok": false,
+                "message": "No Twilio credentials are saved for this account — paste the Account \
+                            SID and Auth Token first.",
+            })));
+        };
+        return Ok(
+            match crate::handlers::twilio_handler::validate_credentials(
+                &credential.account_sid,
+                &credential.auth_token,
+            )
+            .await
+            {
+                Ok(()) => Json(json!({
+                    "provider": "twilio",
+                    "ok": true,
+                    "status": 200,
+                    "message": format!(
+                        "Twilio account {} reachable — credentials accepted",
+                        credential.account_sid
+                    ),
+                })),
+                Err(message) => Json(json!({
+                    "provider": "twilio",
+                    "ok": false,
+                    "message": message,
+                })),
+            },
+        );
+    }
+
     if provider != "coreswift" {
         return Ok(Json(json!({
             "provider": provider,

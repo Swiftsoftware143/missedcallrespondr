@@ -564,6 +564,9 @@ to charge anyone: it only decides <em>where the buyer is sent</em>.</p>
     <li><strong><code>TELNYX_API_BASE</code></strong> overrides the API host (default <code>https://api.telnyx.com</code>), exactly as <code>PAYPAL_API_BASE</code> does for the PayPal verify call. It exists for acceptance runs against a stub server; unset behaviour is byte-identical to the production host.</li>
     <li><strong>Inbound</strong> is a recording arm, not a transport: a hand-recorded <code>direction=inbound</code> row is stored <code>logged</code> with <code>sent_at</code> NULL and nothing is transmitted.</li>
   </ul>
+  <h3 id="twilio-platform-provider">Twilio (platform provider)</h3>
+  <p>The operator panel at Admin &rarr; Ops &rarr; Twilio calls <code>GET /api/v1/admin/twilio-config</code> and <code>PUT /api/v1/admin/twilio-config</code> with body <code>{account_sid, auth_token, default_from_number}</code>. The Auth Token is shown masked and re-posting the masked value keeps the stored one. Saving validates the credential against Twilio's Account API and reports <code>validated</code> / <code>validation_error</code>.</p>
+  <p>Configure each Twilio number's Voice webhook AND Status callback to <code>https://app.missedcallrespondr.com/api/v1/twilio/webhook</code> (numbers bought through the app are configured automatically). Inbound calls and texts are verified against the Twilio <code>X-Twilio-Signature</code> header, so the Auth Token must be the account's real token.</p>
   <h2 id="response-rules-the-call-path-evaluator">Response Rules (the call-path evaluator)</h2>
   <p><code>response_rules</code> (kanban t_31f9cf38) is <strong>evaluated</strong>, not just stored. Before this change it was CRUD-only: the consoles offered the screen and both guides promised "the rule is evaluated on every inbound call", while no inbound-call path read the table — no rule had ever fired.</p>
   <ul>

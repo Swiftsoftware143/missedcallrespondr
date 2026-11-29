@@ -189,6 +189,13 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     // delivery at the boundary. (The gap this comment used to NAME — a delivery that arrives
     // unsigned was not refused here — is closed; see `crate::security::telnyx_signature`.)
     "/api/v1/telnyx/webhook",
+    // --- the SECOND telephony receiver (kanban t_f6841613) --------------------------------------
+    // Twilio posts here with no session; the credential is `X-Twilio-Signature`, an HMAC-SHA1 over
+    // the exact URL Twilio signed plus the posted parameters, verified against the Auth Token of
+    // the account that owns the number before a single parameter is applied. One URL serves the
+    // voice request, the call status callback and the message status callback. Removing this entry
+    // would refuse every genuine delivery at the boundary.
+    "/api/v1/twilio/webhook",
     // --- payment receivers whose own SIGNATURE is the credential --------------------------------
     // Stripe and PayPal post here with no session; each receiver verifies the HMAC over the raw body
     // (and, for Stripe, the freshness of the `t=` stamp) and refuses a delivery it cannot verify.
@@ -489,6 +496,8 @@ mod tests {
             "/api/v1/integration-targets",
             "/api/v1/provider-keys",
             "/api/v1/telnyx/numbers",
+            "/api/v1/twilio/numbers",
+            "/api/v1/admin/twilio-config",
             "/api/v1/clients",
             "/api/v1/clients/client-one",
             "/api/v1/provider-keys/stripe/test",
@@ -523,6 +532,7 @@ mod tests {
             "/api/v1/auth/reset-password",
             "/api/v1/available-providers",
             "/api/v1/telnyx/webhook",
+            "/api/v1/twilio/webhook",
             "/api/v1/webhooks/stripe",
             "/api/v1/webhooks/paypal",
             // The one-click opt-out (2026-11-21): a mail client carries no session, and the SIGNED
@@ -644,12 +654,14 @@ mod tests {
         // 18 deliberate public routes: the tenant plan catalogue `/api/v1/public/plans` joined on
         // 2026-11-12 (aed4070) and this pin was left at 17, so `cargo test` was RED on HEAD until
         // 2026-11-16 (card t_03c38b20) re-counted it against the list.
-        assert_eq!(super::PUBLIC_ROUTES.len(), 20, "PUBLIC_ROUTES size");
+        // 20 -> 21 on 2026-11-29 (kanban t_f6841613): `/api/v1/twilio/webhook`, the second
+        // telephony receiver, whose credential is Twilio's own X-Twilio-Signature.
+        assert_eq!(super::PUBLIC_ROUTES.len(), 21, "PUBLIC_ROUTES size");
         assert_eq!(super::INTERNAL_ROUTES.len(), 3, "INTERNAL_ROUTES size");
-        // The 21 anonymous mounts: 18 deliberate + 3 key receivers.
+        // The 24 anonymous mounts: 21 deliberate + 3 key receivers.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            23
+            24
         );
         // 135 entries / 135 distinct paths (the "sign out every other device" door
         // `POST /api/v1/auth/logout-all` joined on 2026-11-01 — a PROTECTED mount beside
@@ -743,11 +755,15 @@ mod tests {
         // `POST /api/v1/auth/erase-data` (kanban t_9999fc8e) — a PROTECTED mount beside
         // close-account, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched and nothing became
         // reachable without a credential.
-        assert_eq!(lits.len(), 161, "mounted .route entries");
+        // 161 -> 166 on 2026-11-29 (kanban t_f6841613): the Twilio transport — the public
+        // receiver plus the tenant buy/list/release pair and the operator's config panel. Only
+        // the receiver is anonymous (PUBLIC_ROUTES 20 -> 21); the three console mounts sit on the
+        // authenticated router exactly like their Telnyx siblings.
+        assert_eq!(lits.len(), 166, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 161, "distinct mounted paths");
+        assert_eq!(uniq.len(), 166, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

@@ -617,6 +617,16 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000073_capture_custom_fields",
             include_str!("../migrations/000073_capture_custom_fields.sql"),
         ),
+        // The Twilio transport + the call-duration writer (kanban t_f6841613): the provider columns
+        // and index that let a hang-up find its call, the `provider_call_id`/`call_id` pair the
+        // intake path now writes, the operator's `twilio_config` row, Twilio's IncomingPhoneNumber
+        // SID slot, and the flip that stops the catalogue calling Twilio "Coming Soon". Fully
+        // idempotent (ADD COLUMN IF NOT EXISTS / CREATE ... IF NOT EXISTS / UPDATE) because this
+        // runner replays every file each boot with no ledger.
+        (
+            "000074_telephony_twilio_and_call_duration",
+            include_str!("../migrations/000074_telephony_twilio_and_call_duration.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {
