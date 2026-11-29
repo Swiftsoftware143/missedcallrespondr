@@ -25,6 +25,7 @@ pub mod integration_target_handler;
 pub mod leads_handler;
 pub mod lists_handler;
 pub mod message_handler;
+pub mod message_render;
 pub mod message_template_handler;
 pub mod plans_handler;
 pub mod portfolio_handler;

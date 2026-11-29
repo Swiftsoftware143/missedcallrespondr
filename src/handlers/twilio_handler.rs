@@ -579,6 +579,9 @@ pub async fn webhook(
         Some(call_sid),
         from,
         to,
+        // Twilio's caller-ID name for the line (GAP-MCR-6). Absent unless the number is
+        // CNAM-dipped, so the renderer falls back to the tenant's own contact row.
+        params.get("CallerName").cloned(),
         custom_fields,
     )
     .await?;

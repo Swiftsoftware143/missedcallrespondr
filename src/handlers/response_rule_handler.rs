@@ -178,7 +178,8 @@ pub async fn delete_response_rule(
 /// connected, and no way to place a test call, the only proof a rule works was a real missed call
 /// from a real customer. This answers the same question the inbound webhook asks, using the same
 /// pure matcher ([`crate::handlers::response_rule_eval::trigger_matches`]) and the same renderer
-/// ([`rule_text`]), against ONE caller number and the current clock — and it writes NOTHING: no
+/// ([`crate::handlers::message_render::render_message`]) the send path uses, against ONE caller
+/// number and the current clock — and it writes NOTHING: no
 /// call log, no `messages` row, no provider request. The rules are read in the order the call path
 /// walks them (priority, then created_at) and the first match is reported as the one that would
 /// fire, because that is exactly what `run_for_inbound_call` does with the rest.
@@ -209,6 +210,33 @@ pub async fn preview_response_rule(
     .await?;
 
     let now = chrono::Utc::now().naive_utc();
+
+    // What a real call would have dialled. The preview box only knows the caller, so the business
+    // number is resolvable only when the account holds exactly ONE active line; any other count
+    // leaves {{Business Number}} exactly as typed rather than guessing which line rang.
+    let active_numbers: Vec<String> = sqlx::query_scalar(
+        "SELECT number FROM phone_numbers
+         WHERE tenant_id = $1 AND is_active = true AND provider IN ('telnyx', 'twilio')
+         ORDER BY created_at ASC",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+    let called = match active_numbers.as_slice() {
+        [only] => Some(only.as_str()),
+        _ => None,
+    };
+    // The SAME renderer the send path uses (GAP-MCR-6), so the preview shows what the caller would
+    // actually receive, placeholders included.
+    let vars = crate::handlers::message_render::resolve_vars(
+        &state.pool,
+        claims.aid,
+        &caller,
+        called,
+        None,
+    )
+    .await?;
+
     let mut evaluated: Vec<serde_json::Value> = Vec::new();
     let mut winner: Option<serde_json::Value> = None;
     for rule in &rules {
@@ -219,7 +247,9 @@ pub async fn preview_response_rule(
             "name": rule.name,
             "trigger_condition": rule.trigger_condition,
             "response_type": rule.response_type,
+            // `text` is what is stored; `rendered_text` is what the caller would receive.
             "text": text,
+            "rendered_text": crate::handlers::message_render::render_message(&text, &vars),
             "priority": rule.priority,
             "matches": fires,
         });

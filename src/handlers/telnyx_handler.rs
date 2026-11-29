@@ -552,6 +552,15 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
+    // Caller-ID NAME (GAP-MCR-6). Telnyx's call-control events do not carry one today, but the
+    // payload is the only place a provider name could arrive, so it is read when present and the
+    // renderer falls back to the tenant's own contact row when it is not.
+    let caller_name = body
+        .pointer("/data/payload/caller_name")
+        .or_else(|| body.pointer("/data/payload/caller_id_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
     let _connection_id = body
         .pointer("/data/payload/connection_id")
         .and_then(|v| v.as_str())
@@ -626,6 +635,7 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         call_control_id.as_deref(),
         from_number.clone(),
         to_number.clone(),
+        caller_name.clone(),
         capture_custom_fields(body),
     )
     .await?;
@@ -715,6 +725,7 @@ pub(crate) async fn intake_inbound_call(
     provider_call_id: Option<&str>,
     from_number: Option<String>,
     to_number: Option<String>,
+    caller_name: Option<String>,
     capture_fields: serde_json::Map<String, Value>,
 ) -> ApiResult<Option<Uuid>> {
     let provider_kind = crate::handlers::telephony::TelephonyProvider::from_key(provider)
@@ -772,7 +783,11 @@ pub(crate) async fn intake_inbound_call(
     )
     .bind(call_id)
     .bind(&normalized_caller)
-    .bind(Option::<String>::None)  // caller_name
+    // The provider's caller-ID NAME (GAP-MCR-6): Twilio ships `CallerName` on its voice webhook;
+    // Telnyx's call events carry none, so the renderer falls back to the tenant's contact row.
+    .bind(caller_name.as_deref().and_then(
+        crate::handlers::message_render::clean_caller_name,
+    ))
     .bind(&normalized_called)
     .bind(now)
     .bind("missed")

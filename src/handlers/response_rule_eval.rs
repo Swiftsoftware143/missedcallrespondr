@@ -25,8 +25,11 @@
 //! ## Actions (`response_type`)
 //!
 //! * `sms` — texts the caller from the number they dialed, through the SAME transport the console's
-//!   Send Message form uses ([`crate::handlers::message_handler::send_rule_sms`]). The row in the
-//!   Messages log carries the PROVIDER'S OWN answer, never ours.
+//!   Send Message form uses ([`crate::handlers::message_handler::send_rule_sms`]). The text is
+//!   rendered first ([`crate::handlers::message_render::render_message`]): `{{Caller Name}}`,
+//!   `{{Business Name}}` and `{{Business Number}}` are filled in at send time; a message without
+//!   placeholders goes out byte-identically. The row in the Messages log carries the RENDERED text
+//!   and the PROVIDER'S OWN answer, never ours.
 //! * `callback` — queues a return call: a `follow_ups` row (`follow_type='call_back'`, due in an
 //!   hour, pending) — the same record the console's Follow Ups screen lists and `POST
 //!   /api/v1/calls/:id/respond` writes. The queue is worked by a person; nothing dials by itself.
@@ -309,8 +312,8 @@ async fn perform(
 ) {
     match rule.response_type.trim() {
         "sms" => {
-            let text = rule_text(&rule.response_content);
-            if text.trim().is_empty() {
+            let raw = rule_text(&rule.response_content);
+            if raw.trim().is_empty() {
                 tracing::warn!(
                     "response rule \"{}\" has no message text (call {}); nothing was sent",
                     rule.name,
@@ -318,6 +321,36 @@ async fn perform(
                 );
                 return;
             }
+            // Personalisation (GAP-MCR-6): {{Caller Name}} / {{Business Name}} /
+            // {{Business Number}} are filled in HERE, at send time — a message with no
+            // placeholders comes back byte-identical. A failed lookup must never stop the
+            // send: it degrades to "there" for the caller name and the dialled number for the
+            // business line, and the operator sees the cause in the log.
+            let vars = match crate::handlers::message_render::resolve_vars(
+                &state.pool,
+                tenant_id,
+                caller,
+                Some(called),
+                Some(call_id),
+            )
+            .await
+            {
+                Ok(vars) => vars,
+                Err(e) => {
+                    tracing::warn!(
+                        "response rule \"{}\": could not resolve caller/business names for call {} ({}); sending with the dialled number only",
+                        rule.name,
+                        call_id,
+                        e
+                    );
+                    crate::handlers::message_render::RuleVars {
+                        caller_name: None,
+                        business_name: None,
+                        business_number: Some(called.to_string()),
+                    }
+                }
+            };
+            let text = crate::handlers::message_render::render_message(&raw, &vars);
             // The sender is the number the caller dialed: that is the tenant's own number, and it is
             // what resolved the tenant in the first place.
             match crate::handlers::message_handler::send_rule_sms(

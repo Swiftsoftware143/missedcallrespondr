@@ -483,11 +483,34 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
       <tr><td>Trigger</td><td>When the rule fires: <em>All missed calls</em>, <em>Specific numbers</em>, <em>Time of day</em>, or <em>Day of week</em>. One trigger per rule.</td></tr>
       <tr><td>Trigger details</td><td>Whatever the trigger needs — the caller numbers (Specific numbers, one per line), the From/To window (Time of day), or the days (Day of week).</td></tr>
       <tr><td>Action</td><td><strong>SMS</strong> (text the caller back) or <strong>Callback</strong> (queue a return call for you in Follow-ups, due in an hour).</td></tr>
-      <tr><td>Message</td><td>For an SMS rule, the text to send. It goes out exactly as typed — no placeholders are substituted.</td></tr>
+      <tr><td>Message</td><td>For an SMS rule, the text to send. Placeholders are filled in when it is sent — see <em>Personalising the Text</em> below. A message with no placeholders goes out exactly as typed.</td></tr>
       <tr><td>Priority</td><td>Rules are evaluated in priority order (lowest number first; the default is 100).</td></tr>
       <tr><td>Enabled</td><td>Toggle the rule on/off without deleting it.</td></tr>
     </tbody>
   </table>
+
+  <h3>Personalising the Text</h3>
+  <p>
+    A rule's message can greet the caller and name your business. Three placeholders are filled in
+    at the moment the text is sent:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Placeholder</th><th>What it becomes</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>{{Caller Name}}</code></td><td>The caller's name from the phone network's caller ID, or from your Contacts list when a contact's number matches the caller. When neither has a name the word <em>there</em> is used — never an empty gap.</td></tr>
+      <tr><td><code>{{Business Name}}</code></td><td>Your account's own name.</td></tr>
+      <tr><td><code>{{Business Number}}</code></td><td>The number the caller dialed — the line the text is sent from.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    For example, <code>Hi {{Caller Name}}, you reached {{Business Name}}. Sorry we missed you — we will call you back on {{Business Number}}.</code>
+    reaches a known caller as <em>Hi Dana Whitfield, you reached Northside Dental. Sorry we missed you — we will call you back on +1 555 010 0111.</em>
+    Spelling is forgiving — <code>{{caller name}}</code>, <code>{{CallerName}}</code> and
+    <code>{Caller Name}</code> are the same placeholder. Anything else you write inside braces is
+    left exactly as typed, and a message with no placeholders goes out unchanged.
+  </p>
 
   <h3>Rule Evaluation Order</h3>
   <p>
@@ -499,12 +522,13 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
 
   <h3>What an SMS Needs</h3>
   <p>
-    A text leaves through Telnyx, from the number the caller dialed. On a number the platform
-    provides, the message goes out on the platform's own Telnyx account, so there is nothing for you
-    to enter. A Pro or Enterprise account that has connected its own Telnyx key under
-    <a href="#integrations">Integrations</a> sends on that account instead. If this installation has no
-    Telnyx account saved yet, a rule still fires and is logged, but the Messages screen stays empty
-    because nothing was attempted — write to us from <a href="https://app.missedcallrespondr.com/contact.html">our contact page</a> and our team
+    A text leaves through whichever provider owns the number the caller dialed. On a number the
+    platform provides, the message goes out on the platform's own Telnyx account, so there is
+    nothing for you to enter. A Pro or Enterprise account that has connected its own Telnyx or
+    Twilio key under <a href="#integrations">Integrations</a> sends on that account instead. If this
+    installation has no provider account saved yet, a rule still fires and is logged, but the
+    Messages screen stays empty because nothing was attempted — write to us from
+    <a href="https://app.missedcallrespondr.com/contact.html">our contact page</a> and our team
     switches it on. Queued, sent, delivered and failed on the Messages screen are always the
     provider's own answer.
   </p>
