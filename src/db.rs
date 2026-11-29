@@ -590,6 +590,15 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000070_mcp_parity_archived_at",
             include_str!("../migrations/000070_mcp_parity_archived_at.sql"),
         ),
+        // Per-workspace CoreSwift lead-sync switch + durable retry queue + per-row outcome on BOTH
+        // person surfaces (`leads` AND `contacts`) — kanban t_4b20c221, the missedcallrespondr arm of
+        // the FunnelSwift 146/152 port. Fully idempotent (IF NOT EXISTS / ADD COLUMN IF NOT EXISTS)
+        // because this runner replays every file each boot with no ledger, and `include_str!` of a
+        // brand-new file is also what forces the rebuild to embed the new .sql.
+        (
+            "000071_coreswift_lead_sync",
+            include_str!("../migrations/000071_coreswift_lead_sync.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {

@@ -234,6 +234,10 @@ async fn main() -> anyhow::Result<()> {
     // locked out for days. First tick fires at boot, so a deploy reports the existing backlog.
     crate::credential_watch::spawn_credential_watch(pool.clone());
 
+    // CoreSwift lead-sync retry worker (kanban t_4b20c221): re-posts queued captures that a down or
+    // refusing hub could not take on the first try. Same shape as the other boot workers.
+    crate::handlers::coreswift_external::spawn_push_retry_worker(pool.clone());
+
     // This app's OWN MCP door (kanban t_9e143c06, extended by t_bb4d4d33): the fleet skeleton crate
     // pinned in Cargo.toml, this app's api_keys resolver, nine read tools and sixteen write tools.
     // Built HERE so a registry or config problem is a

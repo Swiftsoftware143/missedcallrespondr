@@ -21,13 +21,15 @@
 use axum::extract::{Extension, Path, State};
 use axum::Json;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::{
     config::Claims,
     error::AppError,
     handlers::coreswift_external::{
-        get_coreswift_connection, hub_probe, is_connected, push_lead_to_coreswift_detailed,
-        SOURCE_APP,
+        get_coreswift_connection, hub_probe, is_connected, load_sync_settings,
+        push_lead_to_coreswift_detailed, resolve_conn, sync_settings_from_value, SOURCE_APP,
+        SYNC_SETTINGS_KEY,
     },
     state::AppState,
 };
@@ -42,11 +44,122 @@ pub async fn status(
     let connected = conn.is_some();
     let base_url = conn.map(|(_, url)| url);
 
+    // The workspace's OWN switch, so the Integration Center can render the real state instead of
+    // guessing (kanban t_4b20c221). `enabled` is what every capture door honours.
+    let sync = load_sync_settings(&state.pool, claims.aid).await;
+
     Ok(Json(json!({
         "connected": connected,
         "base_url": base_url,
         "provider": "coreswift",
         "source_app": SOURCE_APP,
+        "sync": {
+            "enabled": sync.enabled,
+            "list_id": sync.list_id,
+            "tags": sync.tags,
+        },
+    })))
+}
+
+/// PUT /api/v1/integrations/coreswift/sync — the WRITE door for the lead-sync switch.
+///
+/// This app has no generic `PUT /api/v1/settings {key,value}` writer (its Settings route group was
+/// retired as decorative, kanban t_f06b1710), so the switch's ONE write door lives on the CoreSwift
+/// connector itself — same document the capture doors read, validated the same way, no second storage.
+///
+/// `enabled: true` with no resolvable hub credential is REFUSED in words: an "on" switch with no key
+/// turns every capture into a silent `skipped`, which reads to the customer as "the sync is broken".
+pub async fn coreswift_sync_put(
+    Extension(claims): Extension<Claims>,
+    State(state): State<AppState>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    let Some(obj) = body.as_object() else {
+        return Err(AppError::BadRequest(
+            "expected {\"enabled\": true|false, \"list_id\": \"<hub list id>\"|\"\", \"tags\": [\"...\"]}"
+                .into(),
+        ));
+    };
+    let enabled = obj.get("enabled").and_then(|v| v.as_bool());
+    let Some(enabled) = enabled else {
+        return Err(AppError::BadRequest(
+            "coreswift_sync: `enabled` must be true or false".into(),
+        ));
+    };
+    // A list id the hub cannot parse is refused rather than dropped: silently storing a bad id would
+    // put every future capture OUTSIDE the list the workspace chose.
+    let list_id = match obj.get("list_id") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let text = v
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    AppError::BadRequest(
+                        "coreswift_sync: `list_id` must be a CoreSwift list id (\"\" for none)"
+                            .into(),
+                    )
+                })?;
+            if Uuid::parse_str(text).is_err() {
+                return Err(AppError::BadRequest(
+                    "coreswift_sync: `list_id` must be a CoreSwift list id (uuid)".into(),
+                ));
+            }
+            Some(text.to_string())
+        }
+    };
+    if let Some(tags) = obj.get("tags") {
+        if !tags.is_null() && !tags.is_array() {
+            return Err(AppError::BadRequest(
+                "coreswift_sync: `tags` must be a list of tag names".into(),
+            ));
+        }
+    }
+    if enabled {
+        let conn = resolve_conn(&state.pool, claims.aid)
+            .await
+            .map_err(AppError::Internal)?;
+        if conn.is_none() {
+            return Err(AppError::BadRequest(
+                "Connect CoreSwift first: store your CoreSwift API key on the Integration Center, \
+                 then switch lead sync on. Without a key there is nothing to push into and no \
+                 capture could reach your CRM."
+                    .into(),
+            ));
+        }
+    }
+
+    // Normalise through the SAME reader the capture doors use, so the writer and the reader cannot
+    // disagree about what was stored.
+    let normalised = sync_settings_from_value(&json!({
+        "enabled": enabled,
+        "list_id": list_id,
+        "tags": obj.get("tags").cloned().unwrap_or_else(|| json!([])),
+    }));
+    let stored = json!({
+        "enabled": normalised.enabled,
+        "list_id": normalised.list_id,
+        "tags": normalised.tags,
+    });
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3) \
+         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(claims.aid)
+    .bind(SYNC_SETTINGS_KEY)
+    .bind(&stored)
+    .execute(&state.pool)
+    .await?;
+
+    tracing::info!(tenant_id = %claims.aid, enabled = normalised.enabled, "coreswift lead-sync switch written");
+    Ok(Json(json!({
+        "message": "Lead sync updated",
+        "sync": {
+            "enabled": normalised.enabled,
+            "list_id": normalised.list_id,
+            "tags": normalised.tags,
+        },
     })))
 }
 

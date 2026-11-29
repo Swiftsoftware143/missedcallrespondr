@@ -542,6 +542,11 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/integrations/coreswift/push",
             post(coreswift_integration_handler::push),
         )
+        // The WRITE door for the per-workspace lead-sync switch (kanban t_4b20c221).
+        .route(
+            "/api/v1/integrations/coreswift/sync",
+            put(coreswift_integration_handler::coreswift_sync_put),
+        )
         // Dashboard
         .route(
             "/api/v1/dashboard/stats",

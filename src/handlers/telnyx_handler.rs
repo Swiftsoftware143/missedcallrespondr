@@ -710,34 +710,25 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     .execute(&state.pool)
     .await?;
 
-    // -- 7b. INBOUND capture → CoreSwift: the caller is a captured lead. This is the REAL
-    //        missed-call capture path, so the push happens automatically — nobody presses a
-    //        button. Best-effort in a spawned task: it never delays or fails the Telnyx
-    //        call-control response, and it quietly no-ops when the tenant has not connected
-    //        CoreSwift (BYOK). Shares the one CoreSwift code path
-    //        (`coreswift_external::push_lead_to_coreswift`).
-    {
-        let st = AppState::clone(state);
-        let lead_tenant = tenant_id;
-        let lead_phone = normalized_caller.clone();
-        let called = normalized_called.clone();
-        let note = format!("Auto-captured by MissedCall Respondr: missed call to {called}");
-        tokio::spawn(async move {
-            crate::handlers::coreswift_external::push_lead_to_coreswift(
-                &st,
-                &lead_tenant,
-                "",                        // no caller name on a raw inbound call
-                None,                      // company
-                None,                      // email (not available on a call)
-                Some(lead_phone.as_str()), // phone
-                &[],                       // tags
-                None,                      // list (campaign wiring decides)
-                Some("missed_call"),       // attribution
-                Some(note.as_str()),       // notes
-            )
-            .await;
-        });
-    }
+    // -- 7b. CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift
+    //        delivery. This is the REAL missed-call capture path, so the push happens
+    //        automatically — but only when the workspace's switch is ON. OFF (or absent) means
+    //        the caller stays local. Fire-and-forget, never in the call-control request path.
+    crate::handlers::coreswift_external::spawn_lead_push(
+        state.pool.clone(),
+        tenant_id,
+        None,
+        crate::handlers::coreswift_external::LeadPayload {
+            name: None,  // no caller name on a raw inbound call
+            email: None, // not available on a call
+            phone: Some(normalized_caller.clone()),
+            company: None,
+            tags: vec![],
+            source: Some("missed_call".to_string()),
+            list_id: None,
+            fields: serde_json::Map::new(),
+        },
+    );
 
     // -- 7c. RESPONSE RULES (kanban t_31f9cf38). The tenant's ACTIVE rules are evaluated for this
     //        call: the first match by priority performs its action — a text back to the caller

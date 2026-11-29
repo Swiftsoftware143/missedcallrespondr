@@ -72,34 +72,31 @@ pub async fn create_call(
     )
     .await;
 
-    // Inbound capture → CoreSwift: a logged call whose caller number we know is a captured
-    // lead. Best-effort in a spawned task (never blocks the save, never errors the request)
-    // and a quiet no-op when the tenant has not connected CoreSwift. One CoreSwift code
-    // path: coreswift_external::push_lead_to_coreswift.
+    // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery for
+    // every capture door. A logged call whose caller number we know is a captured lead; OFF (or
+    // absent) means it stays local, ON pushes it with the workspace's list + tags. Fire-and-forget,
+    // never in the request path.
     {
-        let st = state.clone();
-        let caller_name = call.caller_name.clone().unwrap_or_default();
-        let caller_number = call.caller_number.clone();
         let lead_source = if disposition == "missed" {
             "missed_call".to_string()
         } else {
             disposition.clone()
         };
-        tokio::spawn(async move {
-            crate::handlers::coreswift_external::push_lead_to_coreswift(
-                &st,
-                &tenant_id,
-                &caller_name,
-                None,
-                None,
-                Some(caller_number.as_str()),
-                &[],
-                None,
-                Some(lead_source.as_str()),
-                None,
-            )
-            .await;
-        });
+        crate::handlers::coreswift_external::spawn_lead_push(
+            state.pool.clone(),
+            tenant_id,
+            None,
+            crate::handlers::coreswift_external::LeadPayload {
+                name: call.caller_name.clone(),
+                email: None,
+                phone: Some(call.caller_number.clone()),
+                company: None,
+                tags: vec![],
+                source: Some(lead_source),
+                list_id: None,
+                fields: serde_json::Map::new(),
+            },
+        );
     }
 
     Ok(Json(call))

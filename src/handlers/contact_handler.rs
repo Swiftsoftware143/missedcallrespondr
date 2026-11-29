@@ -230,22 +230,23 @@ pub async fn create_contact(
     let item_clone = item.clone();
     tokio::spawn(async move {
         super::workflowswift_push::push_contact_to_workflowswift(&state_clone, &item_clone).await;
-        // Inbound → CoreSwift (one CoreSwift code path: coreswift_external). Quiet no-op
-        // when the tenant has not connected CoreSwift.
-        let tags = item_clone.tags.clone().unwrap_or_default();
-        super::coreswift_external::push_lead_to_coreswift(
-            &state_clone,
-            &item_clone.tenant_id,
-            &item_clone.name,
-            item_clone.company.as_deref(),
-            item_clone.email.as_deref(),
-            Some(item_clone.phone.as_str()),
-            &tags,
-            None,
-            Some("contact_creation"),
-            item_clone.notes.as_deref(),
-        )
-        .await;
+        // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery.
+        // OFF (or absent) means the capture stays local; ON pushes with the workspace's list + tags.
+        super::coreswift_external::spawn_lead_push(
+            state_clone.pool.clone(),
+            item_clone.tenant_id,
+            Some(item_clone.id),
+            super::coreswift_external::LeadPayload {
+                name: Some(item_clone.name.clone()),
+                email: item_clone.email.clone(),
+                phone: Some(item_clone.phone.clone()),
+                company: item_clone.company.clone(),
+                tags: item_clone.tags.clone().unwrap_or_default(),
+                source: Some("contact_creation".to_string()),
+                list_id: None,
+                fields: serde_json::Map::new(),
+            },
+        );
     });
 
     Ok(Json(item))
@@ -309,25 +310,24 @@ pub async fn update_contact(
         .fetch_one(&state.pool)
         .await?;
 
-    // Best-effort push to CoreSwift (tag changes) — one CoreSwift code path.
-    let state_clone = state.clone();
-    let item_clone = item.clone();
-    tokio::spawn(async move {
-        let tags = item_clone.tags.clone().unwrap_or_default();
-        super::coreswift_external::push_lead_to_coreswift(
-            &state_clone,
-            &item_clone.tenant_id,
-            &item_clone.name,
-            item_clone.company.as_deref(),
-            item_clone.email.as_deref(),
-            Some(item_clone.phone.as_str()),
-            &tags,
-            None,
-            Some("tag_update"),
-            item_clone.notes.as_deref(),
-        )
-        .await;
-    });
+    // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery. A
+    // contact whose tags change is re-pushed with the new tags — but only when the switch is ON.
+    // OFF (or absent) means nothing is pushed.
+    super::coreswift_external::spawn_lead_push(
+        state.pool.clone(),
+        item.tenant_id,
+        Some(item.id),
+        super::coreswift_external::LeadPayload {
+            name: Some(item.name.clone()),
+            email: item.email.clone(),
+            phone: Some(item.phone.clone()),
+            company: item.company.clone(),
+            tags: item.tags.clone().unwrap_or_default(),
+            source: Some("tag_update".to_string()),
+            list_id: None,
+            fields: serde_json::Map::new(),
+        },
+    );
 
     Ok(Json(item))
 }

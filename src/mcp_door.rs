@@ -1357,6 +1357,12 @@ pub fn registry(pool: PgPool) -> Registry {
                         let company = opt_str(&args, "company")?;
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
+                        // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
+                        let name_p = name.clone();
+                        let phone_p = phone.clone();
+                        let email_p = email.clone();
+                        let company_p = company.clone();
+                        let tags_p = tags.clone();
                         let id = Uuid::new_v4();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_CREATE_CONTACT)
@@ -1372,6 +1378,23 @@ pub fn registry(pool: PgPool) -> Registry {
                                 .await,
                             "create contact",
                         )?;
+                        // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns
+                        // CoreSwift delivery. OFF (or absent) means the capture stays local.
+                        crate::handlers::coreswift_external::spawn_lead_push(
+                            pool.clone(),
+                            tenant,
+                            Uuid::parse_str(&new_id).ok(),
+                            crate::handlers::coreswift_external::LeadPayload {
+                                name: Some(name_p),
+                                email: email_p,
+                                phone: Some(phone_p),
+                                company: company_p,
+                                tags: tags_p.unwrap_or_default(),
+                                source: Some("mcp".to_string()),
+                                list_id: None,
+                                fields: serde_json::Map::new(),
+                            },
+                        );
                         Ok(json!({ "id": new_id }))
                     })
                 }
@@ -2482,6 +2505,12 @@ pub fn registry(pool: PgPool) -> Registry {
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
                         let call_id = opt_uuid(&args, "call_id")?;
+                        // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
+                        let name_p = name.clone();
+                        let phone_p = phone.clone();
+                        let email_p = email.clone();
+                        let source_p = source.clone();
+                        let tags_p = tags.clone();
                         let id = Uuid::new_v4();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_CREATE_LEAD)
@@ -2499,6 +2528,23 @@ pub fn registry(pool: PgPool) -> Registry {
                                 .await,
                             "create lead",
                         )?;
+                        // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns
+                        // CoreSwift delivery. OFF (or absent) means the capture stays local.
+                        crate::handlers::coreswift_external::spawn_lead_push(
+                            pool.clone(),
+                            tenant,
+                            Uuid::parse_str(&new_id).ok(),
+                            crate::handlers::coreswift_external::LeadPayload {
+                                name: Some(name_p),
+                                email: email_p,
+                                phone: phone_p,
+                                company: None,
+                                tags: tags_p.unwrap_or_default(),
+                                source: Some(source_p.unwrap_or_else(|| "call".to_string())),
+                                list_id: None,
+                                fields: serde_json::Map::new(),
+                            },
+                        );
                         Ok(json!({ "id": new_id }))
                     })
                 }
