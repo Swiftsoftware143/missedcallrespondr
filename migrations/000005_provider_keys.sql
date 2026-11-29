@@ -1,6 +1,12 @@
 -- provider_keys table
-DROP TABLE IF EXISTS provider_keys CASCADE;
-CREATE TABLE provider_keys (
+--
+-- (Originally `DROP TABLE IF EXISTS provider_keys CASCADE` + `CREATE TABLE provider_keys`. This
+-- runner replays EVERY migrations/*.sql on EVERY boot with no ledger, so that DROP wiped every
+-- customer BYOK key on every restart/deploy — a live credentials table must never be dropped.
+-- `CREATE TABLE IF NOT EXISTS` keeps the fresh-install behaviour while leaving existing rows
+-- untouched; 000015 (encrypted-at-rest CHECK) and 000035 (tenant FK cascade) still arm the shape
+-- via their own idempotent ALTERs.)
+CREATE TABLE IF NOT EXISTS provider_keys (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL REFERENCES tenants(id),
     provider VARCHAR(64) NOT NULL,

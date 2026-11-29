@@ -599,6 +599,15 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000071_coreswift_lead_sync",
             include_str!("../migrations/000071_coreswift_lead_sync.sql"),
         ),
+        // David's rule (2026-11-28): a CoreSwift connection IS the lead-sync switch, so the default
+        // for a workspace that already holds an active key is ON — backfill their missing/flag-less
+        // `coreswift_sync` row. Fully idempotent (guarded INSERT + guarded UPDATE; see the file
+        // header) because this runner replays every file each boot with no ledger, and
+        // `include_str!` of a brand-new file is also what forces the rebuild to embed the new .sql.
+        (
+            "000072_coreswift_sync_default_backfill",
+            include_str!("../migrations/000072_coreswift_sync_default_backfill.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {

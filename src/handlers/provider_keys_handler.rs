@@ -243,6 +243,15 @@ pub async fn upsert_provider_key(
     .fetch_one(&state.pool)
     .await?;
 
+    // CONNECTING IS ENOUGH (David, 2026-11-28): a CoreSwift connection IS the lead-sync switch —
+    // once the connection is made, captures push by default. This single upsert is the ONLY save
+    // door (the ON CONFLICT arm covers both first-insert and re-save, including the base-url-only
+    // flow where the key is masked), so the default is written right here, after the row lands. It
+    // writes an explicit `enabled: true` only when the workspace has not expressed a preference —
+    // absent row, or a row with no boolean `enabled` — preserving list_id/tags. A deliberate
+    // `{"enabled": false}` is never reversed.
+    ensure_coreswift_sync_default(&state.pool, tenant_id, &req.provider).await?;
+
     // The reply masks the credential that is ACTUALLY in the row: for a kept key that is the stored
     // plaintext (decrypted only to build the mask), never the preview the caller sent.
     let response_mask = if key_kept {
@@ -266,6 +275,48 @@ pub async fn upsert_provider_key(
         "scope": result.scope,
         "is_active": result.is_active
     })))
+}
+
+/// A CoreSwift connection IS the lead-sync switch (David, 2026-11-28: "it is just how it's
+/// supposed to be by default once the connection is made"). Writes an explicit `enabled: true`
+/// only when the workspace has not expressed one — absent row, or a row with no explicit boolean
+/// `enabled` — preserving list_id/tags. A deliberate `{"enabled": false}` is never reversed.
+async fn ensure_coreswift_sync_default(
+    pool: &sqlx::PgPool,
+    tenant_id: Uuid,
+    provider: &str,
+) -> ApiResult<()> {
+    if !provider.eq_ignore_ascii_case("coreswift") {
+        return Ok(());
+    }
+    let existing: Option<Value> =
+        sqlx::query_scalar("SELECT value FROM tenant_settings WHERE tenant_id = $1 AND key = $2")
+            .bind(tenant_id)
+            .bind(crate::handlers::coreswift_external::SYNC_SETTINGS_KEY)
+            .fetch_optional(pool)
+            .await?;
+    let needs_default = match &existing {
+        None => true,
+        Some(v) => v.get("enabled").and_then(|e| e.as_bool()).is_none(),
+    };
+    if !needs_default {
+        return Ok(());
+    }
+    let mut doc = existing.unwrap_or_else(|| json!({}));
+    if let Some(obj) = doc.as_object_mut() {
+        obj.insert("enabled".into(), json!(true));
+    }
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3) \
+         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(tenant_id)
+    .bind(crate::handlers::coreswift_external::SYNC_SETTINGS_KEY)
+    .bind(&doc)
+    .execute(pool)
+    .await?;
+    tracing::info!(%tenant_id, "coreswift connected: lead sync defaulted ON");
+    Ok(())
 }
 
 pub async fn delete_provider_key(
