@@ -326,31 +326,38 @@ async fn perform(
             // placeholders comes back byte-identical. A failed lookup must never stop the
             // send: it degrades to "there" for the caller name and the dialled number for the
             // business line, and the operator sees the cause in the log.
-            let vars = match crate::handlers::message_render::resolve_vars(
-                &state.pool,
-                tenant_id,
-                caller,
-                Some(called),
-                Some(call_id),
-            )
-            .await
-            {
-                Ok(vars) => vars,
-                Err(e) => {
-                    tracing::warn!(
-                        "response rule \"{}\": could not resolve caller/business names for call {} ({}); sending with the dialled number only",
-                        rule.name,
-                        call_id,
-                        e
-                    );
-                    crate::handlers::message_render::RuleVars {
-                        caller_name: None,
-                        business_name: None,
-                        business_number: Some(called.to_string()),
+            //
+            // No brace at all means nothing to substitute: skip the lookups entirely so the common
+            // case pays nothing on the call path and the stored text is provably untouched.
+            let text = if raw.contains('{') {
+                let vars = match crate::handlers::message_render::resolve_vars(
+                    &state.pool,
+                    tenant_id,
+                    caller,
+                    Some(called),
+                    Some(call_id),
+                )
+                .await
+                {
+                    Ok(vars) => vars,
+                    Err(e) => {
+                        tracing::warn!(
+                            "response rule \"{}\": could not resolve caller/business names for call {} ({}); sending with the dialled number only",
+                            rule.name,
+                            call_id,
+                            e
+                        );
+                        crate::handlers::message_render::RuleVars {
+                            caller_name: None,
+                            business_name: None,
+                            business_number: Some(called.to_string()),
+                        }
                     }
-                }
+                };
+                crate::handlers::message_render::render_message(&raw, &vars)
+            } else {
+                raw.clone()
             };
-            let text = crate::handlers::message_render::render_message(&raw, &vars);
             // The sender is the number the caller dialed: that is the tenant's own number, and it is
             // what resolved the tenant in the first place.
             match crate::handlers::message_handler::send_rule_sms(
