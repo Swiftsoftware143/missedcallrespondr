@@ -834,7 +834,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
 
   <h3>Lead sync into CoreSwift</h3>
   <p>
-    The <strong>CoreSwift</strong> card holds three settings beside the key:
+    The <strong>CoreSwift</strong> card holds four settings beside the key:
   </p>
   <ul>
     <li><strong>Sync captured people</strong> — the on/off switch. Off (the default) means a capture
@@ -845,7 +845,22 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <li><strong>Extra tags</strong> — tag names applied to every synced person, on top of the tags the
       capture itself carries. The capture's own tags are never renamed: the tag that describes what
       the person responded to is the tag that lands in CoreSwift.</li>
+    <li><strong>Field mapping (Zapier-style)</strong> — send a captured value to a CoreSwift field
+      of your choosing. Pick the value on the left (the person's name, email, phone or company, or
+      one of your own contact custom fields) and name the CoreSwift field on the right. A field
+      CoreSwift does not have yet is created there on the first push. A rule only fills a gap: it
+      never overwrites something the capture already sent, so mapping a field onto <em>Company</em>
+      cannot erase a company the caller gave you.</li>
   </ul>
+  <p>
+    For example: create a contact custom field called <em>Company Size</em>, then add the rule
+    <em>Company Size → Employee Count</em>. The answer a caller gives in Company Size lands in a
+    CoreSwift field called Employee Count — no export, no spreadsheet in between. A capture's
+    custom-field answers are sent as they are filled in, so the mapped field fills in when the
+    answer arrives. <strong>Add field rule</strong> adds a row, <strong>Remove</strong> takes one
+    away, and <strong>Save lead sync</strong> writes them together with the switch and the list.
+    Thirty rules is the maximum.
+  </p>
   <p>
     Every captured row shows the outcome of its own push: <em>pushed</em> with the time, <em>failed</em>
     with CoreSwift's reason, or <em>skipped</em> when there is nothing to identify the person or the

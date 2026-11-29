@@ -232,6 +232,14 @@ pub async fn create_contact(
         super::workflowswift_push::push_contact_to_workflowswift(&state_clone, &item_clone).await;
         // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery.
         // OFF (or absent) means the capture stays local; ON pushes with the workspace's list + tags.
+        // The contact's own custom-field answers ride along as `fields`, which is what a
+        // `field:<name>` mapping rule reads (kanban t_25b9a7b8).
+        let extra_fields = super::coreswift_external::contact_extra_fields(
+            &state_clone.pool,
+            item_clone.tenant_id,
+            item_clone.id,
+        )
+        .await;
         super::coreswift_external::spawn_lead_push(
             state_clone.pool.clone(),
             item_clone.tenant_id,
@@ -244,7 +252,7 @@ pub async fn create_contact(
                 tags: item_clone.tags.clone().unwrap_or_default(),
                 source: Some("contact_creation".to_string()),
                 list_id: None,
-                fields: serde_json::Map::new(),
+                fields: extra_fields,
             },
         );
     });
@@ -312,7 +320,9 @@ pub async fn update_contact(
 
     // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery. A
     // contact whose tags change is re-pushed with the new tags — but only when the switch is ON.
-    // OFF (or absent) means nothing is pushed.
+    // OFF (or absent) means nothing is pushed. The custom-field answers ride along (t_25b9a7b8).
+    let extra_fields =
+        super::coreswift_external::contact_extra_fields(&state.pool, item.tenant_id, item.id).await;
     super::coreswift_external::spawn_lead_push(
         state.pool.clone(),
         item.tenant_id,
@@ -325,7 +335,7 @@ pub async fn update_contact(
             tags: item.tags.clone().unwrap_or_default(),
             source: Some("tag_update".to_string()),
             list_id: None,
-            fields: serde_json::Map::new(),
+            fields: extra_fields,
         },
     );
 

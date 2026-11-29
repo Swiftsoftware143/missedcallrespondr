@@ -396,6 +396,95 @@ def main():
         if retry_deliveries:
             check("retried body carries list_id", retry_deliveries[0].get("list_id") == list_uuid,
                   f"list_id={retry_deliveries[0].get('list_id')}")
+
+        # ── scenario 4: Zapier-style field mapping (kanban t_25b9a7b8) ──────────────────────────
+        # A custom-field answer must land on a CoreSwift field the workspace named, and a rule that
+        # targets a column the capture already filled must NOT overwrite it.
+        sync_url = "/api/v1/integrations/coreswift/sync"
+        want_mapping = [
+            {"from": "field:company_size", "to": "Employee Count"},
+            {"from": "field:company_size", "to": "company"},
+        ]
+        code, body = api_call("PUT", base, sync_url, {
+            "enabled": True, "list_id": list_uuid, "tags": [],
+            "mapping": [
+                {"from": "field:company_size", "to": "Employee Count"},
+                {"from": "field:company_size", "to": "company"},
+                {"from": "nonsense", "to": "Dropped"},                    # unknown source -> dropped
+                {"from": "field:company_size", "to": "Employee Count"},   # duplicate -> collapsed
+            ],
+        }, token=token)
+        got = (body.get("sync", {}).get("mapping") if isinstance(body, dict) else None)
+        check("mapping saved: unknown source dropped, duplicate collapsed",
+              code == 200 and got == want_mapping, f"HTTP {code} mapping={got}")
+
+        code, sb = api_call("GET", base, "/api/v1/integrations/coreswift/status", token=token)
+        sb_sync = (sb.get("sync") or {}) if isinstance(sb, dict) else {}
+        check("status surfaces sync.mapping",
+              code == 200 and sb_sync.get("mapping") == want_mapping,
+              f"HTTP {code} mapping={sb_sync.get('mapping')}")
+
+        code, _ = api_call("PUT", base, sync_url, {"enabled": True, "list_id": list_uuid, "tags": []},
+                           token=token)
+        code, sb = api_call("GET", base, "/api/v1/integrations/coreswift/status", token=token)
+        sb_sync = (sb.get("sync") or {}) if isinstance(sb, dict) else {}
+        check("a PUT that omits mapping does not wipe it",
+              sb_sync.get("mapping") == want_mapping,
+              f"mapping={sb_sync.get('mapping')}")
+
+        code, _ = api_call("PUT", base, sync_url, {
+            "enabled": True, "list_id": list_uuid, "tags": [], "mapping": "nope"}, token=token)
+        check("writer rejects a non-list mapping", code == 400, f"HTTP {code}")
+
+        map_email = f"probe-{PID}-map@swiftsoftware.com"
+        code, contact = api_call("POST", base, "/api/v1/contacts",
+                                 {"name": "Probe Map", "phone": "+155****4444",
+                                  "email": map_email, "company": "Acme Captured",
+                                  "tags": [product_tag]}, token=token)
+        map_id = contact.get("id") if isinstance(contact, dict) else None
+        check("mapping contact created", code == 200 and map_id, f"HTTP {code}")
+
+        code, fld = api_call("POST", base, "/api/v1/contacts/custom-fields",
+                             {"field_name": "company_size", "field_type": "text"}, token=token)
+        field_id = fld.get("id") if isinstance(fld, dict) else None
+        check("custom field company_size defined", code == 200 and field_id, f"HTTP {code}")
+
+        before_map = len(StubHub.bodies)
+        code, _ = api_call("PUT", base, f"/api/v1/contacts/{map_id}/fields/{field_id}",
+                           {"value": "999"}, token=token)
+        check("custom-field answer saved", code == 200, f"HTTP {code}")
+
+        def mapped():
+            hits = [b for b in StubHub.bodies[before_map:]
+                    if b.get("email") == map_email
+                    and (b.get("fields") or {}).get("Employee Count")]
+            return hits or None
+
+        hits = wait_for(mapped, 40)
+        check("field answer reached the hub as the mapped field", bool(hits),
+              f"delivered={len(StubHub.bodies[before_map:])}")
+        if hits:
+            b = hits[-1]
+            check("mapped value is 999",
+                  str((b.get("fields") or {}).get("Employee Count")) == "999",
+                  f"fields={b.get('fields')}")
+            check("column rule did NOT overwrite the capture's company",
+                  b.get("company") == "Acme Captured", f"company={b.get('company')}")
+
+        # the manual door feeds the same mapping with caller-supplied `fields`
+        manual_email = f"probe-{PID}-map-manual@swiftsoftware.com"
+        code, body = api_call("POST", base, "/api/v1/integrations/coreswift/push",
+                              {"name": "Probe Map Manual", "email": manual_email,
+                               "company": "Kept Co", "fields": {"company_size": "777"}},
+                              token=token)
+        manual = [b for b in StubHub.bodies
+                  if b.get("email") == manual_email and (b.get("fields") or {}).get("Employee Count")]
+        check("manual push maps caller-supplied fields",
+              code == 200 and bool(manual) and str((manual[-1].get("fields") or {}).get("Employee Count")) == "777",
+              f"HTTP {code} fields={(manual[-1].get('fields') if manual else None)}")
+        if manual:
+            check("manual push keeps the caller's company",
+                  manual[-1].get("company") == "Kept Co", f"company={manual[-1].get('company')}")
     finally:
         log("teardown: stopping app + stub, dropping scratch DB")
         app_proc.terminate()

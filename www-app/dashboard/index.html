@@ -2613,7 +2613,12 @@ const Integrations = () => {
     // The workspace's OWN lead-sync switch (kanban t_92edf064): the same document the capture doors
     // read, so the screen shows the real state instead of guessing. Absent reads as off.
     const hs = st.hubStatus || {};
-    st.hubSync = { enabled: !!(hs.sync && hs.sync.enabled), list_id: (hs.sync && hs.sync.list_id) || '', tags: (((hs.sync && hs.sync.tags) || []).join(', ')) };
+    st.hubSync = { enabled: !!(hs.sync && hs.sync.enabled), list_id: (hs.sync && hs.sync.list_id) || '', tags: (((hs.sync && hs.sync.tags) || []).join(', ')), mapping: (((hs.sync && hs.sync.mapping) || []).map(m => ({ from: (m && m.from) || '', to: (m && m.to) || '' }))) };
+    // The workspace's own contact custom fields are the sources a `field:<name>` rule can read, so
+    // the picker offers them by name instead of asking the operator to remember the key.
+    st.customFields = [];
+    try { const cf = await API.get('/contacts/custom-fields'); st.customFields = (Array.isArray(cf) ? cf : []).map(f => f.field_name).filter(Boolean); } catch (e) { st.customFields = []; }
+
     st.hubLists = [];
     if (hs.connected) {
       try { const l = await API.get('/integrations/coreswift/lists'); st.hubLists = Array.isArray(l) ? l : (l.lists || []); }
@@ -2721,16 +2726,60 @@ const Integrations = () => {
     const s = st.hubSync || {};
     st.syncBusy = true; st.syncMsg = null; st.error = null; renderApp();
     const tags = (s.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+    // Only COMPLETE rules go on the wire; a half-filled row (the one being typed) is not a rule yet.
+    // The server is the authority on validity and drops anything it cannot read, but sending a rule
+    // with an empty side would read on the screen as saved when it never applied.
+    const mapping = (s.mapping || []).map(m => ({ from: ((m && m.from) || '').trim(), to: ((m && m.to) || '').trim() })).filter(m => m.from && m.to);
     try {
-      const r = await API.put('/integrations/coreswift/sync', { enabled: !!s.enabled, list_id: (s.list_id || '').trim(), tags });
+      const r = await API.put('/integrations/coreswift/sync', { enabled: !!s.enabled, list_id: (s.list_id || '').trim(), tags, mapping });
       const on = !!(r && r.sync && r.sync.enabled);
-      st.syncMsg = { ok: true, text: on ? 'Lead sync is ON — new captures go to CoreSwift.' : 'Lead sync is OFF — captures stay in this app.' };
+      const n = ((r && r.sync && r.sync.mapping) || []).length;
+      st.syncMsg = { ok: true, text: (on ? 'Lead sync is ON — new captures go to CoreSwift.' : 'Lead sync is OFF — captures stay in this app.') + (n ? ' ' + n + ' field rule' + (n === 1 ? '' : 's') + ' saved.' : '') };
       st.hubStatus = await API.get('/integrations/coreswift/status');
       const hs2 = st.hubStatus || {};
-      st.hubSync = { enabled: !!(hs2.sync && hs2.sync.enabled), list_id: (hs2.sync && hs2.sync.list_id) || '', tags: (((hs2.sync && hs2.sync.tags) || []).join(', ')) };
+      st.hubSync = { enabled: !!(hs2.sync && hs2.sync.enabled), list_id: (hs2.sync && hs2.sync.list_id) || '', tags: (((hs2.sync && hs2.sync.tags) || []).join(', ')), mapping: (((hs2.sync && hs2.sync.mapping) || []).map(m => ({ from: (m && m.from) || '', to: (m && m.to) || '' }))) };
     } catch (e) { st.syncMsg = { ok: false, text: e.message }; }
     st.syncBusy = false; renderApp();
   };
+  // ── Zapier-style field mapping (kanban t_25b9a7b8) ──────────────────────────────────────────
+  // One row = one rule: take THIS value from the person we captured, put it on THAT CoreSwift
+  // field. Sources are the capture's own columns plus this workspace's contact custom fields;
+  // destinations are CoreSwift contact columns or any name (CoreSwift creates the field on first
+  // push). A rule never overwrites a value the capture already gave.
+  const MAP_SOURCES = [
+    { v: 'name', label: 'Name (full)' }, { v: 'full_name', label: 'Full name' },
+    { v: 'email', label: 'Email' }, { v: 'phone', label: 'Phone' }, { v: 'company', label: 'Company' }
+  ];
+  const mapRows = () => (st.hubSync && st.hubSync.mapping) || [];
+  const addMapRow = () => { if (!st.hubSync) return; st.hubSync.mapping = mapRows().concat([{ from: '', to: '' }]); renderApp(); };
+  const delMapRow = (i) => { if (!st.hubSync) return; st.hubSync.mapping = mapRows().filter((_, j) => j !== i); renderApp(); };
+  const mappingEditor = () => html`<div>
+    <label class="text-sm font-medium block mb-1">Field mapping (Zapier-style)</label>
+    <p class="text-xs text-gray-500 mb-2">Send a captured value to a CoreSwift field. Pick a value on the left and type the CoreSwift field on the right — a field CoreSwift does not have yet is created there on the first push. A rule fills a gap; it never overwrites something the capture already sent.</p>
+    ${mapRows().length === 0 ? html`<p class="text-xs text-gray-500 mb-2" id="coreswift-map-empty">No rules yet — captures go to CoreSwift with the standard fields only.</p>` : ''}
+    <div class="space-y-2">
+      ${mapRows().map((m, i) => html`<div class="flex items-center gap-2" style="flex-wrap:wrap" key=${'map' + i}>
+        <select class="input" style="max-width:230px" aria-label=${'Rule ' + (i + 1) + ' value'} value=${m.from} onChange=${e => { st.hubSync.mapping[i].from = e.target.value; renderApp(); }}>
+          <option value="">Choose a value…</option>
+          ${MAP_SOURCES.map(o => html`<option value=${o.v}>${o.label}</option>`)}
+          ${(st.customFields || []).map(n => html`<option value=${'field:' + n}>Custom field: ${n}</option>`)}
+          ${m.from && m.from.indexOf('field:') === 0 && (st.customFields || []).indexOf(m.from.slice(6)) < 0 ? html`<option value=${m.from}>Custom field: ${m.from.slice(6)} (no longer defined)</option>` : ''}
+          ${m.from && !MAP_SOURCES.some(o => o.v === m.from) && m.from.indexOf('field:') !== 0 ? html`<option value=${m.from}>${m.from}</option>` : ''}
+        </select>
+        <span class="text-gray-400">→</span>
+        <input class="input" style="max-width:230px" list="coreswift-map-dests" aria-label=${'Rule ' + (i + 1) + ' CoreSwift field'} placeholder="CoreSwift field, e.g. Employee Count" value=${m.to} onInput=${e => { st.hubSync.mapping[i].to = e.target.value; }} />
+        <button class="btn btn-sm btn-outline" aria-label=${'Remove rule ' + (i + 1)} onClick=${() => delMapRow(i)}>Remove</button>
+      </div>`)}
+    </div>
+    <datalist id="coreswift-map-dests">
+      <option value="first_name"></option><option value="last_name"></option><option value="email"></option><option value="phone"></option><option value="company"></option>
+      ${(st.customFields || []).map(n => html`<option value=${n}></option>`)}
+    </datalist>
+    <div class="mt-2">
+      <button class="btn btn-sm btn-outline" id="coreswift-map-add" disabled=${mapRows().length >= 30} onClick=${addMapRow}>+ Add field rule</button>
+      ${mapRows().length >= 30 ? html`<span class="text-xs text-gray-500 ml-2">30 rules is the maximum.</span>` : ''}
+    </div>
+  </div>`;
   const list = ordered();
   const core = list.find(p => p.key === 'coreswift');
   const rest = list.filter(p => p.key !== 'coreswift');
@@ -2778,6 +2827,7 @@ const Integrations = () => {
           <input class="input" id="coreswift-sync-tags" aria-label="Extra tags for every synced lead" placeholder="e.g. MissedCall Prospect" value=${st.hubSync.tags} onInput=${e => { st.hubSync.tags = e.target.value; }} />
           <p class="text-xs text-gray-500 mt-1">Each lead also carries its own tags. A tag CoreSwift does not have yet is created there automatically.</p>
         </div>
+        ${mappingEditor()}
         <div class="flex items-center gap-3">
           <button class="btn btn-sm" id="coreswift-sync-save" disabled=${st.syncBusy} onClick=${saveSync}>${st.syncBusy ? 'Saving…' : 'Save lead sync'}</button>
           ${st.syncMsg && html`<span class="text-xs ${st.syncMsg.ok ? 'text-green-700' : 'text-red-600'}">${st.syncMsg.text}</span>`}

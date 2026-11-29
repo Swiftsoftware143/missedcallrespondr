@@ -204,6 +204,7 @@ pub async fn push_lead_to_coreswift_detailed(
     list_id: Option<&str>,
     source: Option<&str>,
     notes: Option<&str>,
+    fields: &Map<String, Value>,
 ) -> Result<(), String> {
     // Harness residue never reaches the hub (see the `test-mail-hygiene` skill): a probe, canary or
     // test-run address is not a person, and the contact it creates in the operator's CRM outlives
@@ -259,6 +260,20 @@ pub async fn push_lead_to_coreswift_detailed(
     if let Some(n) = notes.filter(|n| !n.trim().is_empty()) {
         body.insert("notes".into(), json!(n.trim()));
     }
+    if !fields.is_empty() {
+        body.insert("fields".into(), Value::Object(fields.clone()));
+    }
+
+    // The workspace's OWN sync settings apply to a manual push exactly as they do to an automatic
+    // capture (kanban t_25b9a7b8): it is the same workspace and the same lead, so the field mapping
+    // — and the list/tags the workspace chose — must not be a property of one door only. A list the
+    // caller named still wins (apply_sync_settings only fills a gap).
+    let settings = load_sync_settings(&state.pool, *account_id).await;
+    let mut body_value = Value::Object(body);
+    apply_sync_settings(&mut body_value, &settings);
+    let Value::Object(body) = body_value else {
+        return Err("coreswift push: built a non-object body — refusing to send it".to_string());
+    };
 
     let url = format!("{base_url}/api/external/contacts");
 
@@ -313,7 +328,17 @@ pub async fn push_lead_to_coreswift(
     notes: Option<&str>,
 ) -> bool {
     push_lead_to_coreswift_detailed(
-        state, account_id, name, company, email, phone, tags, list_id, source, notes,
+        state,
+        account_id,
+        name,
+        company,
+        email,
+        phone,
+        tags,
+        list_id,
+        source,
+        notes,
+        &serde_json::Map::new(),
     )
     .await
     .is_ok()
@@ -335,6 +360,9 @@ pub const SYNC_SETTINGS_KEY: &str = "coreswift_sync";
 /// A workspace may map a handful of tags, not a taxonomy: the hub's tag name is varchar(100).
 pub const SYNC_MAX_TAGS: usize = 25;
 pub const SYNC_MAX_TAG_CHARS: usize = 100;
+/// A workspace maps a handful of fields, not a schema (ported from FunnelSwift `coreswift.rs`).
+pub const SYNC_MAX_MAPPINGS: usize = 30;
+pub const SYNC_MAX_FIELD_CHARS: usize = 80;
 
 /// Fleet harness domains the app's shared `email_addr::is_reserved_address` deliberately does NOT
 /// flag (a real account may live on `swiftsoftware.dev`), but that must never enter the hub as a
@@ -357,6 +385,18 @@ pub fn is_reserved_test_email(email: &str) -> bool {
         .any(|reserved| domain == *reserved || domain.ends_with(&format!(".{reserved}")))
 }
 
+/// One Zapier-shaped rule: take this value from the captured person, land it on that CoreSwift field.
+/// Ported verbatim from FunnelSwift (`src/coreswift.rs`), so both apps speak one mapping language.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldMapping {
+    /// Where the value comes from: `name`, `full_name`, `email`, `phone`, `company`, or
+    /// `field:<custom field name>` (this app's per-workspace contact custom fields).
+    pub from: String,
+    /// Where it lands: `first_name`/`last_name`/`email`/`phone`/`company` (contact columns) or any
+    /// other name (a CoreSwift custom field, which the hub auto-creates on first push).
+    pub to: String,
+}
+
 /// A workspace's automatic sync configuration.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SyncSettings {
@@ -365,6 +405,8 @@ pub struct SyncSettings {
     pub list_id: Option<String>,
     /// Extra tags applied to every synced capture, on top of the capture's own tags.
     pub tags: Vec<String>,
+    /// Field-by-field mapping applied on every push, in order. Empty = the built-in mapping.
+    pub mapping: Vec<FieldMapping>,
 }
 
 /// Read a stored `coreswift_sync` document. `enabled` accepts either the object form or a bare
@@ -399,10 +441,50 @@ pub fn sync_settings_from_value(v: &Value) -> SyncSettings {
             }
         }
     }
+    // Zapier-shaped field mapping (ported from FunnelSwift, kanban t_25b9a7b8: "they should have
+    // zapier like mapping"). Accepts [{"from":"field:company_size","to":"Employee Count"}, ...]. A
+    // rule missing either side, or naming a source we cannot read, is dropped here rather than
+    // shipped — a half-rule would push a CoreSwift field with no value and read to the operator as
+    // "the mapping does nothing".
+    let mut mapping: Vec<FieldMapping> = Vec::new();
+    if let Some(arr) = v.get("mapping").and_then(|m| m.as_array()) {
+        for rule in arr {
+            let from = rule
+                .get("from")
+                .and_then(|s| s.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(SYNC_MAX_FIELD_CHARS).collect::<String>());
+            let to = rule
+                .get("to")
+                .and_then(|s| s.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(SYNC_MAX_FIELD_CHARS).collect::<String>());
+            let (Some(from), Some(to)) = (from, to) else {
+                continue;
+            };
+            let known = matches!(
+                from.as_str(),
+                "name" | "full_name" | "email" | "phone" | "company"
+            ) || from.starts_with("field:");
+            if !known {
+                continue;
+            }
+            if mapping.iter().any(|m| m.from == from && m.to == to) {
+                continue;
+            }
+            mapping.push(FieldMapping { from, to });
+            if mapping.len() >= SYNC_MAX_MAPPINGS {
+                break;
+            }
+        }
+    }
     SyncSettings {
         enabled,
         list_id,
         tags,
+        mapping,
     }
 }
 
@@ -435,20 +517,139 @@ fn apply_sync_settings(body: &mut Value, settings: &SyncSettings) {
             obj.insert("list_id".to_string(), json!(list_id));
         }
     }
-    if settings.tags.is_empty() {
+    if !settings.tags.is_empty() {
+        let mut merged: Vec<Value> = obj
+            .get("tags")
+            .and_then(|t| t.as_array())
+            .cloned()
+            .unwrap_or_default();
+        for tag in &settings.tags {
+            if !merged.iter().any(|t| t.as_str() == Some(tag.as_str())) {
+                merged.push(json!(tag));
+            }
+        }
+        obj.insert("tags".to_string(), Value::Array(merged));
+    }
+    apply_mapping(obj, settings);
+}
+
+/// Fold the workspace's Zapier-shaped field mapping into the body (ported from FunnelSwift).
+///
+/// Destinations that are contact columns are written top-level; anything else becomes a CoreSwift
+/// custom field, which the hub provisions on first sight (that is what makes a captured custom field
+/// answer become a column instead of dying in a notes blob). A rule never overwrites a value the
+/// capture itself supplied — it fills gaps, so a mapping cannot silently replace a customer's email.
+fn apply_mapping(obj: &mut serde_json::Map<String, Value>, settings: &SyncSettings) {
+    if settings.mapping.is_empty() {
         return;
     }
-    let mut merged: Vec<Value> = obj
-        .get("tags")
-        .and_then(|t| t.as_array())
+    let mut fields = obj
+        .get("fields")
+        .and_then(|f| f.as_object())
         .cloned()
         .unwrap_or_default();
-    for tag in &settings.tags {
-        if !merged.iter().any(|t| t.as_str() == Some(tag.as_str())) {
-            merged.push(json!(tag));
+    for rule in &settings.mapping {
+        let value: Option<String> = match rule.from.as_str() {
+            "name" | "full_name" => {
+                let first = obj.get("first_name").and_then(|v| v.as_str()).unwrap_or("");
+                let last = obj.get("last_name").and_then(|v| v.as_str()).unwrap_or("");
+                let joined = format!("{} {}", first, last).trim().to_string();
+                if joined.is_empty() {
+                    fields
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                } else {
+                    Some(joined)
+                }
+            }
+            "email" => obj
+                .get("email")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            "phone" => obj
+                .get("phone")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            "company" => obj
+                .get("company")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            src if src.starts_with("field:") => {
+                let key = &src["field:".len()..];
+                fields.get(key).and_then(|v| match v {
+                    Value::String(s) => Some(s.clone()),
+                    Value::Null => None,
+                    other => Some(other.to_string().trim_matches('"').to_string()),
+                })
+            }
+            _ => None,
+        };
+        let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+            continue;
+        };
+        match rule.to.as_str() {
+            "first_name" | "last_name" | "email" | "phone" | "company" => {
+                let occupied = obj
+                    .get(rule.to.as_str())
+                    .map(|v| {
+                        !v.is_null() && v.as_str().map(|s| !s.trim().is_empty()).unwrap_or(true)
+                    })
+                    .unwrap_or(false);
+                if !occupied {
+                    obj.insert(rule.to.clone(), Value::String(value));
+                }
+            }
+            _ => {
+                fields.insert(rule.to.clone(), Value::String(value));
+            }
         }
     }
-    obj.insert("tags".to_string(), Value::Array(merged));
+    if !fields.is_empty() {
+        obj.insert("fields".to_string(), Value::Object(fields));
+    }
+}
+
+/// The workspace's custom-field VALUES for one contact, in the hub's `fields` shape.
+///
+/// WHY: the mapping's `field:<key>` sources have to come from somewhere. In FunnelSwift they are a
+/// public form's answers; in this app they are the per-workspace contact custom fields an operator
+/// fills in (`contact_custom_fields` + `contact_field_values`), so the same Zapier mapping works
+/// without inventing a second store. Only NON-EMPTY values ride along — an unanswered field must not
+/// overwrite anything downstream. A read error returns nothing (the capture still pushes).
+pub async fn contact_extra_fields(
+    db: &PgPool,
+    tenant_id: Uuid,
+    contact_id: Uuid,
+) -> serde_json::Map<String, Value> {
+    let rows: Result<Vec<(String, String)>, sqlx::Error> = sqlx::query_as(
+        "SELECT ccf.field_name, cfv.value FROM contact_field_values cfv \
+         JOIN contact_custom_fields ccf ON ccf.id = cfv.field_id \
+         WHERE cfv.contact_id = $1 AND ccf.tenant_id = $2 \
+         ORDER BY ccf.field_order ASC, ccf.field_name ASC",
+    )
+    .bind(contact_id)
+    .bind(tenant_id)
+    .fetch_all(db)
+    .await;
+    let mut out = serde_json::Map::new();
+    match rows {
+        Ok(rows) => {
+            for (name, value) in rows {
+                let name = name.trim();
+                let value = value.trim();
+                if name.is_empty() || value.is_empty() {
+                    continue;
+                }
+                out.insert(name.to_string(), json!(value));
+            }
+        }
+        Err(e) => tracing::warn!(
+            %contact_id,
+            "coreswift push: contact custom fields unreadable, pushing without them: {e}"
+        ),
+    }
+    out
 }
 
 /// A captured person, in hub terms.

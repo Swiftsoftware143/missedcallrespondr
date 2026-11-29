@@ -57,6 +57,13 @@ pub async fn status(
             "enabled": sync.enabled,
             "list_id": sync.list_id,
             "tags": sync.tags,
+            // The Zapier-shaped field mapping, so the console can render the editor from the SAME
+            // document the capture doors read (kanban t_25b9a7b8).
+            "mapping": sync
+                .mapping
+                .iter()
+                .map(|m| json!({"from": m.from, "to": m.to}))
+                .collect::<Vec<_>>(),
         },
     })))
 }
@@ -116,6 +123,15 @@ pub async fn coreswift_sync_put(
             ));
         }
     }
+    // `mapping` must be a LIST of {from,to} rules when present. A wrong type is REFUSED rather than
+    // stored as "no mapping", which would silently erase rules the workspace had not touched.
+    if let Some(mapping) = obj.get("mapping") {
+        if !mapping.is_null() && !mapping.is_array() {
+            return Err(AppError::BadRequest(
+                "coreswift_sync: `mapping` must be a list of {\"from\",\"to\"} rules".into(),
+            ));
+        }
+    }
     if enabled {
         let conn = resolve_conn(&state.pool, claims.aid)
             .await
@@ -132,15 +148,38 @@ pub async fn coreswift_sync_put(
 
     // Normalise through the SAME reader the capture doors use, so the writer and the reader cannot
     // disagree about what was stored.
+    //
+    // `mapping` PRESERVES when absent/null: every client that predates this field (and any caller
+    // toggling just the switch) PUTs a document with no `mapping`, and clearing the rules because a
+    // caller did not mention them would delete the Zapier wiring behind a workspace's back. An
+    // explicit array — including `[]` — replaces the rules.
+    let stored_mapping = match obj.get("mapping") {
+        Some(Value::Array(_)) => obj.get("mapping").cloned().unwrap_or_else(|| json!([])),
+        _ => {
+            let existing = load_sync_settings(&state.pool, claims.aid).await;
+            json!(existing
+                .mapping
+                .iter()
+                .map(|m| json!({"from": m.from, "to": m.to}))
+                .collect::<Vec<_>>())
+        }
+    };
     let normalised = sync_settings_from_value(&json!({
         "enabled": enabled,
         "list_id": list_id,
         "tags": obj.get("tags").cloned().unwrap_or_else(|| json!([])),
+        "mapping": stored_mapping,
     }));
+    let mapping_json = normalised
+        .mapping
+        .iter()
+        .map(|m| json!({"from": m.from, "to": m.to}))
+        .collect::<Vec<_>>();
     let stored = json!({
         "enabled": normalised.enabled,
         "list_id": normalised.list_id,
         "tags": normalised.tags,
+        "mapping": mapping_json,
     });
     sqlx::query(
         "INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3) \
@@ -159,6 +198,11 @@ pub async fn coreswift_sync_put(
             "enabled": normalised.enabled,
             "list_id": normalised.list_id,
             "tags": normalised.tags,
+            "mapping": normalised
+                .mapping
+                .iter()
+                .map(|m| json!({"from": m.from, "to": m.to}))
+                .collect::<Vec<_>>(),
         },
     })))
 }
@@ -230,6 +274,11 @@ pub struct PushLeadRequest {
     pub source: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Extra data points the caller captured (e.g. `{"company_size": 999}`). They ride into the hub
+    /// as `fields`, which is exactly what a `field:<name>` mapping rule reads — so a Zapier-style
+    /// caller can feed the mapping without inventing a custom field first.
+    #[serde(default)]
+    pub fields: Option<serde_json::Map<String, Value>>,
 }
 
 /// POST /api/v1/integrations/coreswift/push — the inbound path.
@@ -275,6 +324,9 @@ pub async fn push(
         .trim()
         .to_string();
 
+    let empty_fields = serde_json::Map::new();
+    let extra_fields = req.fields.as_ref().unwrap_or(&empty_fields);
+
     // The DETAILED form: the manual "Push now" button is the one place the operator is waiting on
     // the answer, so it must carry the provider's reason rather than a fixed sentence. The automatic
     // capture paths keep the bool form (a CRM outage never blocks an entry save).
@@ -289,6 +341,7 @@ pub async fn push(
         req.list_id.as_deref(),
         Some(source.as_str()),
         req.notes.as_deref(),
+        extra_fields,
     )
     .await
     {

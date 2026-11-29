@@ -289,5 +289,39 @@ pub async fn update_contact_field_value(
     .fetch_one(&state.pool)
     .await?;
 
+    // A custom-field answer is part of the capture (kanban t_25b9a7b8): the hub push carries these
+    // values as `fields`, which is what a `field:<name>` mapping rule reads. Re-push the person with
+    // the answer so the mapped CoreSwift field is filled in — the hub de-duplicates a contact by its
+    // identity, so this updates the SAME contact there instead of creating a second one. Best
+    // effort: the answer is saved already, and the workspace's switch (OFF by default) decides
+    // whether anything leaves the app at all.
+    if let Ok(contact) = sqlx::query_as::<_, crate::models::contact::Contact>(
+        "SELECT * FROM contacts WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(contact_id)
+    .bind(claims.aid)
+    .fetch_one(&state.pool)
+    .await
+    {
+        let extra_fields =
+            super::coreswift_external::contact_extra_fields(&state.pool, claims.aid, contact.id)
+                .await;
+        super::coreswift_external::spawn_lead_push(
+            state.pool.clone(),
+            claims.aid,
+            Some(contact.id),
+            super::coreswift_external::LeadPayload {
+                name: Some(contact.name.clone()),
+                email: contact.email.clone(),
+                phone: Some(contact.phone.clone()),
+                company: contact.company.clone(),
+                tags: contact.tags.clone().unwrap_or_default(),
+                source: Some("custom_field_update".to_string()),
+                list_id: None,
+                fields: extra_fields,
+            },
+        );
+    }
+
     Ok(Json(entry))
 }
