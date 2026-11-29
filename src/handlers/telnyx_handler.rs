@@ -206,6 +206,9 @@ pub enum SigningKeySource {
     Env,
     /// `telnyx_config.public_key`, saved from the operator console's Telnyx panel.
     Config,
+    /// The owning workspace's OWN Telnyx account public key (`provider_keys.metadata.public_key`),
+    /// the per-tenant override that replaces the deployment-wide key for that workspace only.
+    Tenant,
     /// Neither: the receiver refuses every delivery `503 telnyx_verification_not_configured`.
     None,
 }
@@ -215,6 +218,7 @@ impl SigningKeySource {
         match self {
             SigningKeySource::Env => "env",
             SigningKeySource::Config => "config",
+            SigningKeySource::Tenant => "tenant",
             SigningKeySource::None => "none",
         }
     }
@@ -248,13 +252,107 @@ pub(crate) async fn resolve_signing_key(
     }
 }
 
+/// The per-tenant Telnyx webhook signing-key override, when the owning workspace has connected its
+/// OWN Telnyx account (BYOK) and stored that account's Mission Control public key in the key row's
+/// metadata. `None` means "no override — use the deployment-wide key".
+///
+/// Telnyx signs every delivery to a workspace's numbers with the PUBLIC key of the account that
+/// owns those numbers. A BYOK workspace's numbers live on the workspace's own Telnyx account, so
+/// the deployment-wide key (the operator's account) will never verify them — which is exactly the
+/// 401 those workspaces got before this override existed. The value is a base64 32-byte Ed25519
+/// public key, validated at write time (`provider_keys_handler::upsert_provider_key`).
+pub(crate) async fn tenant_signing_key_override(
+    pool: &sqlx::PgPool,
+    tenant_id: Uuid,
+) -> Result<Option<String>, AppError> {
+    let stored: Option<Value> = sqlx::query_scalar(
+        "SELECT metadata FROM provider_keys \
+         WHERE tenant_id = $1 AND provider = 'telnyx' AND is_active = true LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(stored
+        .and_then(|m| {
+            m.get("public_key")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+        })
+        .filter(|s| !s.is_empty()))
+}
+
+/// The workspace a delivery belongs to, resolved from the numbers in its payload — BEST EFFORT and
+/// used ONLY to select the verification key. Nothing here is applied: a body that will not parse, or
+/// a number that matches no held number, simply yields `None` and the delivery is verified against
+/// the deployment-wide key as before.
+///
+/// Two arms feed this peek, and both are read so one resolver serves both:
+///   * inbound CALLS carry the workspace's number in `to` (the number that was dialled);
+///   * outbound MESSAGE events carry the workspace's number in `from` (the sender) and the
+///     customer's number in `to[]` — so `from` is the field that names the workspace.
+async fn recipient_tenant(pool: &sqlx::PgPool, body: &[u8]) -> Option<Uuid> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let payload = value.get("data")?.get("payload")?;
+    let mut candidates: Vec<String> = Vec::new();
+    for field in ["from", "to"] {
+        match payload.get(field) {
+            Some(Value::String(s)) => candidates.push(s.clone()),
+            Some(Value::Array(arr)) => {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        candidates.push(s.to_string());
+                    } else if let Some(p) = item.get("phone_number").and_then(|v| v.as_str()) {
+                        candidates.push(p.to_string());
+                    }
+                }
+            }
+            Some(Value::Object(obj)) => {
+                if let Some(p) = obj.get("phone_number").and_then(|v| v.as_str()) {
+                    candidates.push(p.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    for number in candidates {
+        let normalized = if number.starts_with('+') {
+            number.clone()
+        } else {
+            format!("+{number}")
+        };
+        if let Ok(tenant) = tenant_id_for_number(pool, &normalized).await {
+            return Some(tenant);
+        }
+    }
+    None
+}
+
+/// The key the inbound receiver must verify THIS delivery against, and where it came from.
+///
+/// Per-tenant override FIRST (the workspace's own account key), then the deployment-wide key (env
+/// or operator panel). The override is EXCLUSIVE: once a workspace stores its own public key, its
+/// deliveries are verified against that key alone — the deployment key is the DEFAULT for every
+/// workspace that has not overridden it, so an existing customer on the platform account loses
+/// nothing.
+async fn resolve_webhook_signing_key(
+    state: &AppState,
+    body: &[u8],
+) -> Result<(Option<String>, SigningKeySource), AppError> {
+    if let Some(tenant_id) = recipient_tenant(&state.pool, body).await {
+        if let Some(override_key) = tenant_signing_key_override(&state.pool, tenant_id).await? {
+            return Ok((Some(override_key), SigningKeySource::Tenant));
+        }
+    }
+    resolve_signing_key(state.config.telnyx_public_key.as_deref(), &state.pool).await
+}
+
 /// Validate an operator-supplied account signing key, returning the value to store.
 ///
 /// Refused HERE rather than at the first delivery: a value that cannot be a 32-byte Ed25519 key
 /// would leave the receiver answering `503 telnyx_public_key_invalid` on every call, which looks
 /// like a Telnyx fault and is not. The sentence names the field, what was decoded, and where the
 /// value comes from.
-fn validate_public_key(raw: &str) -> Result<String, String> {
+pub(crate) fn validate_public_key(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("public_key is empty".to_string());
@@ -489,18 +587,27 @@ pub async fn webhook(
 ) -> ApiResult<Response> {
     let now = telnyx_signature::now_unix();
     let tolerance = state.config.telnyx_signature_tolerance_secs;
-    // The account key: `TELNYX_PUBLIC_KEY` from the deploy env when set (byte-identical to the
-    // pre-t_38b352f8 behaviour, and no database read), else the operator panel's row. Both empty
+    // The account key, most specific first: the owning workspace's own Telnyx public key (its BYOK
+    // override), else `TELNYX_PUBLIC_KEY` from the deploy env when set (byte-identical to the
+    // pre-t_38b352f8 behaviour, and no database read), else the operator panel's row. All empty
     // keeps the fail-closed 503 the receiver has always answered.
-    let (signing_key, key_source) =
-        resolve_signing_key(state.config.telnyx_public_key.as_deref(), &state.pool).await?;
-    if key_source == SigningKeySource::Config {
-        // Only reached when the deploy env carried no key: say which credential is in force, once
-        // per delivery, so an operator reading a refusal never has to guess where the key came from.
-        tracing::debug!(
-            "Telnyx delivery verification key in force: operator console (config); the deploy env \
-             carries no TELNYX_PUBLIC_KEY"
-        );
+    let (signing_key, key_source) = resolve_webhook_signing_key(&state, &body).await?;
+    match key_source {
+        SigningKeySource::Config => {
+            // Only reached when the deploy env carried no key: say which credential is in force,
+            // once per delivery, so an operator reading a refusal never has to guess.
+            tracing::debug!(
+                "Telnyx delivery verification key in force: operator console (config); the deploy \
+                 env carries no TELNYX_PUBLIC_KEY"
+            );
+        }
+        SigningKeySource::Tenant => {
+            tracing::debug!(
+                "Telnyx delivery verification key in force: the owning workspace's own account key \
+                 (per-tenant override)"
+            );
+        }
+        _ => {}
     }
     let delivery =
         match telnyx_signature::verify(signing_key.as_deref(), &headers, &body, now, tolerance) {
@@ -1188,6 +1295,7 @@ pub async fn get_admin_config(State(state): State<AppState>) -> ApiResult<Json<V
             match source {
                 SigningKeySource::Env => "the deployment environment",
                 SigningKeySource::Config => "the operator panel",
+                SigningKeySource::Tenant => "a workspace's own account key",
                 SigningKeySource::None => "none",
             }
         )

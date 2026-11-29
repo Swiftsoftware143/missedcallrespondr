@@ -221,6 +221,51 @@ pub async fn upsert_provider_key(
         metadata = Some(Value::Object(map));
     }
 
+    // TELNYX WEBHOOK SIGNING-KEY OVERRIDE (the per-tenant half of the deployment-wide key). A
+    // workspace on its OWN Telnyx account stores that account's Mission Control public key in the
+    // key row's metadata, and the inbound receiver verifies deliveries against it instead of the
+    // deployment-wide key. Validated HERE so a value that is not a base64 32-byte Ed25519 key is
+    // refused at the write rather than leaving the receiver answering 503 on every delivery. A save
+    // that names no `public_key` carries a stored override forward, so re-saving the API key never
+    // silently drops the signing key; clearing it means deleting the whole Telnyx key.
+    if req.provider == "telnyx" {
+        let supplied_pk = metadata
+            .as_ref()
+            .and_then(|m| m.get("public_key"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        match supplied_pk {
+            Some(pk) => {
+                crate::handlers::telnyx_handler::validate_public_key(pk)
+                    .map_err(AppError::BadRequest)?;
+            }
+            None => {
+                let stored_meta: Option<Value> = sqlx::query_scalar(
+                    "SELECT metadata FROM provider_keys \
+                     WHERE tenant_id = $1 AND provider = 'telnyx'",
+                )
+                .bind(tenant_id)
+                .fetch_optional(&state.pool)
+                .await?
+                .flatten();
+                if let Some(stored_pk) = stored_meta
+                    .as_ref()
+                    .and_then(|m| m.get("public_key"))
+                    .and_then(|v| v.as_str())
+                {
+                    let mut map = metadata
+                        .as_ref()
+                        .and_then(|m| m.as_object())
+                        .cloned()
+                        .unwrap_or_default();
+                    map.insert("public_key".into(), json!(stored_pk));
+                    metadata = Some(Value::Object(map));
+                }
+            }
+        }
+    }
+
     // THE MASKED ROUND-TRIP (measured live 2026-11-07 on FunnelSwift; see
     // `provider_key_crypto::is_mask_like`). The Integration Center shows every saved key as
     // `abc...xyz`, and this route used to write whatever string it was handed straight over the
