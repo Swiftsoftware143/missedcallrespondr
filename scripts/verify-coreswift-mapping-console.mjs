@@ -186,6 +186,37 @@ await sleep(600);
 const afterRemove = await evaluate(`document.querySelectorAll('select[aria-label^="Rule "]').length`);
 check('a rule row can be removed', afterRemove === 1, `rows=${afterRemove}`);
 
+// 4. "No list" — the picker's own option must be accepted by the write door (kanban t_5bd8a3ab).
+// The real app used to answer 400 to `list_id: ""`, which made EVERY Save from this editor fail
+// unless a list was chosen. Here the served console must send exactly "" and read a success back;
+// the door's acceptance of "" is proved against the real binary by verify-coreswift-mapping.py.
+STATUS.sync.list_id = null;
+STATUS.sync.mapping = [{ from: 'field:Company Size', to: 'Employee Count' }];
+lastSyncPut = null;
+await send('Page.navigate', { url: `http://127.0.0.1:${port}/dashboard/index.html` });
+await sleep(3500);
+await evaluate(`(() => {
+  const b = Array.from(document.querySelectorAll('nav button')).find(x => (x.textContent||'').includes('Integrations'));
+  if (b) b.click(); return !!b;
+})()`);
+await sleep(2500);
+const picker = await evaluate(`(() => {
+  const sels = Array.from(document.querySelectorAll('select'));
+  const listSel = sels.find(s => Array.from(s.options).some(o => (o.textContent||'').includes('No list')));
+  return listSel ? { value: listSel.value, hasNoList: true } : { hasNoList: false };
+})()`);
+check('"No list" renders as the selected list when none is stored',
+  picker && picker.hasNoList === true && picker.value === '', JSON.stringify(picker));
+
+await evaluate(`document.getElementById('coreswift-sync-save').click()`);
+await sleep(2000);
+const noListSent = lastSyncPut || {};
+check('Save with "No list" sends list_id exactly ""',
+  noListSent.list_id === '', JSON.stringify({ list_id: noListSent.list_id }));
+const noListText = await evaluate(`(document.body.innerText||'').match(/Lead sync is [^\\n]*/)?.[0] || ''`);
+check('Save with "No list" reads a success back (not a refusal)',
+  /Lead sync is/.test(noListText) && /field rule/.test(noListText), noListText);
+
 const errors = await evaluate(`(window.__errs||[]).length`);
 console.log('page JS errors captured:', errors === undefined ? 'n/a' : errors);
 

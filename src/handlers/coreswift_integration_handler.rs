@@ -94,20 +94,18 @@ pub async fn coreswift_sync_put(
         ));
     };
     // A list id the hub cannot parse is refused rather than dropped: silently storing a bad id would
-    // put every future capture OUTSIDE the list the workspace chose.
+    // put every future capture OUTSIDE the list the workspace chose. An EXPLICIT `""` (or blank) is
+    // the console's "No list" option and means NONE — a set-only door would leave a workspace unable
+    // to ever unset its list (the fleet's set-only-list trap, FunnelSwift t_a5150a75).
     let list_id = match obj.get("list_id") {
         None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() => None,
         Some(v) => {
-            let text = v
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    AppError::BadRequest(
-                        "coreswift_sync: `list_id` must be a CoreSwift list id (\"\" for none)"
-                            .into(),
-                    )
-                })?;
+            let text = v.as_str().map(str::trim).ok_or_else(|| {
+                AppError::BadRequest(
+                    "coreswift_sync: `list_id` must be a CoreSwift list id (\"\" for none)".into(),
+                )
+            })?;
             if Uuid::parse_str(text).is_err() {
                 return Err(AppError::BadRequest(
                     "coreswift_sync: `list_id` must be a CoreSwift list id (uuid)".into(),
