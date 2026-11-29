@@ -850,10 +850,12 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
 
   <h3 id="telnyx-key">Finding your Telnyx API key, click by click</h3>
   <p>
-    The Telnyx card asks for <strong>one value: your API key</strong>, a long code that starts with
-    <code>KEY</code>. The account&rsquo;s <strong>public key</strong> &mdash; the one used to prove an
-    incoming webhook really came from Telnyx &mdash; is read from Telnyx by the platform, so the card
-    has no box for it. Here is where both live.
+    The Telnyx card asks for <strong>your API key</strong>, a long code that starts with
+    <code>KEY</code>. On the included plan the platform runs the Telnyx account and reads its own
+    signing key, so you enter nothing more. On Pro or above, when you connect
+    <strong>your own</strong> Telnyx account, also paste that account&rsquo;s <strong>public
+    key</strong> &mdash; the value Telnyx uses to prove an incoming webhook really came from you.
+    Here is where both live.
   </p>
   <ol>
     <li>Open <a href="https://portal.telnyx.com" target="_blank" rel="noopener">portal.telnyx.com</a>
@@ -869,9 +871,11 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <li>Back in MissedCall Respondr, open <strong>Integrations</strong>, paste the key into the
       <strong>API key</strong> box on the <strong>Telnyx</strong> card, and click
       <strong>Connect</strong>.</li>
-    <li>The <strong>public key</strong> is under <strong>Account Settings</strong> &rarr;
-      <strong>Keys &amp; Credentials</strong> &rarr; <strong>Public Key</strong>. Nothing on the
-      Telnyx card asks for it; it is there for the webhook signing check.</li>
+    <li>If you are connecting <strong>your own</strong> Telnyx account, copy the <strong>public
+      key</strong> &mdash; <strong>Account Settings</strong> &rarr; <strong>Keys &amp; Credentials</strong>
+      &rarr; <strong>Public Key</strong> &mdash; and paste it into the
+      <strong>Account public key</strong> box on the Telnyx card. Leave it blank to keep the
+      platform&rsquo;s signing key.</li>
     <li>For texting, give your number a messaging profile: <strong>Messaging</strong> &rarr;
       <strong>Add Messaging Profile</strong>, name it (for example <em>MissedCall</em>) and save.</li>
     <li>Put your number on that profile: <strong>Numbers</strong> &rarr; <strong>My Numbers</strong>,

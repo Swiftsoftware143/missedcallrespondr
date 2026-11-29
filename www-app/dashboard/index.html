@@ -2611,7 +2611,7 @@ const Tickets = () => {
 // pinned first as the upgrade path. Keys are BYOK per tenant: stored via
 // POST /api/v1/provider-keys, masked on read, never rendered raw.
 const Integrations = () => {
-  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null });
+  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null });
   const load = async () => {
     try { const p = await API.get('/available-providers'); st.providers = Array.isArray(p) ? p : (p.providers || []); }
     catch (e) { st.error = 'Could not load providers: ' + e.message; }
@@ -2645,6 +2645,11 @@ const Integrations = () => {
     const body = { provider: p.key, api_key };
     const bu = (st.baseInput[p.key] || '').trim();
     if (bu) body.base_url = bu;
+    // The per-tenant webhook signing-key override (fix 1, item 6): a workspace on its OWN Telnyx
+    // account pastes that account's Mission Control public key, so inbound deliveries are verified
+    // against the workspace's account instead of the deployment-wide key.
+    const pk = (st.pkInput[p.key] || '').trim();
+    if (pk && p.key === 'telnyx') body.metadata = { public_key: pk };
     try {
       await API.post('/provider-keys', body);
       st.keyInput[p.key] = '';
@@ -2703,6 +2708,8 @@ const Integrations = () => {
       : html`<div class="space-y-2">
           <input class="input" aria-label=${(p.name || p.key) + ' API key'} type="password" placeholder=${(p.name || p.key) + ' API key'} value=${st.keyInput[p.key] || ''} onInput=${e => st.keyInput[p.key] = e.target.value} />
           ${p.key === 'twilio' ? html`<p class="text-xs text-gray-500">Twilio needs both halves of the credential: paste your Account SID and Auth Token as one value, <code>ACxxxxxxxx:your-auth-token</code>. The pair is checked against Twilio before it is saved.</p>` : ''}
+          ${p.key === 'telnyx' ? html`<input class="input" aria-label="Telnyx account public key (optional)" placeholder="Account public key (optional — only for your OWN Telnyx account)" value=${st.pkInput[p.key] || ''} onInput=${e => st.pkInput[p.key] = e.target.value} />` : ''}
+          ${p.key === 'telnyx' ? html`<p class="text-xs text-gray-500">On your own Telnyx account only, also paste the <strong>account public key</strong> (Account Settings &rarr; Keys &amp; Credentials &rarr; Public Key) so incoming calls and texts are verified against your account. Leave it blank to keep the platform's signing key.</p>` : ''}
           ${p.requires_base_url ? html`<input class="input" aria-label="Base URL (optional)" placeholder="Base URL (optional — defaults to the platform URL)" value=${st.baseInput[p.key] || ''} onInput=${e => st.baseInput[p.key] = e.target.value} />` : ''}
           <div class="flex gap-2">
             <button class="btn btn-sm" disabled=${st.busy === p.key} onClick=${() => connect(p)}>Connect</button>
