@@ -465,11 +465,17 @@ to charge anyone: it only decides <em>where the buyer is sent</em>.</p>
   <code>GET /api/v1/auth/me</code> for the current plan and <code>GET /api/v1/plans</code> for the
   catalogue, so the badge and the prices always come from the database rather than from a copy held in
   the page.</p>
-  <p>The table has four columns — <strong>plan</strong>, <strong>monthly</strong>,
-  <strong>yearly</strong> and <strong>what's included</strong> — and the limits in the last column are
+  <p>The table has three columns — <strong>plan</strong>, <strong>monthly</strong> and
+  <strong>what's included</strong> — and the limits in the last column are
   the real ones the runtime enforces (included credits, phone-number allowance, bonus credits, and so
-  on). The plan the workspace is on carries a <strong>Current</strong> marker, and only plans that are
-  not current keep a <strong>Choose</strong> button.</p>
+  on). <strong>Every plan is sold month-to-month, cancel any time</strong>: the page quotes the monthly
+  price only and its press sends <code>billing_cycle: "month"</code>, so a self-serve purchase records
+  the monthly term. A plan row's <code>price_yearly</code> is operator data &mdash; the
+  <em>Plans &amp; Features</em> form still stores and edits it &mdash; and it is not an offer on any
+  customer surface; <code>POST /api/v1/checkout/create</code> refuses an annual ask by name
+  (<em>&ldquo;This plan is sold month-to-month only&rdquo;</em>) rather than seating a term the product
+  does not sell. The plan the workspace is on carries a <strong>Current</strong> marker, and only plans
+  that are not current keep a <strong>Choose</strong> button.</p>
   <p><strong>Choose</strong> starts the upgrade in one press. Where a payment provider is connected the
   console opens a secure checkout; where none is connected the same press <em>files the request</em> on
   the way in, so the operator sees it in the plan-request queue and can switch the workspace over with

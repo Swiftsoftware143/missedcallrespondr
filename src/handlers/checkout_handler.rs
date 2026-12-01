@@ -681,23 +681,36 @@ pub async fn create_checkout_session(
         .get("purchasable_id")
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok());
-    // ── WHICH BILLING TERM THE BUYER CHOSE (2026-11-10) ─────────────────────────────────────────
-    // Plan records carry BOTH a monthly and a yearly price, but this route only ever sold the
-    // monthly one: `billing_cycle` was nowhere in the request, so the annual offer in the catalogue
-    // could not be bought and a settled payment had to be seated with no term at all. The field is
-    // OPTIONAL and defaults to what every existing caller already gets, so this is additive.
-    let billing_cycle: String = match req.get("billing_cycle").and_then(|v| v.as_str()) {
-        None => "monthly".to_string(),
-        Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "month" | "monthly" | "mo" => "monthly".to_string(),
-            "year" | "yearly" | "annual" | "annually" | "yr" => "yearly".to_string(),
-            other => {
-                return Err(AppError::BadRequest(format!(
-                    "billing_cycle must be \"month\" or \"year\" — got \"{other}\". Nothing was charged."
-                )))
+    // ── ONE TERM: MONTH-TO-MONTH, CANCEL ANYTIME (David, 2026-12-01) ─────────────────────────────
+    // This product is sold month-to-month only. A self-serve purchase therefore records
+    // `billing_cycle = monthly`, and an annual ask is REFUSED by name instead of being quietly
+    // seated as something else: there is no annual term and no lock-in to sell. The plan row still
+    // carries a yearly price (operator data written by the admin panel), which is why the refusal
+    // points at the monthly figure rather than claiming the catalogue has no such column.
+    match req.get("billing_cycle").and_then(|v| v.as_str()) {
+        None => {}
+        Some(raw) => {
+            let want = raw.trim().to_ascii_lowercase();
+            if matches!(
+                want.as_str(),
+                "year" | "yearly" | "annual" | "annually" | "yr"
+            ) {
+                return Err(AppError::BadRequest(
+                    "This plan is sold month-to-month only — you are charged each month and can \
+                     cancel any time, with no annual term and no minimum commitment. Nothing was \
+                     charged; reload the Plans screen and choose the monthly price."
+                        .into(),
+                ));
             }
-        },
-    };
+            if !matches!(want.as_str(), "" | "month" | "monthly" | "mo") {
+                return Err(AppError::BadRequest(format!(
+                    "billing_cycle must be \"month\" — every plan here is sold month-to-month \
+                     only. Got \"{want}\". Nothing was charged."
+                )));
+            }
+        }
+    }
+    let billing_cycle = "monthly".to_string();
     let mut metadata = req.get("metadata").cloned().unwrap_or(json!({}));
     // The term rides on the session so the payment that settles it seats the plan with the term the
     // buyer chose (`deliver_credentials` reads it back) and so the operator's queue shows it.

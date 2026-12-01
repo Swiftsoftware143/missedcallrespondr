@@ -5014,11 +5014,9 @@ const PaymentProviderModal = ({ st, closeForm, save, test }) => {
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState(null);
     const [askErr, setAskErr] = useState(null);
-    // WHICH TERM THE BUYER IS SHOPPING (2026-11-12). The catalogue carries a yearly price on every
-    // paid tier and this table has always PRINTED it, but the only button posted the MONTHLY figure
-    // with no `billing_cycle`, so the yearly number a customer can see was the one number they could
-    // not buy. The term is chosen here and travels with the press.
-    const [term, setTerm] = useState('monthly');
+    // ONE TERM: MONTH-TO-MONTH, CANCEL ANYTIME (David, 2026-12-01). Every plan is sold month-to-month
+    // with no annual term and no lock-in, so this table quotes monthly prices only and every press
+    // sends `billing_cycle: 'month'`; there is no term to choose.
 
     useEffect(() => {
       Promise.all([API.get('/plans'), API.get('/auth/me')])
@@ -5052,8 +5050,8 @@ const PaymentProviderModal = ({ st, closeForm, save, test }) => {
       // The term decides BOTH figures that travel: `billing_cycle` and the amount. The server prices
       // the sale from the plan row and refuses a mismatched amount by name, so this is the client
       // half of a check the till already enforces — never a client-side price the server trusts.
-      const yearAsk = (term === 'yearly') && Number(p.price_yearly) > 0;
-      const amount = yearAsk ? Number(p.price_yearly) : (Number(p.price_monthly) || 0);
+      // The term is always month-to-month: there is no annual ask to price.
+      const amount = Number(p.price_monthly) || 0;
       setBusy(true); setMsg(null); setAskErr(null);
       try {
         const r = await fetch(window.location.origin + '/api/v1/checkout/create', {
@@ -5063,9 +5061,9 @@ const PaymentProviderModal = ({ st, closeForm, save, test }) => {
             purchasable_type: 'plan',
             purchasable_id: p.id,
             amount: amount,
-            billing_cycle: yearAsk ? 'year' : 'month',
+            billing_cycle: 'month',
             currency: 'USD',
-            description: (p.slug || 'plan') + ' plan (' + (yearAsk ? 'yearly' : 'monthly') + ')',
+            description: (p.slug || 'plan') + ' plan (month-to-month)',
             success_url: window.location.origin + '/admin/?checkout=success',
             cancel_url: window.location.origin + '/admin/?checkout=cancelled'
           })
@@ -5074,7 +5072,7 @@ const PaymentProviderModal = ({ st, closeForm, save, test }) => {
         const url = d && (d.url || d.checkout_url || d.session_url);
         if (r.ok && url) { window.location.href = url; return; }
         if (d && d.request_recorded) {
-          setMsg('Request filed for ' + p.name + (yearAsk ? ' on the yearly term (' + fmt(amount) + '/year)' : ' on the monthly term (' + fmt(amount) + '/month)') + '. Nothing has been charged \u2014 the team switches '
+          setMsg('Request filed for ' + p.name + ' on the month-to-month plan (' + fmt(amount) + '/month, cancel any time)' + '. Nothing has been charged \u2014 the team switches '
             + 'your workspace over and arranges billing with you directly.');
         } else if (r.ok) {
           setMsg((d && d.message) || 'The checkout session was created.');
@@ -5092,29 +5090,25 @@ const PaymentProviderModal = ({ st, closeForm, save, test }) => {
         <p class="text-sm text-gray-500">The plan this workspace is on, and what the other plans cost.</p></div>
       <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap" id="my-plan-term">
         <span class="text-sm text-gray-600 font-medium">Pay:</span>
-        <button class="btn btn-sm ${term === 'monthly' ? '' : 'btn-outline'}" data-plan-term="monthly" disabled=${busy} onClick=${() => setTerm('monthly')}>Monthly</button>
-        <button class="btn btn-sm ${term === 'yearly' ? '' : 'btn-outline'}" data-plan-term="yearly" disabled=${busy} onClick=${() => setTerm('yearly')}>Yearly &mdash; 2 months free</button>
-        <span class="text-xs text-gray-500">${term === 'yearly' ? 'Prices below are for a whole year. A tier with no yearly price is sold monthly only.' : 'Prices below are per month.'}</span>
+        <span class="badge badge-blue" data-plan-term="month-to-month">Month-to-month</span>
+        <span class="text-xs text-gray-500">Prices below are per month. Every plan is month-to-month &mdash; cancel any time, with no annual term and no minimum commitment.</span>
       </div>
       ${err && html`<div class="card" style="color:var(--danger);background:var(--danger-soft);border:1px solid #fecaca">The plan catalogue could not be loaded: ${err.message}</div>`}
       <div class="card">
         <table class="table" id="my-plan-table">
-          <thead><tr><th>Plan</th><th>Monthly</th><th>Yearly</th><th>What's included</th><th></th></tr></thead>
+          <thead><tr><th>Plan</th><th>Monthly</th><th>What's included</th><th></th></tr></thead>
           <tbody>
             ${plans.map(p => html`<tr data-plan-row=${p.slug || ''}>
               <td class="font-medium">${p.name}${p.description ? html`<div style="font-size:12px;color:var(--text-secondary)">${p.description}</div>` : null}</td>
               <td class="text-gray-500">${fmt(p.price_monthly)}</td>
-              <td class="text-gray-500">${Number(p.price_yearly) > 0 ? fmt(p.price_yearly) : '\u2014'}</td>
               <td class="text-gray-500" style="font-size:12px">${featureText(p)}</td>
               <td style="text-align:right">${isCurrent(p)
                 ? html`<span class="badge badge-green">Current</span>`
                 : (Number(p.price_monthly) > 0
-                    ? (term === 'yearly' && !(Number(p.price_yearly) > 0)
-                      ? html`<button class="btn btn-sm" data-plan-choose=${p.slug || ''} disabled title="This tier has no yearly price — it is sold month to month.">Monthly only</button>`
-                      : html`<button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-plan-term=${term} data-plan-amount=${term === 'yearly' ? fmt(p.price_yearly) : fmt(p.price_monthly)} disabled=${busy} onClick=${() => askFor(p)}>Choose ${p.name} ${term === 'yearly' ? fmt(p.price_yearly) + '/yr' : fmt(p.price_monthly) + '/mo'}</button>`)
+                    ? html`<button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-plan-term="month-to-month" data-plan-amount=${fmt(p.price_monthly)} disabled=${busy} onClick=${() => askFor(p)}>Choose ${p.name} ${fmt(p.price_monthly)}/mo</button>`
                     : '')}</td>
             </tr>`)}
-            ${plans.length === 0 && !err && html`<tr><td colspan="5" class="text-center text-gray-400 py-8">Loading plans\u2026</td></tr>`}
+            ${plans.length === 0 && !err && html`<tr><td colspan="4" class="text-center text-gray-400 py-8">Loading plans\u2026</td></tr>`}
           </tbody>
         </table>
       </div>
