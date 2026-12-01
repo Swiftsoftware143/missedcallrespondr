@@ -4050,10 +4050,10 @@ const App = () => {
             <select class="input" style="width:200px" value=${assign.plan_id}
               onChange=${e => setAssign(Object.assign({}, assign, { plan_id: e.target.value }))}>
               <option value="">— choose —</option>${plans.filter(p => p.is_active !== false).map(p => html`<option value=${p.id}>${p.name}</option>`)}</select></div>
-          <div><label class="block text-xs text-gray-600 mb-1">Cycle</label>
-            <select class="input" style="width:120px" value=${assign.billing_cycle}
+          <div><label class="block text-xs text-gray-600 mb-1">Term</label>
+            <select class="input" style="width:160px" value=${assign.billing_cycle}
               onChange=${e => setAssign(Object.assign({}, assign, { billing_cycle: e.target.value }))}>
-              <option value="monthly">monthly</option><option value="yearly">yearly</option></select></div>
+              <option value="monthly">month-to-month</option></select></div>
           <button class="btn" disabled=${busy} onClick=${doAssign}>Assign Plan</button>
         </div>
       </div>
