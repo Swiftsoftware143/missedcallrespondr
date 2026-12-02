@@ -35,6 +35,7 @@ pub mod provider_keys_handler;
 pub mod provision_handler;
 pub mod response_rule_eval;
 pub mod response_rule_handler;
+pub mod roi_handler;
 pub mod tag_groups_handler;
 pub mod tags_handler;
 pub mod team_handler;
@@ -43,6 +44,7 @@ pub mod telnyx_handler;
 pub mod tickets_handler;
 pub mod triggers_handler;
 pub mod twilio_handler;
+pub mod voice_ai;
 // `pub mod workflows_handler;` removed (kanban t_66cfccff) — the module, its routes and both tables
 // are retired. `workflowswift_push` is a DIFFERENT thing and stays: it best-effort pushes a new
 // CONTACT to WorkflowSwift; it never reads the `workflows` table.

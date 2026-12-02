@@ -3833,6 +3833,128 @@ pub fn registry(pool: PgPool) -> Registry {
                 }
             },
         )
+        .with_fn(
+            {
+                ToolSpec::read(&format!("{TOOL_PREFIX}voice_ai_get"), "The workspace's voice-AI answering configuration: whether it is switched on, the greeting the voice speaks, the voice (female/male), the qualification questions it asks in order, and the appointment length. Read-only.")
+                    .title("Voice AI answering")
+                    .schema(json!({"type":"object","properties":{},"additionalProperties":false}))
+                    .min_role(Role::ReadOnly)
+            },
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::voice_ai::config_json(&pool, tenant)
+                            .await
+                            .map_err(|e| ToolError::Internal(format!("voice_ai_get: {e}")))
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "voice_ai_set",
+                "Set voice AI answering",
+                "Switch the workspace's voice-AI answering on or off and set the greeting, voice, \
+                 qualification questions (asked in order) and appointment length. `enabled` is \
+                 required; every other field is optional and keeps its current value when omitted. \
+                 This only changes the CONFIGURATION — it does not place or receive a live call. \
+                 Returns the saved configuration.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "enabled": {"type":"boolean","description":"Switch voice AI answering on (true) or off (false) (required)"},
+                        "greeting": str_prop("The greeting the voice speaks when it answers"),
+                        "voice": str_prop("'female' or 'male'"),
+                        "questions": {"type":"array","items":{"type":"string"},"description":"Qualification questions, asked in order (empty means book straight from the slot question)"},
+                        "appointment_duration_mins": {"type":"integer","description":"Appointment length in minutes (15-480)"}
+                    },
+                    "required": ["enabled"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let enabled = match args.get("enabled") {
+                            Some(Value::Bool(b)) => *b,
+                            _ => {
+                                return Err(ToolError::Invalid(
+                                    "`enabled` is required and must be a boolean".into(),
+                                ))
+                            }
+                        };
+                        let questions = match args.get("questions") {
+                            None | Some(Value::Null) => None,
+                            Some(Value::Array(items)) => {
+                                let mut out = Vec::with_capacity(items.len());
+                                for it in items {
+                                    match it.as_str() {
+                                        Some(s) if !s.trim().is_empty() => {
+                                            out.push(s.trim().to_string())
+                                        }
+                                        _ => {
+                                            return Err(ToolError::Invalid(
+                                                "`questions` must be an array of strings".into(),
+                                            ))
+                                        }
+                                    }
+                                }
+                                Some(out)
+                            }
+                            Some(_) => {
+                                return Err(ToolError::Invalid(
+                                    "`questions` must be an array of strings".into(),
+                                ))
+                            }
+                        };
+                        let req = crate::models::voice_ai::UpsertVoiceAiConfigRequest {
+                            enabled,
+                            greeting: opt_str(&args, "greeting")?,
+                            voice: opt_str(&args, "voice")?,
+                            questions,
+                            appointment_duration_mins: opt_i64(&args, "appointment_duration_mins")?
+                                .map(|v| v as i32),
+                        };
+                        crate::handlers::voice_ai::upsert(&pool, tenant, req)
+                            .await
+                            .map_err(|e| ToolError::Internal(format!("voice_ai_set: {e}")))
+                    })
+                }
+            },
+        )
+        .with_fn(
+            {
+                ToolSpec::read(&format!("{TOOL_PREFIX}roi_calculator"), "The missed-call ROI for this workspace: how many calls were missed in the window, the average job value from the workspace's own won deals, and the monthly value at risk (missed calls x average job value). Every number is read from the workspace's data, never a static page. `period_days` defaults to 30.")
+                    .title("Missed-call ROI calculator")
+                    .schema(json!({
+                        "type": "object",
+                        "properties": {
+                            "period_days": {"type":"integer","description":"Window in days (1-365, default 30)"}
+                        },
+                        "additionalProperties": false
+                    }))
+                    .min_role(Role::ReadOnly)
+            },
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let days = opt_i64(&args, "period_days")?;
+                        crate::handlers::roi_handler::compute(&pool, tenant, days)
+                            .await
+                            .map_err(|e| ToolError::Internal(format!("roi_calculator: {e}")))
+                    })
+                }
+            },
+        )
 }
 
 /// Build the door. A registry or config problem is a STARTUP failure, never a degraded door.
@@ -3877,7 +3999,7 @@ mod tests {
         registry(pool)
     }
 
-    const READS: [&str; 16] = [
+    const READS: [&str; 18] = [
         "missedcall_list_numbers",
         "missedcall_list_calls",
         "missedcall_list_messages",
@@ -3894,9 +4016,11 @@ mod tests {
         "missedcall_list_calendar_events",
         "missedcall_list_message_templates",
         "missedcall_list_custom_fields",
+        "missedcall_voice_ai_get",
+        "missedcall_roi_calculator",
     ];
 
-    const WRITES: [&str; 43] = [
+    const WRITES: [&str; 44] = [
         "missedcall_create_contact",
         "missedcall_update_contact",
         "missedcall_archive_contact",
@@ -3940,6 +4064,7 @@ mod tests {
         "missedcall_update_ticket",
         "missedcall_reply_ticket",
         "missedcall_respond_to_call",
+        "missedcall_voice_ai_set",
     ];
 
     /// Every statement that addresses an existing row must carry the tenant filter as a LITERAL. A
@@ -4099,6 +4224,7 @@ mod tests {
                 "missedcall_remove_suppression",
                 "missedcall_reply_ticket",
                 "missedcall_respond_to_call",
+                "missedcall_roi_calculator",
                 "missedcall_update_calendar_event",
                 "missedcall_update_campaign",
                 "missedcall_update_client",
@@ -4112,6 +4238,8 @@ mod tests {
                 "missedcall_update_number",
                 "missedcall_update_rule",
                 "missedcall_update_ticket",
+                "missedcall_voice_ai_get",
+                "missedcall_voice_ai_set",
             ]
         );
         for name in &names {
@@ -4209,8 +4337,8 @@ mod tests {
         );
         assert_eq!(
             names_of(Role::Workspace).len(),
-            59,
-            "a workspace key sees all 59 tools"
+            62,
+            "a workspace key sees all 62 tools"
         );
     }
 

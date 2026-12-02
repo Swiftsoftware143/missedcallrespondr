@@ -759,11 +759,15 @@ mod tests {
         // receiver plus the tenant buy/list/release pair and the operator's config panel. Only
         // the receiver is anonymous (PUBLIC_ROUTES 20 -> 21); the three console mounts sit on the
         // authenticated router exactly like their Telnyx siblings.
-        assert_eq!(lits.len(), 166, "mounted .route entries");
+        // 166 -> 168 on 2026-12-02 (kanban t_8f1d000a): the voice-AI config door
+        // `GET|PUT /api/v1/voice-ai/config` and the ROI read `GET /api/v1/roi/calculator` — both
+        // PROTECTED mounts, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched and nothing became
+        // reachable without a credential.
+        assert_eq!(lits.len(), 168, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 166, "distinct mounted paths");
+        assert_eq!(uniq.len(), 168, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

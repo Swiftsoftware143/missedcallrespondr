@@ -848,6 +848,20 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
                 .put(crate::handlers::calendar_events_handler::update)
                 .delete(crate::handlers::calendar_events_handler::delete),
         )
+        // Voice AI answering (kanban t_8f1d000a): the workspace's own switch + qualification
+        // questions. Both verbs sit under the /api/v1 credential boundary, so a customer API key
+        // reaches them exactly like every sibling route.
+        .route(
+            "/api/v1/voice-ai/config",
+            get(crate::handlers::voice_ai::get_config)
+                .put(crate::handlers::voice_ai::upsert_config),
+        )
+        // Missed-call ROI calculator (kanban t_8f1d000a): read-only, derived from the workspace's
+        // own calls and deals. `?period_days=` widens/narrows the window (default 30).
+        .route(
+            "/api/v1/roi/calculator",
+            get(crate::handlers::roi_handler::calculator),
+        )
         // Clients
         .route(
             "/api/v1/clients",

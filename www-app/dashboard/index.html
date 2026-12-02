@@ -262,6 +262,9 @@ window.appGuidePages = {
   // defect earlier passes fixed for lists, calendar, team and branding. Measured live in Chromium
   // on app.missedcallrespondr.com: MCP -> #ig-toggle display:none while API Keys/Calendar -> flex.
   mcp:          { title: "MCP", desc: "Connect ChatGPT or Claude to this account so an AI can read your calls, leads, tickets and clients and find things for you. Read-only: the tool can look, never change, and it can only read this workspace. It signs in with this workspace's own API key, so the key here is the same one the API Keys screen shows.", actions: ["Follow the ChatGPT or Claude steps to paste the endpoint", "Press Copy beside the address to put the endpoint on the clipboard", "Press View to see the key — one click, and every view is recorded", "Press Copy to put the key on your clipboard without showing it", "Press Test connection to confirm the server answers"] },
+  // VOICE AI + ROI (kanban t_8f1d000a): two new screens, so the guide's "?" must not vanish on them.
+  voiceai:      { title: "Voice AI answering", desc: "When a caller rings a number in this workspace, a spoken voice answers, asks the questions you set, and books the appointment into your calendar from what the caller says. This app has not taken a live call yet — the provider account is not connected — so this screen only sets the voice's script, ready for when it is switched on.", actions: ["Tick Answer calls with this voice to switch it on", "Write or change the greeting the voice speaks", "Add the questions it asks, one per line", "Press Save settings to keep your changes"] },
+  roi:          { title: "Missed-call ROI", desc: "What missed calls cost you, worked out from this workspace's own numbers: how many calls were missed in the window, the average job value from your won deals, and the value at risk each month (missed calls × average job value). Every number is read from your data, never a fixed figure.", actions: ["Pick a window (30, 90 or 365 days)", "Read the three numbers: missed calls, average job value, value at risk a month", "Add a won deal so the average job value becomes real"] },
   // PROFILES DELIBERATELY HAS NO ENTRY (kanban t_9cd2c8f2, same choice as the sibling consoles):
   // the widget AUTO-OPENS its panel over the screen it describes, and on the account screen that
   // panel sat on top of the Save button. With no key for it, `getCurrentEntry()` returns null on
@@ -4379,6 +4382,113 @@ const ErasedLanding = () => html`
     </div>
   </div>`;
 
+// ===== VOICE AI (kanban t_8f1d000a) =====
+const VoiceAi = () => {
+  const st = viewState('voiceai', { cfg: null, loaded: false, error: null, notice: null, busy: false, qtext: '' });
+  const load = async () => {
+    st.error = null;
+    try {
+      st.cfg = await API.get('/voice-ai/config');
+      st.qtext = Array.isArray(st.cfg && st.cfg.questions) ? st.cfg.questions.join('\n') : '';
+    } catch (e) {
+      st.error = 'Could not load voice AI settings: ' + e.message;
+      st.cfg = null;
+    }
+    st.loaded = true; renderApp();
+  };
+  if (!st.loaded) { st.loaded = true; load(); }
+
+  const save = async () => {
+    const questions = (st.qtext || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const body = {
+      enabled: !!(st.cfg && st.cfg.enabled),
+      greeting: (st.cfg && st.cfg.greeting) || '',
+      voice: (st.cfg && st.cfg.voice) || 'female',
+      questions: questions,
+      appointment_duration_mins: parseInt(String((st.cfg && st.cfg.appointment_duration_mins) || 60), 10)
+    };
+    st.busy = true; st.error = null; st.notice = null; renderApp();
+    try {
+      st.cfg = await API.put('/voice-ai/config', body);
+      st.notice = st.cfg && st.cfg.enabled ? 'Voice AI answering is ON.' : 'Voice AI answering is switched off.';
+    } catch (e) {
+      st.error = 'Could not save: ' + e.message;
+    }
+    st.busy = false; renderApp();
+  };
+
+  return html`<div>
+    <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
+      <h2 class="text-xl font-bold">Voice AI answering</h2>
+      <button type="button" class="btn btn-sm btn-outline" onClick=${() => load()}>Refresh</button>
+    </div>
+    ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}
+    ${st.notice && html`<div class="card" id="va-notice" style="border-left:4px solid #059669"><p class="text-sm text-gray-700">${st.notice}</p></div>`}
+    <div class="card" id="va-card">
+      <p class="text-sm text-gray-500 mb-3">When a caller rings a number in this workspace, a voice answers, asks your questions, and books the appointment into your calendar from what the caller says. This app has taken no live call yet — the provider account is not connected — so this only sets the voice's script, ready for when it is.</p>
+      ${!st.loaded && html`<p class="text-sm text-gray-400">Loading…</p>`}
+      ${st.loaded && st.cfg && html`<div class="space-y-4">
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" id="va-enabled" checked=${!!st.cfg.enabled} onChange=${e => { st.cfg.enabled = e.target.checked; }} />
+          Answer calls with this voice
+        </label>
+        <div><label class="text-sm font-medium block mb-1">Greeting</label>
+          <textarea class="input" id="va-greeting" rows="2" value=${st.cfg.greeting || ''} onInput=${e => { st.cfg.greeting = e.target.value; }}></textarea></div>
+        <div><label class="text-sm font-medium block mb-1">Voice</label>
+          <select class="input" id="va-voice" value=${st.cfg.voice || 'female'} onChange=${e => { st.cfg.voice = e.target.value; }}>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+          </select></div>
+        <div><label class="text-sm font-medium block mb-1">Qualification questions (one per line, asked in order)</label>
+          <textarea class="input" id="va-questions" rows="3" placeholder="What service do you need?" value=${st.qtext || ''} onInput=${e => { st.qtext = e.target.value; }}></textarea></div>
+        <div><label class="text-sm font-medium block mb-1">Appointment length (minutes)</label>
+          <input class="input" id="va-duration" type="number" min="15" max="480" value=${st.cfg.appointment_duration_mins || 60} onInput=${e => { st.cfg.appointment_duration_mins = parseInt(e.target.value || '60', 10); }} /></div>
+        <button type="button" class="btn" id="va-save" disabled=${st.busy} onClick=${save}>${st.busy ? 'Saving…' : 'Save settings'}</button>
+      </div>`}
+    </div>
+  </div>`;
+};
+
+// ===== ROI CALCULATOR (kanban t_8f1d000a) =====
+const Roi = () => {
+  const st = viewState('roi', { data: null, loaded: false, error: null, days: 30 });
+  const load = async () => {
+    st.error = null;
+    try { st.data = await API.get('/roi/calculator?period_days=' + st.days); }
+    catch (e) { st.error = 'Could not load the ROI numbers: ' + e.message; st.data = null; }
+    st.loaded = true; renderApp();
+  };
+  if (!st.loaded) { st.loaded = true; load(); }
+  const money = (n) => '$' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const setDays = (d) => { st.days = d; st.loaded = false; load(); };
+
+  const d = st.data || {};
+  return html`<div>
+    <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
+      <h2 class="text-xl font-bold">Missed-call ROI</h2>
+      <div class="flex items-center gap-2">
+        <select class="input" id="roi-days" value=${st.days} onChange=${e => setDays(parseInt(e.target.value || '30', 10))}>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="365">Last year</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-outline" onClick=${() => load()}>Refresh</button>
+      </div>
+    </div>
+    ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}
+    <div class="card" id="roi-card">
+      <p class="text-sm text-gray-500 mb-4">You missed <strong>${d.missed_calls || 0} calls</strong> at an average job value of <strong>${money(d.average_job_value)}</strong> — that is <strong>${money(d.monthly_value_at_risk)} a month</strong> (${money(d.annual_value_at_risk)} a year) in the last ${d.period_days || st.days} days. These are your workspace's own numbers: missed calls from your call log and the average from your won deals.</p>
+      <div class="grid grid-cols-3 gap-3" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div class="card" style="margin:0"><div class="text-2xl font-bold">${d.missed_calls || 0}</div><div class="text-xs text-gray-500">missed calls</div></div>
+        <div class="card" style="margin:0"><div class="text-2xl font-bold">${money(d.average_job_value)}</div><div class="text-xs text-gray-500">average job value</div></div>
+        <div class="card" style="margin:0"><div class="text-2xl font-bold" style="color:var(--accent)">${money(d.monthly_value_at_risk)}</div><div class="text-xs text-gray-500">value at risk / month</div></div>
+      </div>
+      ${d.has_deals === false && html`<p class="text-sm text-gray-500 mt-4">You have no deals recorded yet, so the average job value reads $0.00 — add a won deal and this number becomes real.</p>`}
+      <p class="text-xs text-gray-400 mt-4">Formula: missed calls × average job value = value at risk. Every number is read from this workspace's data, never a fixed figure.</p>
+    </div>
+  </div>`;
+};
+
 // ===== APP SHELL =====
 const App = () => {
   if (window.__dzDone) return html`<${ErasedLanding} />`;
@@ -4414,11 +4524,13 @@ const App = () => {
     { id: 'branding', label: 'Email Branding', icon: '🎨' },
     { id: 'donotmail', label: 'Do Not Mail', icon: '🚫' },
     { id: 'apikeys', label: 'API Keys', icon: '🔑' },
+    { id: 'voiceai', label: 'Voice AI', icon: '🗣️' },
+    { id: 'roi', label: 'ROI', icon: '📊' },
     { id: 'billing', label: 'Plan & Billing', icon: '💳' },
     { id: 'profile', label: 'Profile', icon: '👤' },
     { id: 'mcp', label: 'MCP', icon: '🤖' }
   ].filter(n => !(impTenant && n.id === 'profile'));
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, mcp: Mcp, billing: Billing, profile: Profile };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   return html`<div class="flex">

@@ -724,6 +724,14 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         ));
     }
 
+    // -- 3b. VOICE AI gather ended (kanban t_8f1d000a): the caller's spoken answer to the greeting
+    //        or a qualification question. The state machine records it, asks the next question, and
+    //        books a calendar event once the slot has been heard. A delivery for a call that is not
+    //        a voice-AI call (no session row) is acked with empty commands, exactly as before.
+    if event_key == "call_gather_ended" {
+        return crate::handlers::voice_ai::handle_gather_ended(&state.pool, body).await;
+    }
+
     // -- 4. Only process inbound calls
     match event_key.as_str() {
         "call_received" | "call_initiated" => { /* proceed */ }
@@ -747,15 +755,22 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     )
     .await?;
 
-    // -- 8. Return the Telnyx call-control reply: ANSWER ONLY (kanban t_6e679d39 — the gather arm
+    // -- 8. Return the Telnyx call-control reply: the voice-AI greeting when the workspace has it
+    //        switched on (kanban t_8f1d000a), else ANSWER ONLY (kanban t_6e679d39 — the gather arm
     //        is retired; see `answer_response` for the four measurements behind it).
     match call_id {
         Some(call_id) => {
-            tracing::info!(
-                "Processed Telnyx call: call_id={} (call-control reply: answer only; the gather arm is retired)",
-                call_id
-            );
-            Ok(answer_response())
+            match crate::handlers::voice_ai::begin_or_answer(
+                &state.pool,
+                call_id,
+                call_control_id.as_deref(),
+                from_number.as_deref().unwrap_or(""),
+            )
+            .await?
+            {
+                Some(reply) => Ok(reply),
+                None => Ok(answer_response()),
+            }
         }
         None => Ok(hangup_response()),
     }
