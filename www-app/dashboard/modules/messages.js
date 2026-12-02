@@ -7,8 +7,13 @@ const messageBadge = (s) => (s === 'delivered' || s === 'sent') ? 'badge-green' 
 // by the browser as LOCAL time, so the clock time would be wrong by the timezone offset; pin it to
 // UTC before formatting.
 const Messages = () => {
-  const st = viewState('messages', { list: [], numbers: [], showModal: false });
+  const st = viewState('messages', { list: [], numbers: [], showModal: false, detail: null, detailBusy: false });
   const load = async () => { try { const d = await API.get('/messages'); st.list = Array.isArray(d) ? d : []; renderApp(); } catch (e) { console.error(e); } };
+  // kanban t_6922ab98 — single-message view: the list shows a digest, but the row carries more than
+  // the table paints (direction, from_number, provider_message_id, timestamps). GET /messages/:id is
+  // the one-message route and had no console caller; a per-row "View" opens it and shows the full row.
+  const view = async (m) => { st.detailBusy = true; st.detail = null; renderApp(); try { st.detail = await API.get('/messages/' + m.id); } catch (e) { st.detail = { _error: e.message }; } st.detailBusy = false; renderApp(); };
+  const hideDetail = () => { st.detail = null; renderApp(); };
   // kanban t_50239b29 — the Send form must POST the route's OWN shape (CreateMessageRequest:
   // direction/from_number/to_number/body). from_number is the tenant's own sending number, read from
   // the scoped endpoint GET /api/v1/telnyx/numbers (there is no /api/v1/phone-numbers route); it is
@@ -22,9 +27,9 @@ const Messages = () => {
     ${'' /* kanban t_2ed95642 — the send path now really transmits through Telnyx, and this table paints the PROVIDER'S answer: queued/sent/delivered as Telnyx reports them, failed when it refuses. The Sent and Delivered columns show the provider's own timestamps and each stays "-" until the provider says so. */}
     <p class="text-sm text-gray-500 mb-3">Messages are sent from your own number through the Telnyx number this account holds. A message shows <span class="font-medium">queued</span> when Telnyx accepts it, <span class="font-medium">sent</span> when the carrier takes it and <span class="font-medium">delivered</span> when the recipient's network confirms it. A message the provider refuses is recorded as <span class="font-medium">failed</span> and the reason is shown when you send it. A number in the range reserved for fiction (an exchange of 555 with a subscriber part of 0100–0199, such as 813-555-0101) is recorded as <span class="font-medium">suppressed</span>: no carrier can deliver to it, so nothing was sent and nothing was charged.</p>
     <div class="card p-0 overflow-hidden">
-      <table class="table"><thead><tr><th>To</th><th>Body</th><th>Status</th><th>Sent</th><th>Delivered</th></tr></thead>
-        <tbody>${st.list.slice(0,100).map(m => html`<tr><td class="font-medium">${m.to_number||m.to||m.phone||'-'}</td><td class="text-gray-500">${m.body||m.content||'-'}</td><td><span class="badge ${messageBadge(m.status)}">${m.status||'pending'}</span></td><td class="text-gray-500 text-sm">${utcTime(m.sent_at)}</td><td class="text-gray-500 text-sm">${utcTime(m.delivered_at)}</td></tr>`)}
-        ${st.list.length===0 && html`<tr><td colspan="5" class="text-center text-gray-400 py-8">No messages yet.</td></tr>`}
+      <table class="table"><thead><tr><th>To</th><th>Body</th><th>Status</th><th>Sent</th><th>Delivered</th><th></th></tr></thead>
+        <tbody>${st.list.slice(0,100).map(m => html`<tr><td class="font-medium">${m.to_number||m.to||m.phone||'-'}</td><td class="text-gray-500">${m.body||m.content||'-'}</td><td><span class="badge ${messageBadge(m.status)}">${m.status||'pending'}</span></td><td class="text-gray-500 text-sm">${utcTime(m.sent_at)}</td><td class="text-gray-500 text-sm">${utcTime(m.delivered_at)}</td><td><button class="btn btn-sm btn-outline" onClick=${() => view(m)}>View</button></td></tr>`)}
+        ${st.list.length===0 && html`<tr><td colspan="6" class="text-center text-gray-400 py-8">No messages yet.</td></tr>`}
       </tbody></table>
     </div>
     ${st.showModal && html`<div class="modal" onClick=${e => e.target===e.currentTarget && hide()}><div class="modal-content"><h3 class="text-lg font-bold mb-4">Send Message</h3>
@@ -36,6 +41,23 @@ const Messages = () => {
         // correct it, and the client never invents a number the tenant does not own.
         if (!st.formSeeded) { const n0 = (st.numbers || [])[0] || {}; f.from = n0.number || n0.phone_number || ''; f.to = ''; f.body = ''; st.formSeeded = true; }
         return html`<div class="space-y-3"><div><label class="text-sm font-medium block mb-1">From (your number)</label><input aria-label="From (your number)" class="input" value=${f.from} onInput=${e => f.from=e.target.value} /></div><div><label class="text-sm font-medium block mb-1">To (phone)</label><input aria-label="To (phone)" class="input" value=${f.to} onInput=${e => f.to=e.target.value} /></div><div><label class="text-sm font-medium block mb-1">Message</label><textarea aria-label="Message" class="input" rows="4" value=${f.body} onInput=${e => f.body=e.target.value}></textarea></div><div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${() => hide()}>Cancel</button><button class="btn" onClick=${() => { const from = (f.from || '').trim(), to = (f.to || '').trim(); if (!from || !to) { alert('Enter your sending number (From) and the recipient number (To) before sending.'); return; } send({ direction: 'outbound', from_number: from, to_number: to, body: f.body }); }}>Send</button></div></div>`; })()}
+    </div></div>`}
+    ${st.detail && html`<div class="modal" onClick=${e => e.target===e.currentTarget && hideDetail()}><div class="modal-content">
+      <h3 class="text-lg font-bold mb-4">Message detail</h3>
+      ${st.detailBusy ? html`<p class="text-sm text-gray-500">Loading…</p>`
+        : st.detail._error ? html`<p class="text-sm text-red-600">${st.detail._error}</p>`
+        : html`<div class="space-y-2 text-sm">
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">From</span><span class="font-medium">${st.detail.from_number || '-'}</span></div>
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">To</span><span class="font-medium">${st.detail.to_number || '-'}</span></div>
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">Direction</span><span>${st.detail.direction || '-'}</span></div>
+          <div class="flex gap-2 items-center"><span class="text-gray-500 shrink-0" style="width:7rem">Status</span><span class="badge ${messageBadge(st.detail.status)}">${st.detail.status || '-'}</span></div>
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">Body</span><span class="whitespace-pre-wrap">${st.detail.body || '-'}</span></div>
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">Sent</span><span>${utcTime(st.detail.sent_at) || '-'}</span></div>
+          <div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">Delivered</span><span>${utcTime(st.detail.delivered_at) || '-'}</span></div>
+          ${st.detail.provider_message_id ? html`<div class="flex gap-2"><span class="text-gray-500 shrink-0" style="width:7rem">Provider id</span><span>${st.detail.provider_message_id}</span></div>` : ''}
+          <pre class="text-xs bg-gray-50 border rounded p-2 mt-2 overflow-auto" style="max-height:160px">${JSON.stringify(st.detail, null, 1)}</pre>
+        </div>`}
+      <div class="flex justify-end mt-4"><button class="btn btn-outline" onClick=${hideDetail}>Close</button></div>
     </div></div>`}
   </div>`;
 };

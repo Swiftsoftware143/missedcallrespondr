@@ -37,7 +37,16 @@ const PhoneNumbers = () => {
   const release = async (n) => {
     if (!confirm('Release ' + (n.number || 'this number') + '? It leaves your account and frees the plan slot.')) return;
     st.busy = n.id; st.error = null; st.notice = null; renderApp();
-    try { await API.del('/' + ((n.provider || 'telnyx') === 'twilio' ? 'twilio' : 'telnyx') + '/numbers/' + n.id); st.notice = (n.number || 'The number') + ' released'; }
+    // kanban t_6922ab98 — split the provider ternary into two literal call sites. The old computed
+    // path (`'/' + (twilio?…) + '/numbers/' + id`) is a real control but the endpoint census cannot
+    // see the provider segment through the ternary, so `/twilio/numbers/:id` read as unwired even
+    // though the Release button reaches it. Both arms are now explicit: the release control still
+    // routes by provider, and each endpoint is a literal the census (and a reader) can see.
+    try {
+      if ((n.provider || 'telnyx') === 'twilio') await API.del('/twilio/numbers/' + n.id);
+      else await API.del('/telnyx/numbers/' + n.id);
+      st.notice = (n.number || 'The number') + ' released';
+    }
     catch (e) { st.error = 'Could not release the number: ' + e.message; }
     st.busy = null; load();
   };

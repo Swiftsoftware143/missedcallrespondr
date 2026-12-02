@@ -3,7 +3,7 @@
 import { html, API, S, viewState, renderApp, avatarSrc, utcTime, utcDate } from './core.js';
 
 const Integrations = () => {
-  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null });
+  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null, targets: [], targetsForm: false, targetsBusy: null, integrations: [], integrationsForm: false, integrationsBusy: null });
   const load = async () => {
     try { const p = await API.get('/available-providers'); st.providers = Array.isArray(p) ? p : (p.providers || []); }
     catch (e) { st.error = 'Could not load providers: ' + e.message; }
@@ -23,6 +23,10 @@ const Integrations = () => {
       try { const l = await API.get('/integrations/coreswift/lists'); st.hubLists = Array.isArray(l) ? l : (l.lists || []); }
       catch (e) { st.hubLists = []; }
     }
+    // kanban t_6922ab98 — the CRUD `:id` routes for webhook targets and generic integrations had no
+    // console caller. Load both collections here and manage them below.
+    try { const t = await API.get('/integration-targets'); st.targets = Array.isArray(t) ? t : []; } catch (e) { st.targets = []; }
+    try { const ig = await API.get('/integrations'); st.integrations = Array.isArray(ig) ? ig : []; } catch (e) { st.integrations = []; }
     renderApp();
   };
   if (!st._loaded) { st._loaded = true; load(); }
@@ -187,6 +191,55 @@ const Integrations = () => {
       ${mapRows().length >= 30 ? html`<span class="text-xs text-gray-500 ml-2">30 rules is the maximum.</span>` : ''}
     </div>
   </div>`;
+  // ── Integration targets (webhooks) — kanban t_6922ab98 ─────────────────────
+  // POST/PUT/DELETE /integration-targets(/·id) existed with no console caller: the only thing this
+  // screen managed was provider keys + CoreSwift sync. A webhook target is a real tenant feature
+  // ("send captured events to my URL"), so it gets a list + add/edit/delete here.
+  const openTargetForm = (t) => { viewState('target_form', t ? { id: t.id, name: t.name, provider: t.provider || 'webhook', webhook_url: t.webhook_url || '', events: (t.events || []).join(', '), is_active: t.is_active !== false } : { id: null, name: '', provider: 'webhook', webhook_url: '', events: '', is_active: true }); st.targetsForm = true; renderApp(); };
+  const closeTargetForm = () => { st.targetsForm = false; renderApp(); };
+  const saveTarget = async () => {
+    const f = viewState('target_form', {});
+    if (!(f.name || '').trim()) { st.error = 'Give the webhook a name'; renderApp(); return; }
+    st.targetsBusy = true; st.error = null; renderApp();
+    const body = { name: f.name.trim(), provider: (f.provider || 'webhook').trim(), webhook_url: (f.webhook_url || '').trim(), events: (f.events || '').split(',').map(s => s.trim()).filter(Boolean), is_active: !!f.is_active };
+    try {
+      if (f.id) { await API.put('/integration-targets/' + f.id, body); st.notice = body.name + ' updated'; }
+      else { await API.post('/integration-targets', body); st.notice = body.name + ' added'; }
+      st.targetsForm = false;
+    } catch (e) { st.error = e.message; }
+    st.targetsBusy = false; load();
+  };
+  const delTarget = async (t) => {
+    if (!confirm('Delete ' + (t.name || 'this webhook') + '?')) return;
+    st.targetsBusy = t.id; st.error = null; renderApp();
+    try { await API.del('/integration-targets/' + t.id); st.notice = (t.name || 'Webhook') + ' deleted'; }
+    catch (e) { st.error = e.message; }
+    st.targetsBusy = null; load();
+  };
+  // ── Integrations (generic config) — kanban t_6922ab98 ──────────────────────
+  const openIntegrationForm = (it) => { viewState('integration_form', it ? { id: it.id, name: it.name, integration_type: it.integration_type || '', config: (typeof it.config === 'string' ? it.config : JSON.stringify(it.config || {})), is_active: it.is_active !== false } : { id: null, name: '', integration_type: '', config: '{}', is_active: true }); st.integrationsForm = true; renderApp(); };
+  const closeIntegrationForm = () => { st.integrationsForm = false; renderApp(); };
+  const saveIntegration = async () => {
+    const f = viewState('integration_form', {});
+    if (!(f.name || '').trim()) { st.error = 'Give the integration a name'; renderApp(); return; }
+    st.integrationsBusy = true; st.error = null; renderApp();
+    let cfg = {};
+    try { cfg = JSON.parse((f.config || '{}').trim()); } catch (e) { cfg = {}; }
+    const body = { name: f.name.trim(), integration_type: (f.integration_type || '').trim(), config: cfg, is_active: !!f.is_active };
+    try {
+      if (f.id) { await API.put('/integrations/' + f.id, body); st.notice = body.name + ' updated'; }
+      else { await API.post('/integrations', body); st.notice = body.name + ' added'; }
+      st.integrationsForm = false;
+    } catch (e) { st.error = e.message; }
+    st.integrationsBusy = false; load();
+  };
+  const delIntegration = async (it) => {
+    if (!confirm('Delete ' + (it.name || 'this integration') + '?')) return;
+    st.integrationsBusy = it.id; st.error = null; renderApp();
+    try { await API.del('/integrations/' + it.id); st.notice = (it.name || 'Integration') + ' deleted'; }
+    catch (e) { st.error = e.message; }
+    st.integrationsBusy = null; load();
+  };
   const list = ordered();
   const core = list.find(p => p.key === 'coreswift');
   const rest = list.filter(p => p.key !== 'coreswift');
@@ -265,6 +318,41 @@ const Integrations = () => {
       <p class="text-sm text-gray-600 mt-1">${p.description || ''}</p>
       ${controls(p)}
     </div>`)}
+    <div class="card">
+      <div class="flex items-center justify-between"><h3 class="font-semibold">Integration targets (webhooks)</h3><button class="btn btn-sm btn-green" onClick=${() => openTargetForm(null)}>+ Add webhook</button></div>
+      <p class="text-sm text-gray-600 mt-1">Send an event to your own URL. The app posts each captured event you tick to the webhook.</p>
+      <div class="mt-3 overflow-auto">
+        ${st.targets.length === 0 ? html`<p class="text-sm text-gray-400">No webhooks yet.</p>` : html`<table class="table"><thead><tr><th>Name</th><th>Provider</th><th>Events</th><th>Status</th><th></th></tr></thead><tbody>${st.targets.map(t => html`<tr><td class="font-medium">${t.name}</td><td class="text-gray-500">${t.provider || 'webhook'}</td><td class="text-gray-500 text-sm">${(t.events || []).join(', ') || '-'}</td><td><span class="badge ${t.is_active === false ? 'badge-yellow' : 'badge-green'}">${t.is_active === false ? 'off' : 'on'}</span></td><td><button class="btn btn-sm btn-outline" disabled=${st.targetsBusy === t.id} onClick=${() => openTargetForm(t)}>Edit</button> <button class="btn btn-sm btn-red" disabled=${st.targetsBusy === t.id} onClick=${() => delTarget(t)}>Delete</button></td></tr>`)}</tbody></table>`}
+      </div>
+    </div>
+    <div class="card">
+      <div class="flex items-center justify-between"><h3 class="font-semibold">Integrations</h3><button class="btn btn-sm btn-green" onClick=${() => openIntegrationForm(null)}>+ Add</button></div>
+      <p class="text-sm text-gray-600 mt-1">Named integration records with a type and a JSON config.</p>
+      <div class="mt-3 overflow-auto">
+        ${st.integrations.length === 0 ? html`<p class="text-sm text-gray-400">No integrations yet.</p>` : html`<table class="table"><thead><tr><th>Name</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>${st.integrations.map(it => html`<tr><td class="font-medium">${it.name}</td><td class="text-gray-500">${it.integration_type || '-'}</td><td><span class="badge ${it.is_active === false ? 'badge-yellow' : 'badge-green'}">${it.is_active === false ? 'off' : 'on'}</span></td><td><button class="btn btn-sm btn-outline" disabled=${st.integrationsBusy === it.id} onClick=${() => openIntegrationForm(it)}>Edit</button> <button class="btn btn-sm btn-red" disabled=${st.integrationsBusy === it.id} onClick=${() => delIntegration(it)}>Delete</button></td></tr>`)}</tbody></table>`}
+      </div>
+    </div>
+    ${st.targetsForm && (() => { const f = viewState('target_form', {}); return html`<div class="modal" onClick=${e => e.target===e.currentTarget && closeTargetForm()}><div class="modal-content">
+      <h3 class="text-lg font-bold mb-4">${f.id ? 'Edit webhook' : 'Add webhook'}</h3>
+      <div class="space-y-3">
+        <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" value=${f.name || ''} onInput=${e => f.name = e.target.value} /></div>
+        <div><label class="text-sm font-medium block mb-1">Provider</label><input class="input" value=${f.provider || 'webhook'} onInput=${e => f.provider = e.target.value} /></div>
+        <div><label class="text-sm font-medium block mb-1">Webhook URL</label><input class="input" value=${f.webhook_url || ''} onInput=${e => f.webhook_url = e.target.value} placeholder="https://…" /></div>
+        <div><label class="text-sm font-medium block mb-1">Events (comma separated)</label><input class="input" value=${f.events || ''} onInput=${e => f.events = e.target.value} placeholder="e.g. call.missed, lead.captured" /></div>
+        <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${f.is_active !== false} onChange=${e => f.is_active = e.target.checked} /> Active</label>
+        <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${closeTargetForm}>Cancel</button><button class="btn" disabled=${st.targetsBusy === true} onClick=${saveTarget}>${f.id ? 'Save' : 'Add'}</button></div>
+      </div>
+    </div></div>`; })()}
+    ${st.integrationsForm && (() => { const f = viewState('integration_form', {}); return html`<div class="modal" onClick=${e => e.target===e.currentTarget && closeIntegrationForm()}><div class="modal-content">
+      <h3 class="text-lg font-bold mb-4">${f.id ? 'Edit integration' : 'Add integration'}</h3>
+      <div class="space-y-3">
+        <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" value=${f.name || ''} onInput=${e => f.name = e.target.value} /></div>
+        <div><label class="text-sm font-medium block mb-1">Type</label><input class="input" value=${f.integration_type || ''} onInput=${e => f.integration_type = e.target.value} placeholder="e.g. crm, webhook" /></div>
+        <div><label class="text-sm font-medium block mb-1">Config (JSON)</label><textarea class="input" rows="4" value=${f.config || '{}'} onInput=${e => f.config = e.target.value}></textarea></div>
+        <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${f.is_active !== false} onChange=${e => f.is_active = e.target.checked} /> Active</label>
+        <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${closeIntegrationForm}>Cancel</button><button class="btn" disabled=${st.integrationsBusy === true} onClick=${saveIntegration}>${f.id ? 'Save' : 'Add'}</button></div>
+      </div>
+    </div></div>`; })()}
   </div>`;
 };
 

@@ -30,6 +30,7 @@ import { Team } from './team.js';
 import { MyPlan } from './my-plan.js';
 import { Feedback } from './feedback.js';
 import { ApiKeys } from './api-keys.js';
+import { Tags } from './tags.js';
 
 const App = () => {
   if(!API.token) return html`<${LoginView} />`;
@@ -83,6 +84,10 @@ const App = () => {
     // kanban t_66cfccff — the `workflows` nav entry (and its view) is RETIRED with the module.
     { id: 'campaigns', label: 'Campaigns', icon: '📣' },
     { id: 'lists', label: 'Lists', icon: '📇' },
+    // kanban t_6922ab98 — the tags / tag-groups CRUD routes were tenant-scoped with no console caller
+    // (tags were only ever a free-text field in Leads/Campaigns). This screen manages both collections
+    // for the workspace the operator is currently working in.
+    { id: 'tags', label: 'Tags', icon: '🏷️' },
     { id: 'core', label: 'CoreSwift', icon: '🔗' },
     { id: 'tickets', label: 'Tickets', icon: '🎫' },
     { id: 'clients', label: 'Clients', icon: '🤝' },
@@ -119,7 +124,7 @@ const App = () => {
   ];
 
 
-  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, core: CoreIntegration, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys };
+  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys };
   const CurrentView = views[S.view] || Dashboard;
 
   return html`<div class="flex w-full">
