@@ -627,6 +627,14 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000074_telephony_twilio_and_call_duration",
             include_str!("../migrations/000074_telephony_twilio_and_call_duration.sql"),
         ),
+        // Voice-AI answering + the per-call conversation state (kanban t_8f1d000a): the workspace's
+        // own `voice_ai_config` switch + qualification questions, and `voice_ai_sessions` keyed by
+        // the provider's call-control id so a gather.ended finds the same row. Fully idempotent
+        // (CREATE ... IF NOT EXISTS) because this runner replays every file each boot with no ledger.
+        (
+            "000075_voice_ai_answering",
+            include_str!("../migrations/000075_voice_ai_answering.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {
