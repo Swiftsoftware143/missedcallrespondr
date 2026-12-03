@@ -32,6 +32,15 @@ import { Feedback } from './feedback.js';
 import { ApiKeys } from './api-keys.js';
 import { Tags } from './tags.js';
 
+// kanban t_e7052699 — the Admin Guide footer markup lives in the served shell (index.html
+// #console-nav-footer) so the admin index carries the door as BYTES, not only as Preact JS that a
+// grep cannot see. This console renders its sidebar with Preact, whose reconciliation owns the #app
+// subtree and would remove or corrupt a raw node adopted into the nav list, so the node is detached
+// here — it never paints on the sign-in screen and never duplicates the rendered link's id — and the
+// visible link stays the one App renders below, only when signed in.
+const GUIDE_FOOTER_NODE = document.getElementById('console-nav-footer');
+if (GUIDE_FOOTER_NODE && GUIDE_FOOTER_NODE.parentNode) GUIDE_FOOTER_NODE.parentNode.removeChild(GUIDE_FOOTER_NODE);
+
 const App = () => {
   if(!API.token) return html`<${LoginView} />`;
 

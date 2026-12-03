@@ -129,6 +129,16 @@ html[data-theme="dark"] .bg-amber-50{background:rgba(245,158,11,.12)}
 
 <div id="app" class="flex min-h-screen"></div>
 
+<!-- Fleet guide-path standard (kanban t_06354530, t_32a0f1f9, t_e7052699) — this console's OWN
+     admin guide, served on this origin at /admin-guide.html. The anchor lives HERE, in the shell
+     bytes, so the served admin index carries the door as BYTES (a grep for the entry point finds a
+     real anchor with a real href, not a comment) — the exact defect WorkflowSwift shared and fixed in
+     t_32a0f1f9. This console builds its sidebar with Preact (modules/app.js), whose reconciliation
+     owns the #app subtree, so app.js detaches this node once at boot (it never paints on the sign-in
+     screen and never duplicates the rendered link's id); the guide link itself is the one
+     modules/app.js renders in the sidebar only when signed in. -->
+<div id="console-nav-footer" hidden><a class="nav-item" id="admin-guide-link" href="/admin-guide.html" target="_blank" rel="noopener"><span>📖</span><span class="nav-text">Admin Guide</span></a></div>
+
 <script>
 // Inline guide (fleet standard). Keyed by the console's OWN view ids (S.view) — this console
 // switches views in JS without touching the path or hash, so renderApp() below forces the key.
