@@ -190,8 +190,8 @@ window.appGuidePages = {
 <script type="module">
 // Absolute specifiers (the vhost SPA fallback serves this shell at ANY path).
 import { render } from '/vendor/preact.js';
-import { html, API, S, setRenderApp } from '/modules/core.js';
-import { App } from '/modules/app.js';
+import { html, API, S, setRenderApp } from '/modules/core.min.js';
+import { App } from '/modules/app.min.js';
 
 const renderApp = () => { render(html`<${App} />`, document.getElementById('app')); if (window.inlineGuidePage) window.inlineGuidePage(API.token ? S.view : ''); };
 setRenderApp(renderApp);
