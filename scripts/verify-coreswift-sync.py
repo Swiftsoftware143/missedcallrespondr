@@ -78,8 +78,19 @@ def dsn_for(db):
     return re.sub(r"/[^/]*$", "/" + db, LIVE_DSN)
 
 
-def run(cmd, stdin=None, timeout=300):
-    return subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout)
+# A probe must either finish or die (kanban t_6f595eae): on 2026-12-03 an unbounded
+# `DROP DATABASE` waited on a held lock for 4 days 11 h and pinned the box's load at 19.6.
+# Server-side ceilings fail a lock wait fast; the subprocess timeout caps the client itself.
+PGOPTIONS = "-c lock_timeout=15s -c statement_timeout=600s"
+PG_CLIENTS = ("psql", "createdb", "dropdb")
+
+
+def run(cmd, stdin=None, timeout=900):
+    env = dict(os.environ)
+    if cmd and os.path.basename(cmd[0]) in PG_CLIENTS:
+        env["PGOPTIONS"] = PGOPTIONS
+    return subprocess.run(cmd, input=stdin, capture_output=True, text=True,
+                          timeout=timeout, env=env)
 
 
 def psql(db, sql):
