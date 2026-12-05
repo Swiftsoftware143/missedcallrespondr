@@ -38,7 +38,7 @@ const VoiceAi = () => {
 
   return html`<div>
     <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
-      <h2 class="text-xl font-bold">Voice AI answering</h2>
+      <h2 class="text-xl font-bold">Voice AI</h2>
       <button type="button" class="btn btn-sm btn-outline" onClick=${() => load()}>Refresh</button>
     </div>
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}

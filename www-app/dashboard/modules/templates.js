@@ -11,7 +11,7 @@ const Templates = () => {
   const save = async (data) => { try { if (st.editItem) await API.put('/message-templates/' + st.editItem.id, data); else await API.post('/message-templates', data); st.showModal = false; load(); } catch (e) { alert(e.message); } };
   const remove = async (id) => { if (!confirm('Delete this template?')) return; await API.del('/message-templates/' + id); load(); };
   return html`<div>
-    <div class="flex items-center justify-between mb-4"><h2 class="text-xl font-bold">Message Templates</h2><button class="btn btn-sm btn-green" onClick=${() => show(null)}>+ Add Template</button></div>
+    <div class="flex items-center justify-between mb-4"><h2 class="text-xl font-bold">Templates</h2><button class="btn btn-sm btn-green" onClick=${() => show(null)}>+ Add Template</button></div>
     <div class="card p-0 overflow-hidden">
       <table class="table"><thead><tr><th>Name</th><th>Actions</th></tr></thead>
         <tbody>${st.list.map(t => html`<tr><td class="font-medium">${t.name||'-'}</td><td><button class="btn btn-sm btn-outline" onClick=${() => show(t)}>Edit</button><button class="btn btn-sm btn-red" onClick=${() => remove(t.id)}>Delete</button></td></tr>`)}

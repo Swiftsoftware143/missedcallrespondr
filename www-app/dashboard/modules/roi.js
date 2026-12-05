@@ -17,7 +17,7 @@ const Roi = () => {
   const d = st.data || {};
   return html`<div>
     <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
-      <h2 class="text-xl font-bold">Missed-call ROI</h2>
+      <h2 class="text-xl font-bold">ROI</h2>
       <div class="flex items-center gap-2">
         <select class="input" id="roi-days" value=${st.days} onChange=${e => setDays(parseInt(e.target.value || '30', 10))}>
           <option value="30">Last 30 days</option>
