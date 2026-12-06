@@ -191,6 +191,7 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#your-team">Your Team (who can sign in)</a></li>
     <li><a href="#workspaces-the-top-bar-switcher">Workspaces (the top-bar switcher)</a></li>
     <li><a href="#deployment">Deployment</a></li>
+    <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows (dry run first)</a></li>
   </ul>
 </nav>
 
@@ -686,6 +687,19 @@ the MissedCall Respondr deploy script --verify   # parity + health only</code></
     <li><strong>What stays:</strong> the workspace, its calls, contacts, follow-ups, templates and settings are kept and still listed for the operator. <code>users.closed_at</code> records when the customer closed it.</li>
     <li><strong>Reopening:</strong> nothing was deleted, so reopening is clearing the closure on that account (<code>users.closed_at</code>) &mdash; its history comes back with it. There is no console button for that yet; treat it as a support request.</li>
     <li><strong>The route:</strong> <code>POST /api/v1/auth/close-account</code>, signed in, body <code>{password, confirm}</code>. It is not public: an anonymous caller is refused before it reaches the handler.</li>
+  </ul>
+
+  <h2 id="cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows (the fleet dry-run tool)</h2>
+  <p>Test data may go without a per-row approval; <strong>anything that is not provably test data needs the owner's named approval.</strong> The fleet tool finds the candidates and prints them &mdash; it never deletes on its own:</p>
+  <pre><code>python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr          # dry run
+python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr --out /tmp/mcr-test-rows.json</code></pre>
+  <p>The dry run is <strong>read-only by construction</strong> (every query runs inside <code>BEGIN READ ONLY</code>) and prints the row count of every scanned table before and after the scan &mdash; identical counts are the proof that nothing was written.</p>
+  <ul>
+    <li><strong>What qualifies:</strong> a non-routable address (<code>@example.com</code>, <code>*.invalid</code>, <code>*.test</code>, <code>*.local</code>), a machine identity at a local-part boundary (<code>probe-</code>, <code>canary-</code>, <code>verify</code>, <code>bounce+</code>, <code>zz&hellip;</code>, <code>dbg&hellip;</code>), or a row inside a workspace stamped with a <code>probe_harness</code> marker.</li>
+    <li><strong>What does not:</strong> a name that merely looks like machinery, a harness-ish token in the middle of an address, or a person-shaped address on a fleet mail domain &mdash; those are listed as <strong>report-only</strong> and are never deletable.</li>
+    <li><strong>What is refused outright:</strong> delivery sinks (<code>nobody-sink@&hellip;</code>), standing <code>verify-fixture-&hellip;</code> accounts, the protected addresses, real customer rows (a row with no test evidence is not listed at all), and workspace roots (<code>tenants</code>) &mdash; a root cascades, so the app's own purge action owns it.</li>
+    <li><strong>Deleting</strong> needs three things at once: <code>--execute</code>, a <strong>named approval</strong> (<code>--approval "David &lt;date&gt; approved &lt;sha&gt;"</code> or a kanban card id), and <code>--from &lt;listing.json&gt;</code> from a dry run less than an hour old. The app's owning lane must run it. Only the ids in that listing are removed; every tier is re-derived against the live rows first, a changed row refuses the whole batch, and the run writes a JSON backup + receipt under <code>/opt/swift/audits/remove-test-rows/</code>.</li>
+    <li><strong>Full guide:</strong> <code>/opt/swift/docs/fleet-remove-test-rows-dry-run-2026-12-06.md</code>.</li>
   </ul>
 
   <h2 id="mcp-connect-your-ai-tools">MCP &mdash; connect your AI tools</h2>

@@ -458,3 +458,36 @@ the MissedCall Respondr deploy script        # rebuilds image, recreates the con
                                                    # proves sha256(repo) == sha256(container)
 the MissedCall Respondr deploy script --verify   # parity + health only
 ```
+
+## Cleaning up test rows (the fleet dry-run tool)
+
+Test data may go without a per-row approval; **anything that is not provably test data needs the
+owner's named approval.** The fleet tool finds the candidates and prints them — it never deletes on
+its own:
+
+```bash
+python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr          # dry run
+python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr --out /tmp/mcr-test-rows.json
+```
+
+The dry run is **read-only by construction** (every query runs inside `BEGIN READ ONLY`) and prints
+the row count of every scanned table before and after the scan — identical counts are the proof that
+nothing was written.
+
+**What qualifies:** a non-routable address (`@example.com`, `*.invalid`, `*.test`, `*.local`) or a
+machine identity at a local-part boundary (`probe-`, `canary-`, `verify`, `bounce+`, `zz…`, `dbg…`),
+or a row inside a workspace stamped with a `probe_harness` marker. **What does not:** a name that
+merely looks like machinery, a harness-ish token in the middle of an address, or a person-shaped
+address on a fleet mail domain — those are listed as **report-only** and are never deletable.
+
+**What is refused outright:** delivery sinks (`nobody-sink@…`), standing `verify-fixture-…`
+accounts, the protected addresses, real customer rows (a row with no test evidence is not listed at
+all), and workspace roots (`tenants`) — a root cascades, so the app's own purge action owns it.
+
+**Deleting** needs three things at once: `--execute`, a **named approval** (`--approval "David
+<date> approved <sha>"` or a kanban card id), and `--from <listing.json>` from a dry run less than an
+hour old. The app's owning lane must run it. Only the ids in that listing are removed; every tier is
+re-derived against the live rows first, a changed row refuses the whole batch, and the run writes a
+JSON backup + receipt under `/opt/swift/audits/remove-test-rows/`.
+
+Full guide: `/opt/swift/docs/fleet-remove-test-rows-dry-run-2026-12-06.md`.
