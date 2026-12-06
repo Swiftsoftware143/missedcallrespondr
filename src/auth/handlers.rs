@@ -104,9 +104,7 @@ pub async fn register(
     // credential, and a hash nobody will store must not be computed for a duplicate (the shared
     // core re-checks before its first write, so this is the cheap first gate, not the only one).
     if super::signup::email_taken(&state.pool, &email).await? {
-        return Err(AppError::Conflict(
-            "A user with this email already exists. Try signing in.".into(),
-        ));
+        return Err(super::signup::duplicate_account());
     }
 
     // David's signup model (as IncentiveSwift/FunnelSwift ship): the page collects NAME + EMAIL
@@ -1608,7 +1606,19 @@ pub async fn confirm_email_change(
     .bind(&new_email)
     .bind(user_id)
     .fetch_optional(&state.pool)
-    .await?;
+    .await
+    .map_err(|e| {
+        // The pre-check above cannot be atomic: another account can take the address between it and
+        // this UPDATE. `users_email_lower_key` is the backstop, and the person gets the same honest
+        // answer the pre-check gives instead of a 500 from the index (kanban t_e739b596).
+        if crate::auth::signup::is_duplicate_email(&e) {
+            return AppError::Conflict(
+                "That address has since been used by another account, so nothing was changed"
+                    .to_string(),
+            );
+        }
+        AppError::from(e)
+    })?;
     let moved = moved.ok_or_else(|| AppError::NotFound("User not found".to_string()))?;
 
     sqlx::query("UPDATE email_changes SET used = true WHERE id = $1")

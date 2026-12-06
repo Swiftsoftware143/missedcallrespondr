@@ -141,6 +141,13 @@ Rules that matter operationally:
 * **Idempotent on the email address** (case-insensitive): a second delivery answers `200
   already_exists` and mints nothing, so a retried or duplicated FunnelSwift delivery cannot create a
   second workspace.
+* **One email = one account, enforced by the database** (kanban t_e739b596): `users` carries a
+  UNIQUE index on `lower(email)` (`users_email_lower_key`), so no door — public signup, API, team
+  invite, admin "create user", portfolio sync — can mint a second account for an address that
+  already has one, even under a race. Every door answers the same sentence:
+  *"You already have an account with this email. Sign in, or reset your password."* When a customer
+  reports a duplicate, do **not** delete or merge anything: the index means the duplicates predate
+  it or live in another app. List them and get David's decision first.
 * **No workspace is created for an address that cannot be a mailbox**, and the workspace is named
   after the contact's company (or a neutral "<name>'s Workspace") — never after the tag or the
   sending app.

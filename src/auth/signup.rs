@@ -102,6 +102,29 @@ pub struct NewAccountIds {
     pub credentials_emailed: bool,
 }
 
+/// THE sentence every door answers with when an address already has an account (kanban
+/// t_e739b596). One email = one account; a bare 409 or a blank form leaves the person retrying the
+/// same signup until they own two of them. The refusal names what happened and both ways forward.
+pub const DUPLICATE_ACCOUNT_SENTENCE: &str =
+    "You already have an account with this email. Sign in, or reset your password.";
+
+/// The refusal itself, as the 409 every account-creating door returns.
+pub fn duplicate_account() -> AppError {
+    AppError::Conflict(DUPLICATE_ACCOUNT_SENTENCE.into())
+}
+
+/// Was this INSERT refused because the address is already a login?
+///
+/// Two indexes enforce it: `users_email_key` (the original, case-SENSITIVE constraint) and
+/// `users_email_lower_key` (the case-insensitive UNIQUE index added in 000076). A door that maps
+/// only the first turns the second into a 500 exactly where the user needs the sentence.
+pub fn is_duplicate_email(err: &sqlx::Error) -> bool {
+    matches!(err, sqlx::Error::Database(db) if matches!(
+        db.constraint(),
+        Some("users_email_key") | Some("users_email_lower_key")
+    ))
+}
+
 /// Is this address already a login in this app? The ONE idempotency rule of every account door
 /// (design §3.1 rule 3): `LOWER(email)`, case-insensitive so a row written before normalisation
 /// existed still collides.
@@ -179,12 +202,10 @@ pub async fn create_account(
 
     // The duplicate check runs BEFORE the first INSERT (the public signup's order, unchanged): an
     // orphan workspace must never be left behind by a refused retry. It is only a FAST PATH — the
-    // `users_email_key` UNIQUE index below is the real guard, so the loser of a race is mapped to
-    // the same 409 (see the users INSERT).
+    // `users_email_lower_key` / `users_email_key` UNIQUE indexes below are the real guard, so the
+    // loser of a race is mapped to the same 409 (see the users INSERT).
     if email_taken(db, a.email).await? {
-        return Err(AppError::Conflict(
-            "A user with this email already exists. Try signing in.".into(),
-        ));
+        return Err(duplicate_account());
     }
 
     let account_id = Uuid::new_v4();
@@ -239,11 +260,12 @@ pub async fn create_account(
     let user_id = Uuid::new_v4();
     let now = Utc::now().naive_utc();
 
-    // `users_email_key` is the real guard against a duplicate address (the `email_taken` above is
-    // only a fast path and cannot make the check atomic): two racing signups for one address both
-    // pass it, so the loser must be told the TRUTH — the same 409 the pre-check returns — instead
-    // of the 500 a bare `?` turned the unique violation into. Rolling the transaction back is what
-    // makes that failure write NOTHING: no orphan workspace (kanban t_6f88820a).
+    // `users_email_lower_key` (and the older case-sensitive `users_email_key`) is the real guard
+    // against a duplicate address (the `email_taken` above is only a fast path and cannot make the
+    // check atomic): two racing signups for one address both pass it, so the loser must be told the
+    // TRUTH — the same 409 the pre-check returns — instead of the 500 a bare `?` turned the unique
+    // violation into. Rolling the transaction back is what makes that failure write NOTHING: no
+    // orphan workspace (kanban t_6f88820a).
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, tenant_id, role, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
@@ -258,12 +280,8 @@ pub async fn create_account(
     .execute(&mut *tx)
     .await
     .map_err(|e| {
-        if let sqlx::Error::Database(ref db_err) = e {
-            if db_err.constraint() == Some("users_email_key") {
-                return AppError::Conflict(
-                    "A user with this email already exists. Try signing in.".into(),
-                );
-            }
+        if is_duplicate_email(&e) {
+            return duplicate_account();
         }
         AppError::from(e)
     })?;

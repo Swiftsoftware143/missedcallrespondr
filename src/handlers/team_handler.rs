@@ -143,10 +143,7 @@ pub async fn invite_teammate(
     // Duplicate check BEFORE the seat gate and before the argon2 work: an address that is already a
     // login is a 409 whether or not a seat happens to be free.
     if crate::auth::signup::email_taken(&state.pool, &email).await? {
-        return Err(AppError::Conflict(
-            "That address already has a login in this app. Ask them to sign in, or use a different address."
-                .into(),
-        ));
+        return Err(crate::auth::signup::duplicate_account());
     }
 
     // The plan's seat allowance, enforced before the row (a user row plus a credentials mail for a
@@ -175,14 +172,9 @@ pub async fn invite_teammate(
     .execute(&state.pool)
     .await
     .map_err(|e| {
-        if let sqlx::Error::Database(ref db_err) = e {
-            if db_err.constraint() == Some("users_email_key") {
-                // Lost the race with another invite of the same address: still a duplicate, never a 500.
-                return AppError::Conflict(
-                    "That address already has a login in this app. Ask them to sign in, or use a different address."
-                        .into(),
-                );
-            }
+        if crate::auth::signup::is_duplicate_email(&e) {
+            // Lost the race with another invite of the same address: still a duplicate, never a 500.
+            return crate::auth::signup::duplicate_account();
         }
         AppError::from(e)
     })?;

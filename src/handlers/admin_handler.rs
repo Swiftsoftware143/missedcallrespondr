@@ -108,10 +108,7 @@ pub async fn portfolio_sync(
             .unwrap_or(0);
 
     if existing > 0 {
-        return Err(AppError::Conflict(format!(
-            "A user with email {} already exists",
-            email
-        )));
+        return Err(crate::auth::signup::duplicate_account());
     }
 
     // Create tenant.
@@ -175,10 +172,7 @@ pub async fn portfolio_sync(
             .unwrap_or(false);
 
     if email_exists {
-        return Err(AppError::BadRequest(format!(
-            "User with email '{}' already exists",
-            email
-        )));
+        return Err(crate::auth::signup::duplicate_account());
     }
 
     let now = chrono::Utc::now().naive_utc();
@@ -193,7 +187,13 @@ pub async fn portfolio_sync(
     .bind(now)
     .bind(now)
     .execute(&state.pool)
-    .await?;
+    .await
+    .map_err(|e| {
+        if crate::auth::signup::is_duplicate_email(&e) {
+            return crate::auth::signup::duplicate_account();
+        }
+        AppError::from(e)
+    })?;
 
     // Create portfolio company.
     // `account_tenant_id` is the COMPANY'S OWN account (kanban t_bef16030) — the account the
@@ -955,9 +955,7 @@ pub async fn resend_owner_credentials(
                     .fetch_one(&state.pool)
                     .await?;
             if taken > 0 {
-                return Err(AppError::Conflict(format!(
-                    "An account already exists for '{asked}', so it cannot own a second workspace."
-                )));
+                return Err(crate::auth::signup::duplicate_account());
             }
             let tenant_name: String = sqlx::query_scalar("SELECT name FROM tenants WHERE id = $1")
                 .bind(tenant_id)
@@ -996,12 +994,8 @@ pub async fn resend_owner_credentials(
             .execute(&state.pool)
             .await
             .map_err(|e| {
-                if let sqlx::Error::Database(db) = &e {
-                    if db.constraint() == Some("users_email_key") {
-                        return AppError::Conflict(format!(
-                            "An account already exists for '{asked}'."
-                        ));
-                    }
+                if crate::auth::signup::is_duplicate_email(&e) {
+                    return crate::auth::signup::duplicate_account();
                 }
                 AppError::from(e)
             })?;

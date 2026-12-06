@@ -635,6 +635,17 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000075_voice_ai_answering",
             include_str!("../migrations/000075_voice_ai_answering.sql"),
         ),
+        // One email = one account, case-insensitively (kanban t_e739b596). `users_email_key` is
+        // UNIQUE on the RAW string, so two addresses differing only in case were two accounts; every
+        // door only PRE-CHECKED for a duplicate, which two racing signups both pass. The unique index
+        // on `lower(email)` is the atomic backstop every door's 409 now maps to. Idempotent
+        // (CREATE ... IF NOT EXISTS) because this runner replays every file each boot; the file also
+        // lists any pre-existing case-insensitive duplicates and refuses loudly instead of building
+        // the index over them.
+        (
+            "000076_users_email_lower_unique",
+            include_str!("../migrations/000076_users_email_lower_unique.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {

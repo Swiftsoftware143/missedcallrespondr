@@ -192,7 +192,16 @@ async fn provision_workspace(
             .bind(now)
             .bind(now)
             .execute(&mut *tx)
-            .await?;
+            .await
+            .map_err(|e| {
+                // One email = one account, even on a fleet sync (kanban t_e739b596): the address may
+                // already own a workspace this sync is not naming. Refuse with the same sentence the
+                // customer doors use instead of a bare 500 from `users_email_lower_key`.
+                if crate::auth::signup::is_duplicate_email(&e) {
+                    return crate::auth::signup::duplicate_account();
+                }
+                AppError::from(e)
+            })?;
             (uid, true, derived)
         }
     };
