@@ -646,6 +646,14 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
             "000076_users_email_lower_unique",
             include_str!("../migrations/000076_users_email_lower_unique.sql"),
         ),
+        // The fleet sign-in lockout (kanban t_11498084, parent t_3c249820): failed attempts per
+        // ACCOUNT and per ADDRESS, 5 inside 15 minutes, locking 15 → 30 → 60 min. A table, not a
+        // HashMap — an in-process counter forgets every failure on the next deploy, which is
+        // exactly when a bot retries. See `login_lockout`.
+        (
+            "000077_login_attempts",
+            include_str!("../migrations/000077_login_attempts.sql"),
+        ),
     ];
 
     for (_name, sql) in migrations {

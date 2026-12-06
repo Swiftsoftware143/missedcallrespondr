@@ -22,6 +22,7 @@ mod feedback;
 mod handlers;
 mod image_store;
 mod integration_schema;
+mod login_lockout;
 mod login_throttle;
 mod mcp_door;
 mod models;

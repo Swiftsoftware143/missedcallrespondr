@@ -151,12 +151,14 @@ impl IntoResponse for AppError {
             AppError::UpstreamRefused(msg) => (StatusCode::FAILED_DEPENDENCY, msg),
             AppError::TooManyAttempts { retry_after_secs } => {
                 let minutes = retry_after_secs.div_ceil(60).max(1);
+                // THE FLEET SENTENCE (kanban t_11498084, standard set by t_3c249820): the same
+                // shape the edge backstop answers with — no hint about whether the address
+                // exists, and the way out (a password reset) named in the same breath.
                 (
                     StatusCode::TOO_MANY_REQUESTS,
                     format!(
-                        "Too many failed sign-in attempts from this address. Try again in about \
-                         {minutes} minute{}. If you have forgotten your password, use \
-                         \"Forgot your password?\".",
+                        "Too many attempts. Try again in {minutes} minute{}, or reset your \
+                         password.",
                         if minutes == 1 { "" } else { "s" }
                     ),
                 )

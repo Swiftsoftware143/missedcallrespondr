@@ -283,18 +283,97 @@ pub async fn register(
     }))
 }
 
+/// Record ONE failed sign-in against BOTH keys, audit the lock the instant the threshold is
+/// crossed, and answer the generic 401.
+///
+/// This is a function rather than a closure because recording is a database write: a closure
+/// cannot await without being `async move`, and one shape for every failure arm is what stops
+/// a counter from being forgotten on the arm somebody adds next year.
+async fn refuse_failed_sign_in(
+    state: &AppState,
+    account_key: &str,
+    client: &str,
+    user: Option<&TeamMember>,
+) -> AppError {
+    match crate::login_lockout::record_failure(&state.pool, account_key, client, "login").await {
+        Ok(lock) => {
+            if let Some(wait) = lock.locked_for {
+                // The threshold was crossed by THIS attempt (a request refused by the lock never
+                // reaches here, so it never adds a row): exactly one audit line per lock cycle.
+                if let Some(u) = user {
+                    if let Err(e) = crate::login_lockout::audit_lock(
+                        &state.pool,
+                        &crate::login_lockout::LockSubject {
+                            tenant_id: u.tenant_id,
+                            user_id: u.id,
+                            email_lower: account_key,
+                            ip: client,
+                            route: "login",
+                        },
+                        lock.recent,
+                        lock.lock_minutes,
+                    )
+                    .await
+                    {
+                        tracing::error!("sign-in lock audit row failed: {e}");
+                    }
+                }
+                tracing::warn!(
+                    "sign-in LOCKED: {} failures in the window, tier {} min ({}s), audit={}",
+                    lock.recent,
+                    lock.lock_minutes,
+                    wait,
+                    user.is_some()
+                );
+            }
+        }
+        Err(e) => tracing::error!("could not record a failed sign-in: {e}"),
+    }
+    state.login_throttle.record_failure(client);
+    AppError::Unauthorized("Invalid email or password".to_string())
+}
+
 pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
-    // Brute-force throttle (cron 2026-10-25): before this, twenty consecutive wrong passwords
-    // were answered 401 with no limit of any kind — unlimited guessing against a customer
-    // sign-in, and every guess costs a full Argon2 verify. The counter is keyed on the CLIENT
-    // ADDRESS the fronting proxy reports, never on the account: a per-account lockout would
-    // hand an attacker a denial of service against any known customer. See
-    // `crate::login_throttle`.
+    // ── TWO LAYERS, ONE STANDARD ───────────────────────────────────────────────────────────────
+    // (kanban t_11498084; the fleet standard is set by t_3c249820)
+    //
+    // TOP: the ACCOUNT lock. Five failures inside fifteen minutes lock the ACCOUNT **and** the
+    // ADDRESS — escalating 15 → 30 → 60 minutes — and the counter lives in Postgres
+    // (`crate::login_lockout`), so a deploy cannot hand a bot a fresh allowance, and a second IP
+    // cannot unlock the account the first one got locked.
+    //
+    // Checked BEFORE the user lookup and before the password verify, for two reasons: a CORRECT
+    // password during the window must be refused too (otherwise the lock only stops callers who
+    // were going to fail anyway), and the check has to cost the same for a real and a
+    // non-existent address so it can never become an account-existence oracle.
     let throttle_key = crate::login_throttle::client_identity(&headers);
+    let account_key = email_addr::lookup_key(&req.email);
+    match crate::login_lockout::state(&state.pool, &account_key, &throttle_key, "login").await {
+        Ok(lock) => {
+            if let Some(wait) = lock.locked_for {
+                tracing::warn!(
+                    "sign-in refused: key locked ({}s left, tier {} min, {} failures in window)",
+                    wait,
+                    lock.lock_minutes,
+                    lock.recent
+                );
+                return Err(AppError::TooManyAttempts {
+                    retry_after_secs: wait,
+                });
+            }
+        }
+        // A failure to READ the counter must not become a 500 (that would make the lockout a
+        // probe target) and must not lock real customers out. Fall through to the in-memory
+        // burst limiter below, which needs no database.
+        Err(e) => tracing::error!("sign-in lockout state unavailable: {e}"),
+    }
+    // UNDER IT: the in-memory burst guard (cron 2026-10-25). 30 failures / 15 min from one
+    // address is a coarser ceiling than the standard's 5, and it needs no database, so it still
+    // holds when Postgres is unreachable. It is never the binding limit while the table answers.
     if let Err(wait) = state.login_throttle.check(&throttle_key) {
         tracing::warn!(
             "sign-in paused for {}: failed-attempt allowance spent ({}s left)",
@@ -315,18 +394,13 @@ pub async fn login(
         .fetch_optional(&state.pool)
         .await?;
 
-    // One closure for every failed-credential answer, so the counter can never be forgotten
-    // on one arm and not another.
-    let failed = |why: &str| {
-        state.login_throttle.record_failure(&throttle_key);
-        AppError::Unauthorized(why.to_string())
-    };
-
+    // ONE shape for every failed-credential answer, so the counter can never be forgotten on one
+    // arm and not another. It records against BOTH keys (account and address), writes the single
+    // audit line the instant the threshold is crossed, and answers the generic 401.
     // A stored hash that is not a usable PHC string is NOT a credential: no password can match
     // it, so the answer is the same generic 401 a wrong password gets. It must never become a 500
     // — that both echoes the hasher's own parse message ("password hash string missing field") to
-    // an unauthenticated caller and makes a broken row a probe target. WorkflowSwift's login
-    // already states this rule for its placeholder rows (`'x'`, measured live).
+    // an unauthenticated caller and makes a broken row a probe target.
     let hash_to_check = match &user {
         Some(u) => u.password_hash.clone(),
         None => dummy_password_hash().to_string(),
@@ -335,7 +409,11 @@ pub async fn login(
 
     let user = match user {
         Some(user) if valid => user,
-        _ => return Err(failed("Invalid email or password")),
+        other => {
+            return Err(
+                refuse_failed_sign_in(&state, &account_key, &throttle_key, other.as_ref()).await,
+            )
+        }
     };
 
     // A CLOSED ACCOUNT CANNOT SIGN IN (2026-11-13, migration 000058). The password is already
@@ -360,8 +438,10 @@ pub async fn login(
         ));
     }
 
-    // A correct password clears this address's failures, so a customer who mistyped twice
-    // inside the window is not left counting down.
+    // A correct password clears this ACCOUNT's failures, so a customer who mistyped twice inside
+    // the window is not left counting down. The ADDRESS rows are deliberately left to age out —
+    // a valid account must never be usable as a reset button for a spray counter.
+    crate::login_lockout::clear_account(&state.pool, &account_key, "login").await;
     state.login_throttle.clear(&throttle_key);
 
     // A SUSPENDED WORKSPACE CANNOT SIGN IN (2026-11-01, cron `default`). `tenants.is_active`
@@ -1239,6 +1319,7 @@ pub async fn erase_data(
 
 pub async fn forgot_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<ForgotPasswordRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     // The SAME boundary rule as `register`, from the same function: an address that could never
@@ -1247,12 +1328,67 @@ pub async fn forgot_password(
     // is unconditional for every well-formed address, so it still leaks nothing about accounts.
     let email = email_addr::normalize(&req.email).map_err(AppError::Unprocessable)?;
 
+    // ── RESET IS NOT A BYPASS (standard #5, kanban t_11498084) ─────────────────────────────────
+    // The reset REQUEST is throttled by the same numbers as the sign-in door — five inside
+    // fifteen minutes per account AND per address, same escalating lock, same sentence. It is a
+    // counter of its own (`route = 'reset'`): a customer who is locked out of signing in must
+    // still be able to ask for a reset, which is the way the standard says they get back in.
+    //
+    // Nothing here CLEARS the sign-in lock, on purpose: hammering reset must not become the
+    // bypass it looks like. Only a COMPLETED reset (`reset_password`) clears it.
+    let client = crate::login_throttle::client_identity(&headers);
+    match crate::login_lockout::state(&state.pool, &email, &client, "reset").await {
+        Ok(lock) => {
+            if let Some(wait) = lock.locked_for {
+                tracing::warn!(
+                    "password-reset request refused: locked ({}s left, tier {} min)",
+                    wait,
+                    lock.lock_minutes
+                );
+                return Err(AppError::TooManyAttempts {
+                    retry_after_secs: wait,
+                });
+            }
+        }
+        Err(e) => tracing::error!("reset lockout state unavailable: {e}"),
+    }
+    // Count the request itself. It is not a credential failure, but six of them inside a quarter
+    // of an hour is an attack on a mailbox (and a way to farm tokens), and it answers uniformly
+    // for a real and a non-existent address.
+    let crossed =
+        match crate::login_lockout::record_failure(&state.pool, &email, &client, "reset").await {
+            Ok(lock) => lock.locked_for.map(|_| (lock.recent, lock.lock_minutes)),
+            Err(e) => {
+                tracing::error!("could not record a password-reset request: {e}");
+                None
+            }
+        };
+
     if let Some(user) =
         sqlx::query_as::<_, TeamMember>("SELECT * FROM users WHERE lower(email) = $1")
             .bind(&email)
             .fetch_optional(&state.pool)
             .await?
     {
+        // ONE audit line, at the request that crossed the threshold — same rule as sign-in.
+        if let Some((failures, minutes)) = crossed {
+            if let Err(e) = crate::login_lockout::audit_lock(
+                &state.pool,
+                &crate::login_lockout::LockSubject {
+                    tenant_id: user.tenant_id,
+                    user_id: user.id,
+                    email_lower: &email,
+                    ip: &client,
+                    route: "reset",
+                },
+                failures,
+                minutes,
+            )
+            .await
+            {
+                tracing::error!("password-reset lock audit row failed: {e}");
+            }
+        }
         // A CLOSED account must not receive a reset link (2026-11-13, migration 000058): a reset
         // would mint a fresh credential on an account its owner closed. The reply is byte-identical
         // to the one at the end of this function, so this adds no account-existence signal.
@@ -1379,6 +1515,12 @@ pub async fn reset_password(
         .bind(reset_id)
         .execute(&state.pool)
         .await?;
+
+    // A COMPLETED RESET IS THE OTHER WAY OUT OF THE LOCK (standard #5, kanban t_11498084): the
+    // customer has just proved control of the mailbox and chosen a new password, so the sign-in
+    // and reset counters for this account are cleared. Nothing else clears them early — not a
+    // restart, not hammering the reset REQUEST door, only the window expiring or this.
+    crate::login_lockout::clear_after_reset(&state.pool, user_id).await;
 
     Ok(Json(
         serde_json::json!({"message": "Password has been reset successfully"}),
