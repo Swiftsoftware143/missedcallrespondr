@@ -79,7 +79,9 @@ PAIRS=(
   "twilio_config:auth_token"
 )
 
-psql_q() { psql "$DB_URL" -v ON_ERROR_STOP=1 -At -v from_secret="$FROM_SECRET" -v to_secret="$TO_SECRET" -v to_version="$TO_VERSION" -c "$1"; }
+# NOTE: psql does NOT interpolate :'var' in a -c string — the APPLY path below needs real
+# interpolation, so the SQL goes through stdin (-f -) where psql's lexer runs.
+psql_q() { printf '%s\n' "$1" | psql "$DB_URL" -v ON_ERROR_STOP=1 -At -v from_secret="$FROM_SECRET" -v to_secret="$TO_SECRET" -v to_version="$TO_VERSION" -f -; }
 
 echo "rotate-keys: database=$DB_NAME to_version=$TO_VERSION mode=$([ $CONFIRM -eq 1 ] && echo APPLY || echo DRY-RUN)"
 
