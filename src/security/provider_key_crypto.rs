@@ -44,6 +44,15 @@ const ENV_VAR: &str = "PROVIDER_KEY_ENC_SECRET";
 
 static MASTER_KEY: OnceLock<Option<String>> = OnceLock::new();
 
+/// Env var naming the generation the current master key belongs to (S5, t_bb329b9f M5).
+const KEY_VERSION_VAR: &str = "PROVIDER_KEY_ENC_KEY_VERSION";
+
+/// Env var holding the PREVIOUS master key during a rotation window — decrypt only.
+const PREVIOUS_KEY_VAR: &str = "PROVIDER_KEY_ENC_SECRET_PREVIOUS";
+
+static KEY_VERSION: OnceLock<String> = OnceLock::new();
+static PREVIOUS_KEY: OnceLock<Option<String>> = OnceLock::new();
+
 #[derive(Debug)]
 pub enum CryptoError {
     /// `PROVIDER_KEY_ENC_SECRET` is missing or too weak — writes must fail rather than store a
@@ -125,6 +134,41 @@ pub fn is_configured() -> bool {
     master_key().is_some()
 }
 
+/// The key GENERATION the current `PROVIDER_KEY_ENC_SECRET` holds, from
+/// `PROVIDER_KEY_ENC_KEY_VERSION` (default `v1`). Stamped into every credential table's
+/// `key_version` column (ARCHITECTURE.md S5, t_bb329b9f M5).
+///
+/// The WRITE stamp is the column DEFAULT, not a per-handler bind: `scripts/arch/rotate-keys.sh`
+/// re-seals the rows and flips `ALTER COLUMN key_version SET DEFAULT 'vN'` in the same
+/// transaction that the operator switches the env to generation N. That keeps one source of truth
+/// (the DB default) and means no release has to touch nine INSERT statements to rotate a key.
+pub fn current_key_version() -> &'static str {
+    KEY_VERSION
+        .get_or_init(|| match std::env::var(KEY_VERSION_VAR) {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => "v1".to_string(),
+        })
+        .as_str()
+}
+
+/// The PREVIOUS master key, accepted for DECRYPT only during a rotation window
+/// (`PROVIDER_KEY_ENC_SECRET_PREVIOUS`). Never used to seal.
+fn previous_key() -> Option<&'static str> {
+    PREVIOUS_KEY
+        .get_or_init(|| match std::env::var(PREVIOUS_KEY_VAR) {
+            Ok(v) if v.len() >= MIN_MASTER_KEY_LEN => Some(v),
+            Ok(_) => {
+                tracing::error!(
+                    "{} is too short — rotation rows sealed under it will not be readable",
+                    PREVIOUS_KEY_VAR
+                );
+                None
+            }
+            Err(_) => None,
+        })
+        .as_deref()
+}
+
 /// Whether a stored value carries the encrypted marker.
 pub fn is_encrypted(stored: &str) -> bool {
     stored.starts_with(ENC_PREFIX)
@@ -202,17 +246,34 @@ pub async fn decrypt_from_storage(db: &PgPool, stored: &str) -> Result<String, C
         return Ok(stored.to_string());
     }
 
-    let key = master_key().ok_or(CryptoError::NotConfigured)?;
     let b64 = &stored[ENC_PREFIX.len()..];
 
-    let plaintext: String =
-        sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2::text)")
+    // ROTATION WINDOW (ARCHITECTURE.md S5, t_bb329b9f M5): try the current generation first, then
+    // the previous one. A row sealed under generation N-1 is still readable while the operator
+    // re-seals it; the `key_version` column says which rows are still behind, and
+    // `scripts/arch/rotate-keys.sh` reports them. Only a row that neither key opens is an error —
+    // and it is a DATABASE error, so the driver's text is logged and never echoed.
+    let current = master_key().ok_or(CryptoError::NotConfigured)?;
+    let mut candidates: Vec<&str> = vec![current];
+    if let Some(prev) = previous_key() {
+        candidates.push(prev);
+    }
+
+    let mut last: Option<sqlx::Error> = None;
+    for key in candidates {
+        match sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2::text)")
             .bind(b64)
             .bind(key)
             .fetch_one(db)
-            .await?;
-
-    Ok(plaintext)
+            .await
+        {
+            Ok(plaintext) => return Ok(plaintext),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(CryptoError::Database(
+        last.expect("at least the current key was tried"),
+    ))
 }
 
 #[cfg(test)]

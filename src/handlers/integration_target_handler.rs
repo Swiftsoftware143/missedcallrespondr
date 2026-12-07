@@ -108,6 +108,17 @@ pub async fn create_integration_target(
     check_len("name", name, max::INTEGRATION_TARGETS_NAME)?;
     check_len("provider", provider, max::INTEGRATION_TARGETS_PROVIDER)?;
 
+    // ARCHITECTURE.md S7 / t_bb329b9f M4: a stored webhook URL is an outbound request this app
+    // makes from its own network. Refuse anything that is not public HTTPS at the door — and do it
+    // BEFORE the plan gate, so a malformed request costs no statement (t_dd7be032's rule).
+    let webhook_url = body
+        .get("webhook_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if !webhook_url.is_empty() {
+        crate::security::ssrf::check_url(webhook_url)?;
+    }
+
     // The plan gate runs AFTER the request is known to be well-formed (kanban t_dd7be032): a bad
     // request must not pay for a statement, and it was a 500 only because nothing checked the bound.
     features::enforce_feature_limit(
@@ -117,10 +128,6 @@ pub async fn create_integration_target(
         "Integration Targets",
     )
     .await?;
-    let webhook_url = body
-        .get("webhook_url")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
     let api_key = body.get("api_key").and_then(|v| v.as_str());
     let events: Vec<String> = body
         .get("events")
@@ -200,6 +207,12 @@ pub async fn update_integration_target(
         .get("webhook_url")
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    // ARCHITECTURE.md S7 / t_bb329b9f M4: same door check as create. An empty string means "leave
+    // the stored URL alone" (`COALESCE(NULLIF($3,''), webhook_url)` below), so only a non-empty
+    // replacement is validated.
+    if !webhook_url.is_empty() {
+        crate::security::ssrf::check_url(webhook_url)?;
+    }
     let api_key = body.get("api_key").and_then(|v| v.as_str());
     let events: Option<Vec<String>> = body.get("events").and_then(|v| v.as_array()).map(|arr| {
         arr.iter()

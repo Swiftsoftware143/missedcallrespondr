@@ -127,12 +127,13 @@ async fn main() -> anyhow::Result<()> {
     // BYOK at-rest encryption posture (PROVIDER_KEY_ENC_SECRET). DISABLED means provider key
     // writes fail closed rather than storing a plaintext credential.
     tracing::info!(
-        "Provider key encryption: {} (AES-256 at rest, enc:v1 format)",
+        "Provider key encryption: {} (AES-256 at rest, enc:v1 format, key generation {})",
         if security::provider_key_crypto::is_configured() {
             "enabled"
         } else {
             "DISABLED - provider key writes will fail closed"
-        }
+        },
+        security::provider_key_crypto::current_key_version()
     );
 
     // BASE URL only. WorkflowSwift's generic capture receiver has always been mounted at

@@ -62,6 +62,26 @@ sys.exit(1 if bad else 0)
 PY
 [ $? -ne 0 ] && fail=1
 
+# --- 1b. SSRF guard present and wired (ARCHITECTURE.md S7, t_bb329b9f M4) -----------------
+# A file-existence + shape check: the guard itself is proven by `cargo test security::ssrf` and by
+# the live 400 on a private URL, but a release that DELETED the module must not pass the gate.
+ssrf_out="$(python3 - "$REPO/src/security/ssrf.rs" <<'PY'
+import sys
+try:
+    s = open(sys.argv[1], encoding="utf-8").read()
+except OSError:
+    print("  SSRF_MODULE missing src/security/ssrf.rs"); sys.exit(1)
+need = ["redirect::Policy::none()", "to_ipv4_mapped", "resolve_checked", "is_blocked", "SHA-256"]
+missing = [n for n in need if n not in s]
+for m in missing:
+    print(f"  SSRF_GUARD missing {m}")
+print(f"  ssrf: guards={len(need)-len(missing)}/{len(need)}")
+sys.exit(1 if missing else 0)
+PY
+)"
+echo "$ssrf_out"
+[ $? -ne 0 ] && fail=1
+
 if [ "$mode" = static ]; then
   if [ $fail -eq 0 ]; then echo "arch-gate: PASS (static)"; else echo "arch-gate: FAIL (static)"; fi
   exit $fail
