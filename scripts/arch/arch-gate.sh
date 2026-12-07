@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# arch-gate.sh — ARCHITECTURE.md v1 conformance gate for this repo.
+#
+# Two properties, both mechanical:
+#   1. the migration ledger matches migrations/ exactly (rule 14) — no replay, no drift, no
+#      duplicate version, no edited applied file;
+#   2. the audit pack reports no NEW findings vs scripts/arch/audit-baseline.tsv (ratchet over
+#      rules 1-17). The ratchet exists because the fleet is being brought to the standard
+#      incrementally: today's count is frozen, tomorrow's must not be worse. `--update-baseline`
+#      is the ONLY way the count moves, and a commit that lowers a count should lower it here too.
+#
+# Read-only against the database. The only file written is audit-baseline.tsv, and only in
+# --update-baseline mode.
+#
+# Usage:
+#   DATABASE_URL=postgres://… scripts/arch/arch-gate.sh                 # full gate
+#   scripts/arch/arch-gate.sh --static                                  # files-only (CI, no DB)
+#   DATABASE_URL=postgres://… scripts/arch/arch-gate.sh --update-baseline
+# Exit: 0 pass, 1 drift/failure, 2 cannot run.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+BASE="$HERE/audit-baseline.tsv"
+mode=full
+
+case "${1:-}" in
+  --static) mode=static ;;
+  --update-baseline) mode=update ;;
+  "") ;;
+  *) echo "arch-gate: unknown argument '$1' (--static | --update-baseline)"; exit 2 ;;
+esac
+
+fail=0
+tmp="$(mktemp)"
+counts="$(mktemp)"
+trap 'rm -f "$tmp" "$counts"' EXIT
+
+# --- 1. files-only: every migration numbered once, no gaps in naming -------------
+python3 - "$REPO/migrations" <<'PY'
+import collections, os, re, sys
+mig = sys.argv[1]
+seen = collections.defaultdict(list)
+bad = []
+if not os.path.isdir(mig):
+    print(f"  NO_MIGRATIONS_DIR {mig}"); sys.exit(1)
+for n in sorted(os.listdir(mig)):
+    if not n.endswith(".sql"):
+        continue
+    m = re.match(r"^(\d+)_.+\.sql$", n)
+    if not m:
+        bad.append(f"NOT_NUMBERED {n}")
+        continue
+    seen[int(m.group(1))].append(n)
+for v, names in sorted(seen.items()):
+    if len(names) > 1:
+        bad.append(f"DUPLICATE_VERSION {v}: {','.join(names)}")
+for b in bad[:15]:
+    print("  " + b)
+print(f"static: files={sum(len(v) for v in seen.values())} versions={len(seen)} problems={len(bad)}")
+sys.exit(1 if bad else 0)
+PY
+[ $? -ne 0 ] && fail=1
+
+if [ "$mode" = static ]; then
+  if [ $fail -eq 0 ]; then echo "arch-gate: PASS (static)"; else echo "arch-gate: FAIL (static)"; fi
+  exit $fail
+fi
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "arch-gate: DATABASE_URL unset — use --static for the files-only gate"
+  exit 2
+fi
+
+# --- 2. migration ledger vs files (rule 14) -------------------------------------
+ledger_out="$(python3 "$HERE/ledger_check.py" --database-url "$DATABASE_URL" --migrations-dir "$REPO/migrations" 2>&1)"
+ledger_rc=$?
+echo "$ledger_out"
+if [ $ledger_rc -ne 0 ]; then
+  if [ -f "$HERE/known-gaps.tsv" ] && grep -q '^LEDGER' "$HERE/known-gaps.tsv"; then
+    printf 'arch-gate: WAIVED ledger — %s\n' "$(grep -m1 '^LEDGER' "$HERE/known-gaps.tsv" | cut -f2-)"
+  else
+    fail=1
+  fi
+fi
+
+# --- 3. audit pack, ratcheted (rules 1-17) --------------------------------------
+if ! psql "$DATABASE_URL" -At -F $'\t' -f "$HERE/fleet_audit.sql" > "$tmp"; then
+  echo "arch-gate: audit pack could not run against the database"
+  exit 2
+fi
+awk -F'\t' 'NF>=2 && $1 != "" {c[$1]++} END {for (k in c) print k"\t"c[k]}' "$tmp" | sort > "$counts"
+
+if [ "$mode" = update ]; then
+  cp "$counts" "$BASE"
+  echo "arch-gate: baseline written — $(wc -l < "$BASE") checks, $(awk -F'\t' '{s+=$2} END {print s+0}' "$BASE") findings frozen"
+  exit $fail
+fi
+
+if [ ! -f "$BASE" ]; then
+  echo "arch-gate: no audit-baseline.tsv — run --update-baseline once and commit it"
+  exit 2
+fi
+
+regress="$(awk -F'\t' '
+  NR==FNR {base[$1]=$2; next}
+  {new[$1]=$2}
+  END {
+    for (k in new) {
+      b = (k in base) ? base[k] : 0
+      if (new[k] > b) printf "%s\t%d\t%d\n", k, b, new[k]
+    }
+  }' "$BASE" "$counts" | sort -t$'\t' -k3,3nr)"
+
+if [ -n "$regress" ]; then
+  fail=1
+  echo "arch-gate: NEW findings since the baseline (ratchet broke):"
+  echo "$regress" | head -12 | while IFS=$'\t' read -r check before after; do
+    case "$check" in
+      A*|B*|G*|H1) sev=HIGH ;;
+      C1|C2|C4|D*|E1|F1) sev=MEDIUM ;;
+      *) sev=LOW ;;
+    esac
+    printf '  %-4s %-6s %s -> %s\n' "$check" "$sev" "$before" "$after"
+  done
+  echo "  (detail: psql \"\$DATABASE_URL\" -f $HERE/fleet_audit.sql | grep -E '^($(echo "$regress" | cut -f1 | paste -sd'|'))')"
+else
+  echo "audit: $(awk -F'\t' '{s+=$2} END {print s+0}' "$counts") findings, none new vs baseline"
+fi
+
+if [ $fail -eq 0 ]; then
+  echo "arch-gate: PASS"
+else
+  echo "arch-gate: FAIL"
+fi
+exit $fail
