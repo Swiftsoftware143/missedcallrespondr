@@ -19,11 +19,16 @@
 --   were missing. Measured: of the 19 live tables a from-zero build lacks, 16 come from those two
 --   files and only these 3 come from nowhere.
 --
--- POSITION — registered SECOND in the include_str! array, immediately after `000001_initial`
+-- POSITION — version 000002, immediately after `000001_initial`.
 --   Not at the very front: `tenant_plans.tenant_id REFERENCES tenants(id)` and `tenants.is_active`
 --   both need `tenants`, which 000001 creates. Before 000001 the FK has nothing to reference on an
---   empty database. Second is late enough — 000002..000007 all applied on an empty database and
---   none of them names `plans`, `tenant_plans` or `admin_settings`; 000008 is the first referrer.
+--   empty database. It was first registered as version 0, which was fine under the old
+--   `include_str!` array (that applied files in NAME order, so 000001 went first) but wrong under
+--   `sqlx::migrate!`, which applies in VERSION order: a fresh database got this file first and died
+--   on `relation "tenants" does not exist` (measured 2026-12-07, t_bb329b9f). The rename fixes the
+--   order and changes no SQL. Second is late enough — 000002..000007 all applied on an empty
+--   database and none of them names `plans`, `tenant_plans` or `admin_settings`; 000008 is the
+--   first referrer.
 --
 -- LIVE SAFETY (this file runs on PRODUCTION at the next boot)
 --   Live carries NO migration ledger (`LEDGERS missedcall <none on live>`), so every file re-runs on
