@@ -1,1 +1,0 @@
-LEDGER	no_ledger	missedcallrespondr replays migrations/*.sql on EVERY boot (src/db.rs run_migrations); no _sqlx_migrations table. Cutover to a one-time ledgered apply is M3 of kanban t_bb329b9f. Deleting this line IS the M3 acceptance check — do it in the same commit that flips the runner.
