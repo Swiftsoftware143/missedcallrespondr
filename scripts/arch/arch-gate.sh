@@ -79,8 +79,18 @@ print(f"  ssrf: guards={len(need)-len(missing)}/{len(need)}")
 sys.exit(1 if missing else 0)
 PY
 )"
+_ssrf_rc=$?
 echo "$ssrf_out"
-[ $? -ne 0 ] && fail=1
+[ $_ssrf_rc -ne 0 ] && fail=1
+
+# --- 1c. Migration order: a file must not USE a relation a LATER version creates --------------
+# sqlx::migrate! applies in VERSION order. Live hides the defect (the relation is already there);
+# a fresh install dies at that file — exactly how 000061_reset_tokens_hashed.sql (v61) broke the
+# from-zero acceptance while updating password_resets, created by v66 (t_bb329b9f §5.0).
+order_out="$(python3 "$HERE/migration-order-check.py" "$REPO" 2>&1)"
+_order_rc=$?
+echo "$order_out"
+[ $_order_rc -ne 0 ] && fail=1
 
 if [ "$mode" = static ]; then
   if [ $fail -eq 0 ]; then echo "arch-gate: PASS (static)"; else echo "arch-gate: FAIL (static)"; fi

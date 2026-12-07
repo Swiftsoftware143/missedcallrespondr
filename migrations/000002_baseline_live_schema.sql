@@ -101,3 +101,19 @@ CREATE TABLE IF NOT EXISTS admin_settings (
 -- NOT NULL DEFAULT true. ADD COLUMN IF NOT EXISTS is a no-op on live and gives a fresh build the
 -- column 000018 needs 17 files before 000018 asks for it.
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+
+-- `password_resets`: created by 000066_password_resets.sql, but 000044_workspace_delete_cascades.sql
+-- (v44) and 000061_reset_tokens_hashed.sql (v61) both name it first. On live this is invisible —
+-- the table has been there since 66 applied — so the defect only shows on a FRESH install, where
+-- sqlx applies v61 before v66 and dies with `relation "password_resets" does not exist`
+-- (measured 2026-12-07, t_bb329b9f §5.0). Creating it here, at v2, is the fix: 000044's constraint
+-- swap then guards a table that exists and 000066's identical `CREATE TABLE IF NOT EXISTS` becomes
+-- the no-op it was always written to be. Column set/indexes/FK verified against live `\d` 2026-12-07.
+CREATE TABLE IF NOT EXISTS password_resets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id),
+    token TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
