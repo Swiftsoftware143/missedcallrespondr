@@ -170,4 +170,7 @@ WHERE NOT EXISTS (SELECT 1 FROM information_schema.columns col
                     AND col.column_name='created_at')
 
 ) findings
+-- sqlx's own ledger table is bookkeeping, not application schema: its BIGINT version PK would
+-- otherwise read as a serial-PK defect (C4) and hide a real one appearing next to it.
+WHERE object NOT LIKE '\_%'
 ORDER BY severity, check_id, object;
