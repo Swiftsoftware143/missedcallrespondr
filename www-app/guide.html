@@ -315,14 +315,37 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     Forgot your password? Click <em>"Forgot Password?"</em> on the login screen to receive a reset link via email.
   </div>
 
+  <h3>If You Get Locked Out</h3>
+  <p>
+    Five failed sign-in attempts in fifteen minutes lock the sign-in door for that email address
+    <em>and</em> for the network it came from. The login screen answers
+    <code>too many failed sign-in attempts (Ns)</code> and counts the seconds down. A correct password
+    is refused during the wait as well, so retyping it does not get you in early. The first wait is
+    15 minutes; locks that keep repeating stretch to 30 and then 60 minutes. Nothing is deleted, no
+    plan is touched and no call is missed — your data waits for you.
+  </p>
+  <p>
+    Wait out the countdown and sign in normally. Still locked after that? Use
+    <a href="/forgot-password.html"><strong>Forgot Password?</strong></a> to set a new password (the
+    reset door carries its own limit), and if the reset email does not arrive, use the
+    <a href="/contact.html"><strong>contact page</strong></a> — it needs no sign-in.
+  </p>
+
   <h3>API Access</h3>
   <p>All platform resources are also available via the REST API at:</p>
   <pre><code>https://app.missedcallrespondr.com/api/v1/</code></pre>
   <p>
-    The tenant console is a client of this API. There is no API-key capability on a tenant account:
-    the console has no API-keys screen and the API-key routes were removed, because a key minted
-    there was accepted by no endpoint. Every route the console uses takes your signed-in session
-    instead. Machine access to your own data is not a self-serve feature — ask the platform operator.
+    Every account owns at least one key, and the console carries the screen that shows it: open
+    <strong>🔑 API Keys</strong> in the sidebar. Press <strong>View</strong> to see a key (one click,
+    and every view is recorded), <strong>Copy</strong> to put it on your clipboard without showing it,
+    <strong>+ Create key</strong> to add another (ten is the cap), <strong>Regenerate</strong> to
+    replace a key you think leaked and <strong>Revoke</strong> to switch one off. A key is scoped to
+    your own workspace: it can never read or write another account's data.
+  </p>
+  <p>
+    The <strong>🤖 MCP</strong> screen on the same sidebar uses that key to connect ChatGPT, Claude or
+    Cursor to your account. The endpoint to paste, the key card and a
+    <strong>Test connection</strong> button all live there.
   </p>
 
   <!-- Dashboard -->
@@ -1156,9 +1179,11 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <h2 id="mcp">MCP — connect an AI tool</h2>
   <p>
     <strong>MCP</strong> in the app's navigation (directly above <strong>Profile</strong>) connects
-    an AI assistant &mdash; Claude, Cursor, or your own agent &mdash; to this account. It can
-    <em>read</em> only: there is no tool that changes, deletes or sends anything, and every answer is
-    limited to your own workspace.
+    an AI assistant &mdash; Claude, Cursor, or your own agent &mdash; to this account. It works
+    inside <em>your own workspace only</em>: it reads your calls, leads, contacts, lists, clients,
+    deals, calendar events, templates, tickets, response rules, follow-ups and suppressions, and it
+    can create or update those records. There is no tool that reaches another workspace and none
+    that erases the account or its data.
   </p>
   <p>
     The screen shows the endpoint (<code>https://hooks.swiftsoftware.net/mcp</code>) and your
