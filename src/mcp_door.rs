@@ -271,6 +271,30 @@ fn own_tenant(ctx: &mcp_door::Ctx) -> Result<Uuid, ToolError> {
     ctx.scope.ids().first().copied().ok_or(ToolError::NotFound)
 }
 
+/// The fleet lead-capture contract, in the MCP door's own spelling: a refused value is `Invalid`
+/// carrying the exact sentence a console form shows, so an agent is told what a person is told.
+fn capture_check<T>(result: Result<T, String>) -> Result<T, ToolError> {
+    result.map_err(ToolError::Invalid)
+}
+
+/// An optional value on an UPDATE: absent stays absent (the row keeps what it has), a present value
+/// is judged by the fleet lead-capture contract and stored in its normalised form.
+fn capture_opt(kind: &str, value: Option<String>) -> Result<Option<String>, ToolError> {
+    match value {
+        Some(v) if !v.trim().is_empty() => {
+            let checked = match kind {
+                "name" => crate::lead_capture::name(&v),
+                "email" => crate::lead_capture::email(&v),
+                "phone" => crate::lead_capture::phone(&v),
+                "business" => crate::lead_capture::business(&v),
+                _ => Ok(v),
+            };
+            Ok(Some(capture_check(checked)?))
+        }
+        other => Ok(other),
+    }
+}
+
 /// An optional string field: absent/null -> None, a string -> trimmed, anything else -> invalid.
 fn opt_str(args: &Value, key: &str) -> Result<Option<String>, ToolError> {
     match args.get(key) {
@@ -1367,13 +1391,42 @@ pub fn registry(pool: PgPool) -> Registry {
                     let pool = pool.clone();
                     Box::pin(async move {
                         let tenant = own_tenant(&ctx)?;
-                        let name = ctx.str_arg(&args, "name")?.to_string();
-                        let phone = ctx.str_arg(&args, "phone")?.to_string();
+                        let raw_name = ctx.str_arg(&args, "name")?.to_string();
+                        let raw_phone = ctx.str_arg(&args, "phone")?.to_string();
                         let email = opt_str(&args, "email")?;
                         let company = opt_str(&args, "company")?;
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
                         let custom_fields = opt_object(&args, "custom_fields")?.unwrap_or_default();
+                        // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5): an agent's capture is
+                        // judged by exactly the rule a console form's capture is judged by — same
+                        // shapes, same sentences — and its unrecognised answers are preserved.
+                        let draft = capture_check(crate::lead_capture::apply(&custom_fields))?;
+                        let name = if raw_name.trim().is_empty() {
+                            draft.full_name().unwrap_or_default()
+                        } else {
+                            raw_name
+                        };
+                        let name = capture_check(crate::lead_capture::name(&name))?;
+                        let phone = if raw_phone.trim().is_empty() {
+                            draft.phone.clone().unwrap_or_default()
+                        } else {
+                            raw_phone
+                        };
+                        let phone = capture_check(crate::lead_capture::phone(&phone))?;
+                        let email = match email {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::email(&v))?)
+                            }
+                            _ => draft.email.clone(),
+                        };
+                        let company = match company {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::business(&v))?)
+                            }
+                            _ => draft.business_name.clone(),
+                        };
+                        let custom_fields = draft.custom;
                         // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
                         let name_p = name.clone();
                         let phone_p = phone.clone();
@@ -1464,6 +1517,12 @@ pub fn registry(pool: PgPool) -> Registry {
                         let company = opt_str(&args, "company")?;
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
+                        // FLEET LEAD-CAPTURE CONTRACT: the values this EDIT carries are judged (and
+                        // normalised) exactly as a console form's would be; absent ones stay absent.
+                        let name = capture_opt("name", name)?;
+                        let phone = capture_opt("phone", phone)?;
+                        let email = capture_opt("email", email)?;
+                        let company = capture_opt("business", company)?;
                         let scope = ctx.scope.as_text_array();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_UPDATE_CONTACT)
@@ -2528,7 +2587,7 @@ pub fn registry(pool: PgPool) -> Registry {
                     let pool = pool.clone();
                     Box::pin(async move {
                         let tenant = own_tenant(&ctx)?;
-                        let name = ctx.str_arg(&args, "name")?.to_string();
+                        let raw_name = ctx.str_arg(&args, "name")?.to_string();
                         let phone = opt_str(&args, "phone")?;
                         let email = opt_str(&args, "email")?;
                         let source = opt_str(&args, "source")?;
@@ -2537,6 +2596,37 @@ pub fn registry(pool: PgPool) -> Registry {
                         let tags = opt_tags(&args)?;
                         let call_id = opt_uuid(&args, "call_id")?;
                         let custom_fields = opt_object(&args, "custom_fields")?.unwrap_or_default();
+                        // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5): the same rule and the
+                        // same sentences a console form gets, applied to an agent's capture. The
+                        // five standard fields map themselves out of the answers; the rest is kept.
+                        let draft = capture_check(crate::lead_capture::apply(&custom_fields))?;
+                        let name = if raw_name.trim().is_empty() {
+                            draft.full_name().unwrap_or_default()
+                        } else {
+                            raw_name
+                        };
+                        let name = capture_check(crate::lead_capture::name(&name))?;
+                        let phone = match phone {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::phone(&v))?)
+                            }
+                            _ => draft.phone.clone(),
+                        };
+                        let email = match email {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::email(&v))?)
+                            }
+                            _ => draft.email.clone(),
+                        };
+                        let mut custom_fields = draft.custom;
+                        if let Some(business_name) = draft.business_name {
+                            // `leads` has no business-name column: keep the mapped answer under its
+                            // canonical label rather than dropping it.
+                            custom_fields.insert(
+                                "business_name".to_string(),
+                                Value::String(business_name),
+                            );
+                        }
                         // Clones for the fire-and-forget CoreSwift push: `.bind` below MOVES each value.
                         let name_p = name.clone();
                         let phone_p = phone.clone();
@@ -2621,6 +2711,11 @@ pub fn registry(pool: PgPool) -> Registry {
                         let notes = opt_str(&args, "notes")?;
                         let tags = opt_tags(&args)?;
                         let call_id = opt_uuid(&args, "call_id")?;
+                        // FLEET LEAD-CAPTURE CONTRACT: judge (and normalise) only the values this
+                        // edit carries, with the same sentences a console form shows.
+                        let name = capture_opt("name", name)?;
+                        let phone = capture_opt("phone", phone)?;
+                        let email = capture_opt("email", email)?;
                         let scope = ctx.scope.as_text_array();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_UPDATE_LEAD)
@@ -2924,6 +3019,21 @@ pub fn registry(pool: PgPool) -> Registry {
                         let phone = opt_str(&args, "phone")?;
                         let source = opt_str(&args, "source")?;
                         let notes = opt_str(&args, "notes")?;
+                        // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5): a client is a captured
+                        // person too — the same shapes, the same sentences, judged on the server.
+                        let name = capture_check(crate::lead_capture::name(&name))?;
+                        let email = match email {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::email(&v))?)
+                            }
+                            other => other,
+                        };
+                        let phone = match phone {
+                            Some(v) if !v.is_empty() => {
+                                Some(capture_check(crate::lead_capture::phone(&v))?)
+                            }
+                            other => other,
+                        };
                         let id = Uuid::new_v4();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_CREATE_CLIENT)
@@ -2974,6 +3084,10 @@ pub fn registry(pool: PgPool) -> Registry {
                         let phone = opt_str(&args, "phone")?;
                         let source = opt_str(&args, "source")?;
                         let notes = opt_str(&args, "notes")?;
+                        // FLEET LEAD-CAPTURE CONTRACT: same shapes and sentences on an edit.
+                        let name = capture_opt("name", name)?;
+                        let email = capture_opt("email", email)?;
+                        let phone = capture_opt("phone", phone)?;
                         let scope = ctx.scope.as_text_array();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_UPDATE_CLIENT)

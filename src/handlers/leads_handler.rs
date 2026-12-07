@@ -10,7 +10,7 @@ use crate::{
     error::AppError,
     models::lead::{CreateLeadRequest, Lead, UpdateLeadRequest},
     state::AppState,
-    validation::{check_deliverable_email, check_len, check_opt_len, max},
+    validation::{check_deliverable_email, check_opt_len, max},
 };
 
 #[derive(Deserialize)]
@@ -79,19 +79,53 @@ pub async fn create(
     State(state): State<AppState>,
     Json(req): Json<CreateLeadRequest>,
 ) -> Result<Json<Lead>, AppError> {
-    check_len("name", &req.name, max::LEADS_NAME)?;
-    check_opt_len("phone", req.phone.as_deref(), max::LEADS_PHONE)?;
-    check_opt_len("email", req.email.as_deref(), max::LEADS_EMAIL)?;
     check_opt_len("source", req.source.as_deref(), max::LEADS_SOURCE)?;
     check_opt_len("status", req.status.as_deref(), max::LEADS_STATUS)?;
-    // `leads.email` is a real send target downstream (export, campaign, the WorkflowSwift hand-off):
-    // a stored `not-an-email` is a guaranteed bounce against the sending domain. Empty stays legal.
-    check_deliverable_email(req.email.as_deref())?;
     // Arbitrary form answers (object or absent; anything else is refused in words). These ride
     // through to CoreSwift as `fields` (kanban t_19e2157f).
-    let custom_fields =
+    let raw_fields =
         crate::handlers::coreswift_external::capture_fields(req.custom_fields.as_ref())
             .map_err(AppError::BadRequest)?;
+    // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5, David 2026-12-07): the five standard fields
+    // map themselves out of the answers, an unknown label is preserved under its own label, and every
+    // value is judged HERE — the browser's help is a hint, this is the rule. One sentence per field.
+    let draft = crate::lead_capture::apply(&raw_fields).map_err(AppError::Unprocessable)?;
+    // An explicit field wins over a mapped label; an empty box is not a value, so it never erases the
+    // answer the capture did carry (contract §2: a valid stored value is never overwritten by empty).
+    let name = if req.name.trim().is_empty() {
+        draft.full_name().unwrap_or_default()
+    } else {
+        crate::lead_capture::name(&req.name).map_err(AppError::Unprocessable)?
+    };
+    if name.trim().is_empty() {
+        return Err(AppError::Unprocessable(
+            crate::lead_capture::NAME_SENTENCE.to_string(),
+        ));
+    }
+    let phone = match req.phone.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::phone(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => draft.phone.clone(),
+    };
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => draft.email.clone(),
+    };
+    // `leads.email` is a real send target downstream (export, campaign, the WorkflowSwift hand-off):
+    // an address that could never be delivered is a guaranteed bounce against the sending domain.
+    check_deliverable_email(email.as_deref())?;
+    // `leads` has no business-name column: a mapped one is kept under its canonical label so the
+    // capture is preserved rather than dropped.
+    let mut custom_fields = draft.custom;
+    if let Some(business_name) = draft.business_name {
+        custom_fields.insert(
+            "business_name".to_string(),
+            serde_json::Value::String(business_name),
+        );
+    }
     crate::features::enforce_feature_limit(&state.pool, claims.aid, "max_leads", "Leads").await?;
     let id = Uuid::new_v4();
     let now = chrono::Utc::now();
@@ -101,9 +135,9 @@ pub async fn create(
     )
     .bind(id)
     .bind(claims.aid)
-    .bind(&req.name)
-    .bind(&req.phone)
-    .bind(&req.email)
+    .bind(&name)
+    .bind(&phone)
+    .bind(&email)
     .bind(req.source.as_deref().unwrap_or("call"))
     .bind(req.status.as_deref().unwrap_or("new"))
     .bind(&req.notes)
@@ -201,9 +235,6 @@ pub async fn update(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateLeadRequest>,
 ) -> Result<Json<Lead>, AppError> {
-    check_opt_len("name", req.name.as_deref(), max::LEADS_NAME)?;
-    check_opt_len("phone", req.phone.as_deref(), max::LEADS_PHONE)?;
-    check_opt_len("email", req.email.as_deref(), max::LEADS_EMAIL)?;
     check_opt_len("source", req.source.as_deref(), max::LEADS_SOURCE)?;
     check_opt_len("status", req.status.as_deref(), max::LEADS_STATUS)?;
     let existing =
@@ -213,29 +244,59 @@ pub async fn update(
             .fetch_optional(&state.pool)
             .await?
             .ok_or_else(|| AppError::NotFound("Lead not found".into()))?;
-    // Only the address the REQUEST carries is judged (fleet reference: FunnelSwift
-    // lead_handler.rs:592). Re-checking the row's existing value would block an unrelated edit on a
-    // lead captured before this guard — and the UPDATE keeps that value either way, untouched.
-    check_deliverable_email(req.email.as_deref())?;
-    // Arbitrary form answers (object or absent; anything else is refused in words).
-    let custom_fields = match req.custom_fields.as_ref() {
-        None => None,
-        Some(v) => Some(
-            crate::handlers::coreswift_external::capture_fields(Some(v))
-                .map_err(AppError::BadRequest)?,
-        ),
+    // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5): only the values the REQUEST carries are
+    // judged — re-judging the stored row would block an unrelated edit on a lead captured before the
+    // rule — and an empty box is "leave it alone", never an overwrite (contract §2). Unknown labels
+    // in `custom_fields` merge with the answers already stored, so nothing is dropped.
+    let name = match req.name.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::name(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
     };
-    let custom_fields_value = match custom_fields {
-        Some(map) => serde_json::Value::Object(map),
-        None => existing.custom_fields.clone(),
+    let phone = match req.phone.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::phone(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
     };
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
+    check_deliverable_email(email.as_deref())?;
+    let mapped = match req.custom_fields.as_ref() {
+        None => crate::lead_capture::Draft::default(),
+        Some(v) => {
+            let raw = crate::handlers::coreswift_external::capture_fields(Some(v))
+                .map_err(AppError::BadRequest)?;
+            crate::lead_capture::apply(&raw).map_err(AppError::Unprocessable)?
+        }
+    };
+    let name = name.or_else(|| mapped.full_name());
+    let phone = phone.or_else(|| mapped.phone.clone());
+    let email = email.or_else(|| mapped.email.clone());
+    let mut merged = match existing.custom_fields.clone() {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    };
+    merged.extend(mapped.custom);
+    if let Some(business_name) = mapped.business_name {
+        merged.insert(
+            "business_name".to_string(),
+            serde_json::Value::String(business_name),
+        );
+    }
+    let custom_fields_value = serde_json::Value::Object(merged);
     let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE leads SET name=$1, phone=$2, email=$3, source=$4, status=$5, notes=$6, tags=$7, call_id=$8, custom_fields=$9, updated_at=$10 WHERE id=$11",
     )
-    .bind(req.name.as_ref().unwrap_or(&existing.name))
-    .bind(req.phone.as_ref().or(existing.phone.as_ref()))
-    .bind(req.email.as_ref().or(existing.email.as_ref()))
+    .bind(name.as_ref().unwrap_or(&existing.name))
+    .bind(phone.as_ref().or(existing.phone.as_ref()))
+    .bind(email.as_ref().or(existing.email.as_ref()))
     .bind(req.source.as_ref().unwrap_or(&existing.source))
     .bind(req.status.as_ref().unwrap_or(&existing.status))
     .bind(req.notes.as_ref().or(existing.notes.as_ref()))

@@ -25,6 +25,10 @@ pub struct Lead {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CreateLeadRequest {
+    /// The person's name. Optional on the wire because the fleet contract auto-maps a standard
+    /// "Name" / "First name" label out of `custom_fields` when no explicit name is sent (David
+    /// 2026-12-07, ARCHITECTURE.md 3.5); a capture with no name in either place is refused 422.
+    #[serde(default)]
     pub name: String,
     pub phone: Option<String>,
     pub email: Option<String>,

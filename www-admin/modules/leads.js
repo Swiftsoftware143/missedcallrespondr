@@ -9,7 +9,7 @@ const Leads = () => {
   const show = (item) => { st.editItem = item; st.formSeeded = false; st.showModal = true; renderApp(); };
   const hide = () => { st.showModal = false; renderApp(); };
   const save = async (data) => {
-    try { if(st.editItem) await API.put('/leads/' + st.editItem.id, data); else await API.post('/leads', data); st.showModal = false; load(); } catch(e){ alert(e.message); }
+    try { if(st.editItem) await API.put('/leads/' + st.editItem.id, data); else await API.post('/leads', data); st.showModal = false; st.formError = null; load(); } catch(e){ st.formError = e.message; renderApp(); }
   };
   const remove = async (id) => { if(!confirm('Delete this lead?')) return; await API.del('/leads/' + id); load(); };
   const filtered = st.list.filter(c => !st.search || (c.name||'').toLowerCase().includes(st.search.toLowerCase()) || (c.phone||'').toLowerCase().includes(st.search.toLowerCase()) || (c.email||'').toLowerCase().includes(st.search.toLowerCase()) || (Array.isArray(c.tags) && c.tags.join(' ').toLowerCase().includes(st.search.toLowerCase())));
@@ -47,9 +47,10 @@ const Leads = () => {
             st.formSeeded = true;
           }
           return html`<div class="space-y-3">
-            <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" value=${f.name} onInput=${e => { f.name = e.target.value; }} /></div>
-            <div><label class="text-sm font-medium block mb-1">Phone</label><input class="input" value=${f.phone} onInput=${e => { f.phone = e.target.value; }} /></div>
-            <div><label class="text-sm font-medium block mb-1">Email</label><input class="input" value=${f.email} onInput=${e => { f.email = e.target.value; }} /></div>
+            ${st.formError && html`<p class="text-red-500 text-sm" role="alert">${st.formError}</p>`}
+            <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" autocomplete="name" value=${f.name} onInput=${e => { f.name = e.target.value; }} /></div>
+            <div><label class="text-sm font-medium block mb-1">Phone</label><input class="input" type="tel" inputmode="tel" autocomplete="tel" value=${f.phone} onInput=${e => { f.phone = e.target.value; }} /></div>
+            <div><label class="text-sm font-medium block mb-1">Email</label><input class="input" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" value=${f.email} onInput=${e => { f.email = e.target.value; }} /></div>
             <div><label class="text-sm font-medium block mb-1">Status</label><select class="input" value=${f.status} onChange=${e => { f.status = e.target.value; }}><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="lost">Lost</option></select></div>
             <div><label class="text-sm font-medium block mb-1">Source</label><input class="input" value=${f.source} onInput=${e => { f.source = e.target.value; }} /></div>
             <div><label class="text-sm font-medium block mb-1">Tags (comma-separated — a lead tagged with a campaign's linked tag lands in that campaign's own list & pushes to CoreSwift)</label><input class="input" value=${f.tags} onInput=${e => { f.tags = e.target.value; }} placeholder="e.g. inbound-plumbing, qualified" /></div>

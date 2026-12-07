@@ -23,10 +23,10 @@ use crate::{
 // operator's activity list into a single 250-character run of letters. The cap belongs at the WRITE,
 // through the shared length check every other handler uses, so a refusal names the field and the
 // limit; the dashboard clips as well, because rows written before this validation still exist.
-const MAX_CONTACT_NAME: usize = 120;
-const MAX_CONTACT_PHONE: usize = 40;
-const MAX_CONTACT_EMAIL: usize = 254;
-const MAX_CONTACT_COMPANY: usize = 120;
+// Name, phone, email and company bounds are NOT here any more: the fleet lead-capture contract
+// (`crate::lead_capture`, ARCHITECTURE.md 3.5, David 2026-12-07) owns those shapes and the sentences
+// a person sees, so a contact is judged by exactly the rule a lead, a quiz answer or an MCP capture
+// is judged by. What remains below is what the contract does not cover.
 const MAX_CONTACT_NOTES: usize = 2000;
 const MAX_CONTACT_TAGS: usize = 20;
 const MAX_CONTACT_TAG: usize = 40;
@@ -42,28 +42,34 @@ fn validate_contact(
     tags: Option<&Vec<String>>,
 ) -> Result<(), AppError> {
     if let Some(name) = name {
-        if name.trim().is_empty() {
+        if crate::lead_capture::clean(name).is_empty() {
             return Err(AppError::Unprocessable(
-                "A contact needs a name — type one and try again.".into(),
+                crate::lead_capture::NAME_SENTENCE.to_string(),
             ));
         }
-        check_len("name", name, MAX_CONTACT_NAME)?;
+        // Fleet contract §2 (1–100 characters, control characters stripped) — stricter than the
+        // column, and the same sentence every other app shows.
+        crate::lead_capture::name(name).map_err(AppError::Unprocessable)?;
     }
     if let Some(phone) = phone {
-        check_len("phone", phone.trim(), MAX_CONTACT_PHONE)?;
+        let cleaned = crate::lead_capture::clean(phone);
+        // An empty box is "no phone / clear it", not a mistyped number; a filled one must be a number.
+        if !cleaned.is_empty() {
+            crate::lead_capture::phone(&cleaned).map_err(AppError::Unprocessable)?;
+        }
     }
     if let Some(email) = email {
         let email = email.trim();
         if !email.is_empty() {
-            check_len("email", email, MAX_CONTACT_EMAIL)?;
-            // ONE rule for the whole app: the inline "has an @ and no spaces" test let `a@b` through
-            // to a column that is a real send target. The shared check refuses anything that could
-            // not be delivered and keeps the console's sentence.
+            // ONE rule for the whole app: the contract's shape first (it owns the sentence a person
+            // sees), then the deliverability guard that protects the sending domain.
+            crate::lead_capture::email(email).map_err(AppError::Unprocessable)?;
             check_deliverable_email(Some(email))?;
         }
     }
     if let Some(company) = company {
-        check_len("company", company, MAX_CONTACT_COMPANY)?;
+        // A business name is optional and bounded at 200 characters by the contract.
+        crate::lead_capture::business(company).map_err(AppError::Unprocessable)?;
     }
     if let Some(notes) = notes {
         check_len("notes", notes, MAX_CONTACT_NOTES)?;
@@ -158,24 +164,67 @@ pub async fn create_contact(
     State(state): State<AppState>,
     Json(req): Json<CreateContactRequest>,
 ) -> Result<Json<Contact>, AppError> {
+    // Arbitrary form answers (object or absent; anything else is refused in words).
+    let raw_fields =
+        crate::handlers::coreswift_external::capture_fields(req.custom_fields.as_ref())
+            .map_err(AppError::BadRequest)?;
+    // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5, David 2026-12-07): the five standard fields
+    // map themselves out of the answers — no human configuration — and an answer the app does not
+    // recognise is preserved under its own label. An explicit field always wins over a mapped label.
+    let draft = crate::lead_capture::apply(&raw_fields).map_err(AppError::Unprocessable)?;
+    let name = if req.name.trim().is_empty() {
+        draft.full_name().unwrap_or_default()
+    } else {
+        req.name.clone()
+    };
+    let phone = if req.phone.trim().is_empty() {
+        draft.phone.clone().unwrap_or_default()
+    } else {
+        req.phone.clone()
+    };
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => Some(v.to_string()),
+        _ => draft.email.clone(),
+    };
+    let company = match req.company.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => Some(v.to_string()),
+        _ => draft.business_name.clone(),
+    };
+    // Normalise BEFORE storage (contract §2: email lower-cased, phone keeps `+` and digits, name and
+    // business name trimmed/collapsed), so what is stored is what the rule accepted.
+    let name = crate::lead_capture::name(&name).map_err(AppError::Unprocessable)?;
+    let phone = if phone.trim().is_empty() {
+        String::new()
+    } else {
+        crate::lead_capture::phone(&phone).map_err(AppError::Unprocessable)?
+    };
+    let email = match email.as_deref() {
+        Some(v) if !v.trim().is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
+    let company = match company.as_deref() {
+        Some(v) if !v.trim().is_empty() => {
+            Some(crate::lead_capture::business(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
     validate_contact(
-        Some(&req.name),
-        Some(&req.phone),
-        req.email.as_deref(),
-        req.company.as_deref(),
+        Some(&name),
+        Some(&phone),
+        email.as_deref(),
+        company.as_deref(),
         req.notes.as_deref(),
         req.tags.as_ref(),
     )?;
-
-    // Arbitrary form answers (object or absent; anything else is refused in words).
-    let custom_fields =
-        crate::handlers::coreswift_external::capture_fields(req.custom_fields.as_ref())
-            .map_err(AppError::BadRequest)?;
+    // Everything the app did not recognise stays, under its own label.
+    let custom_fields = draft.custom;
 
     features::enforce_feature_limit(&state.pool, claims.aid, "max_contacts", "Contacts").await?;
 
     // Check for duplicate email within tenant
-    if let Some(ref email) = req.email {
+    if let Some(ref email) = email {
         if !email.trim().is_empty() {
             let existing: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM contacts WHERE email = $1 AND tenant_id = $2)",
@@ -202,10 +251,10 @@ pub async fn create_contact(
         "INSERT INTO contacts (id, name, phone, email, company, notes, tags, tenant_id, custom_fields, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
     )
     .bind(id)
-    .bind(&req.name)
-    .bind(&req.phone)
-    .bind(&req.email)
-    .bind(&req.company)
+    .bind(&name)
+    .bind(&phone)
+    .bind(&email)
+    .bind(&company)
     .bind(&req.notes)
     .bind(&req.tags)
     .bind(claims.aid)
@@ -306,6 +355,34 @@ pub async fn update_contact(
         req.tags.as_ref(),
     )?;
 
+    // Fleet contract §2 normalisation, applied to the values this REQUEST carries: an edit stores the
+    // normalised form (email lower-cased, phone `+`digits, name/business trimmed). An empty string
+    // stays "clear this box" — that is the console's documented way to clear a contact field.
+    let name = match req.name.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::name(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => req.name.clone(),
+    };
+    let phone = match req.phone.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::phone(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => req.phone.clone(),
+    };
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => req.email.clone(),
+    };
+    let company = match req.company.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::business(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => req.company.clone(),
+    };
+
     // Arbitrary form answers (object or absent; anything else is refused in words).
     let custom_fields = match req.custom_fields.as_ref() {
         None => None,
@@ -327,10 +404,10 @@ pub async fn update_contact(
     sqlx::query(
         "UPDATE contacts SET name=$1, phone=$2, email=$3, company=$4, notes=$5, tags=$6, updated_at=$7 WHERE id=$8",
     )
-    .bind(req.name.unwrap_or(existing.name))
-    .bind(req.phone.unwrap_or(existing.phone))
-    .bind(req.email.or(existing.email))
-    .bind(req.company.or(existing.company))
+    .bind(name.unwrap_or(existing.name))
+    .bind(phone.unwrap_or(existing.phone))
+    .bind(email.or(existing.email))
+    .bind(company.or(existing.company))
     .bind(req.notes.or(existing.notes))
     .bind(req.tags.or(existing.tags))
     .bind(now)

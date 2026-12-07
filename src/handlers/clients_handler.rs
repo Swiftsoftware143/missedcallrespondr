@@ -60,11 +60,26 @@ pub async fn create(
     check_opt_len("email", req.email.as_deref(), max::CLIENTS_EMAIL)?;
     check_opt_len("phone", req.phone.as_deref(), max::CLIENTS_PHONE)?;
     check_opt_len("source", req.source.as_deref(), max::CLIENTS_SOURCE)?;
+    // FLEET LEAD-CAPTURE CONTRACT (ARCHITECTURE.md 3.5): a client is a captured person, so the name,
+    // email and phone are judged by the same rule and stored in the same normalised form a lead's are.
+    let name = crate::lead_capture::name(&req.name).map_err(AppError::Unprocessable)?;
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
+    let phone = match req.phone.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::phone(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
     // `clients.email` is a real send target downstream (campaign, export, the WorkflowSwift
     // hand-off): a stored `not-an-email` is a guaranteed bounce against the sending domain, and the
     // client is captured but can never be mailed. Empty stays legal (a client captured by phone
-    // alone is complete) and the value is never rewritten. Same guard the leads door carries.
-    check_deliverable_email(req.email.as_deref())?;
+    // alone is complete). Same guard the leads door carries.
+    check_deliverable_email(email.as_deref())?;
     let id = Uuid::new_v4();
     let now = chrono::Utc::now();
     sqlx::query(
@@ -73,9 +88,9 @@ pub async fn create(
     )
     .bind(id)
     .bind(claims.aid)
-    .bind(&req.name)
-    .bind(&req.email)
-    .bind(&req.phone)
+    .bind(&name)
+    .bind(&email)
+    .bind(&phone)
     .bind(req.source.as_deref().unwrap_or("manual"))
     .bind(&req.notes)
     .bind(now)
@@ -121,17 +136,37 @@ pub async fn update(
             .fetch_optional(&state.pool)
             .await?
             .ok_or_else(|| AppError::NotFound("Client not found".into()))?;
+    // FLEET LEAD-CAPTURE CONTRACT: judge (and normalise) the values this edit carries; an absent
+    // field leaves the stored one alone.
+    let name = match req.name.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::name(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
+    let email = match req.email.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::email(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
+    let phone = match req.phone.as_deref().map(str::trim) {
+        Some(v) if !v.is_empty() => {
+            Some(crate::lead_capture::phone(v).map_err(AppError::Unprocessable)?)
+        }
+        _ => None,
+    };
     // Only the address the REQUEST carries is judged (fleet reference: the leads edit door,
     // leads_handler.rs:236). Re-checking the row's stored value would block an unrelated edit on a
     // client captured before this guard, and the UPDATE keeps that value either way.
-    check_deliverable_email(req.email.as_deref())?;
+    check_deliverable_email(email.as_deref())?;
     let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE clients SET name=$1, email=$2, phone=$3, source=$4, notes=$5, updated_at=$6 WHERE id=$7",
     )
-    .bind(req.name.as_ref().unwrap_or(&existing.name))
-    .bind(req.email.as_ref().or(existing.email.as_ref()))
-    .bind(req.phone.as_ref().or(existing.phone.as_ref()))
+    .bind(name.as_ref().unwrap_or(&existing.name))
+    .bind(email.as_ref().or(existing.email.as_ref()))
+    .bind(phone.as_ref().or(existing.phone.as_ref()))
     .bind(req.source.as_ref().unwrap_or(&existing.source))
     .bind(req.notes.as_ref().or(existing.notes.as_ref()))
     .bind(now)

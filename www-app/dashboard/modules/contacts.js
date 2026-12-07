@@ -289,10 +289,10 @@ const Contacts = () => {
           saveContact({ name: name, phone: phone, email: (f.email || '').trim(), company: (f.company || '').trim(), notes: (f.notes || '').trim(), tags: (f.tags || '').split(',').map(s => s.trim()).filter(Boolean) }, !!st.editItem);
         };
         return html`<div class="space-y-3">
-        <div><label class="text-sm font-medium block mb-1">Name</label><input aria-label="Name" class="input" value=${f.name} onInput=${e => { f.name = e.target.value; }} /></div>
-        <div><label class="text-sm font-medium block mb-1">Phone</label><input aria-label="Phone" class="input" value=${f.phone} onInput=${e => { f.phone = e.target.value; }} placeholder="+15551234567" /></div>
-        <div><label class="text-sm font-medium block mb-1">Email (optional)</label><input aria-label="Email (optional)" class="input" value=${f.email} onInput=${e => { f.email = e.target.value; }} /></div>
-        <div><label class="text-sm font-medium block mb-1">Company (optional)</label><input aria-label="Company (optional)" class="input" value=${f.company} onInput=${e => { f.company = e.target.value; }} /></div>
+        <div><label class="text-sm font-medium block mb-1">Name</label><input aria-label="Name" class="input" autocomplete="name" value=${f.name} onInput=${e => { f.name = e.target.value; }} /></div>
+        <div><label class="text-sm font-medium block mb-1">Phone</label><input aria-label="Phone" class="input" type="tel" inputmode="tel" autocomplete="tel" value=${f.phone} onInput=${e => { f.phone = e.target.value; }} placeholder="+15551234567" /></div>
+        <div><label class="text-sm font-medium block mb-1">Email (optional)</label><input aria-label="Email (optional)" class="input" type="email" inputmode="email" autocomplete="email" value=${f.email} onInput=${e => { f.email = e.target.value; }} placeholder="name@example.com" /></div>
+        <div><label class="text-sm font-medium block mb-1">Company (optional)</label><input aria-label="Company (optional)" class="input" autocomplete="organization" value=${f.company} onInput=${e => { f.company = e.target.value; }} /></div>
         <div><label class="text-sm font-medium block mb-1">Tags (comma separated, optional)</label><input aria-label="Tags (comma separated, optional)" class="input" value=${f.tags} onInput=${e => { f.tags = e.target.value; }} placeholder="vip, after-hours" /></div>
         <div><label class="text-sm font-medium block mb-1">Notes (optional)</label><textarea aria-label="Notes (optional)" class="input" rows="3" value=${f.notes} onInput=${e => { f.notes = e.target.value; }}></textarea></div>
         <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${hideContact}>Cancel</button><button class="btn" disabled=${st.busy === 'form'} onClick=${submit}>${st.editItem ? 'Save' : 'Add'}</button></div>
