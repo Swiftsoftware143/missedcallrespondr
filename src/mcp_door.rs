@@ -2633,6 +2633,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let email_p = email.clone();
                         let source_p = source.clone();
                         let tags_p = tags.clone();
+                        let status_p = status.clone();
                         let id = Uuid::new_v4();
                         let new_id = one_id(
                             sqlx::query_scalar::<_, String>(SQL_CREATE_LEAD)
@@ -2651,6 +2652,28 @@ pub fn registry(pool: PgPool) -> Registry {
                                 .await,
                             "create lead",
                         )?;
+                        // OUTBOUND DELIVERY (§2-§5, card t_797826c8): the MCP door is a capture
+                        // door exactly like the REST one, so it queues the same `lead.captured`
+                        // event. One indexed INSERT; the send happens in the worker.
+                        {
+                            let queue_tags = tags_p.clone().unwrap_or_default();
+                            crate::delivery::queue::lead_captured(
+                                &pool,
+                                crate::delivery::queue::LeadEvent {
+                                    tenant_id: tenant,
+                                    lead_id: Uuid::parse_str(&new_id).unwrap_or(id),
+                                    name: &name_p,
+                                    phone: phone_p.as_deref(),
+                                    email: email_p.as_deref(),
+                                    source: source_p.as_deref().unwrap_or("call"),
+                                    status: status_p.as_deref().unwrap_or("new"),
+                                    tags: &queue_tags,
+                                    fields: &custom_fields,
+                                    call_id,
+                                },
+                            )
+                            .await;
+                        }
                         // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns
                         // CoreSwift delivery. OFF (or absent) means the capture stays local.
                         crate::handlers::coreswift_external::spawn_lead_push(

@@ -3,7 +3,7 @@
 import { html, API, S, viewState, renderApp, avatarSrc, utcTime, utcDate } from './core.js';
 
 const Integrations = () => {
-  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null, targets: [], targetsForm: false, targetsBusy: null, integrations: [], integrationsForm: false, integrationsBusy: null });
+  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null, targets: [], targetsForm: false, targetsBusy: null, integrations: [], integrationsForm: false, integrationsBusy: null, catalog: null, deliveriesFor: null, deliveries: null, testBusy: false, testMsg: null });
   const load = async () => {
     try { const p = await API.get('/available-providers'); st.providers = Array.isArray(p) ? p : (p.providers || []); }
     catch (e) { st.error = 'Could not load providers: ' + e.message; }
@@ -26,6 +26,10 @@ const Integrations = () => {
     // kanban t_6922ab98 — the CRUD `:id` routes for webhook targets and generic integrations had no
     // console caller. Load both collections here and manage them below.
     try { const t = await API.get('/integration-targets'); st.targets = Array.isArray(t) ? t : []; } catch (e) { st.targets = []; }
+    // The mapper's LIVE catalog (contract §8, card t_797826c8): the event names the queue accepts and
+    // this workspace's own contact fields, so the screen can show what a receiver may map instead of
+    // a list frozen at build time.
+    try { st.catalog = await API.get('/integration-targets/field-catalog'); } catch (e) { st.catalog = null; }
     try { const ig = await API.get('/integrations'); st.integrations = Array.isArray(ig) ? ig : []; } catch (e) { st.integrations = []; }
     renderApp();
   };
@@ -216,6 +220,29 @@ const Integrations = () => {
     catch (e) { st.error = e.message; }
     st.targetsBusy = null; load();
   };
+  // ── Delivery state per webhook (contract §3.2 / §8, card t_797826c8) ─────────
+  // A target that has never been POSTed to looked exactly like one that works. These three calls
+  // close that hole: what the queue owes, what happened to each owed event, and a test event that
+  // travels the SAME worker path (SSRF client, signature, retry ladder) as a real capture.
+  const openDeliveries = async (t) => {
+    st.deliveriesFor = t; st.deliveries = null; st.testMsg = null; st.testBusy = false; renderApp();
+    try { st.deliveries = await API.get('/integration-targets/' + t.id + '/deliveries'); }
+    catch (e) { st.deliveries = { error: e.message || String(e) }; }
+    renderApp();
+  };
+  const closeDeliveries = () => { st.deliveriesFor = null; st.deliveries = null; st.testMsg = null; renderApp(); };
+  const sendTest = async () => {
+    const t = st.deliveriesFor; if (!t) return;
+    st.testBusy = true; st.testMsg = null; renderApp();
+    try { const r = await API.post('/integration-targets/' + t.id + '/test', {}); st.testMsg = r.message || 'Test event queued'; }
+    catch (e) { st.testMsg = 'Could not queue the test: ' + (e.message || e); }
+    st.testBusy = false;
+    // The worker drains on its own tick; refresh now for the receipt, and the operator can reopen
+    // the panel to see the verdict without guessing whether anything was sent.
+    try { st.deliveries = await API.get('/integration-targets/' + t.id + '/deliveries'); } catch (e) { /* keep the last view */ }
+    renderApp();
+  };
+  const statusBadge = (s) => s === 'sent' ? 'badge-green' : s === 'dead' ? 'badge-red' : s === 'sending' ? 'badge-yellow' : 'badge-gray';
   // ── Integrations (generic config) — kanban t_6922ab98 ──────────────────────
   const openIntegrationForm = (it) => { viewState('integration_form', it ? { id: it.id, name: it.name, integration_type: it.integration_type || '', config: (typeof it.config === 'string' ? it.config : JSON.stringify(it.config || {})), is_active: it.is_active !== false } : { id: null, name: '', integration_type: '', config: '{}', is_active: true }); st.integrationsForm = true; renderApp(); };
   const closeIntegrationForm = () => { st.integrationsForm = false; renderApp(); };
@@ -322,7 +349,7 @@ const Integrations = () => {
       <div class="flex items-center justify-between"><h3 class="font-semibold">Integration targets (webhooks)</h3><button class="btn btn-sm btn-green" onClick=${() => openTargetForm(null)}>+ Add webhook</button></div>
       <p class="text-sm text-gray-600 mt-1">Send an event to your own URL. The app posts each captured event you tick to the webhook.</p>
       <div class="mt-3 overflow-auto">
-        ${st.targets.length === 0 ? html`<p class="text-sm text-gray-400">No webhooks yet.</p>` : html`<table class="table"><thead><tr><th>Name</th><th>Provider</th><th>Events</th><th>Status</th><th></th></tr></thead><tbody>${st.targets.map(t => html`<tr><td class="font-medium">${t.name}</td><td class="text-gray-500">${t.provider || 'webhook'}</td><td class="text-gray-500 text-sm">${(t.events || []).join(', ') || '-'}</td><td><span class="badge ${t.is_active === false ? 'badge-yellow' : 'badge-green'}">${t.is_active === false ? 'off' : 'on'}</span></td><td><button class="btn btn-sm btn-outline" disabled=${st.targetsBusy === t.id} onClick=${() => openTargetForm(t)}>Edit</button> <button class="btn btn-sm btn-red" disabled=${st.targetsBusy === t.id} onClick=${() => delTarget(t)}>Delete</button></td></tr>`)}</tbody></table>`}
+        ${st.targets.length === 0 ? html`<p class="text-sm text-gray-400">No webhooks yet.</p>` : html`<table class="table"><thead><tr><th>Name</th><th>Provider</th><th>Events</th><th>Status</th><th>Delivery</th><th></th></tr></thead><tbody>${st.targets.map(t => html`<tr><td class="font-medium">${t.name}</td><td class="text-gray-500">${t.provider || 'webhook'}</td><td class="text-gray-500 text-sm">${(t.events || []).join(', ') || '-'}</td><td><span class="badge ${t.is_active === false ? 'badge-yellow' : 'badge-green'}">${t.is_active === false ? 'off' : 'on'}</span></td><td><button class="btn btn-sm btn-outline" onClick=${() => openDeliveries(t)}>Delivery</button> <button class="btn btn-sm btn-outline" disabled=${st.targetsBusy === t.id} onClick=${() => openTargetForm(t)}>Edit</button> <button class="btn btn-sm btn-red" disabled=${st.targetsBusy === t.id} onClick=${() => delTarget(t)}>Delete</button></td></tr>`)}</tbody></table>`}
       </div>
     </div>
     <div class="card">
@@ -338,10 +365,28 @@ const Integrations = () => {
         <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" value=${f.name || ''} onInput=${e => f.name = e.target.value} /></div>
         <div><label class="text-sm font-medium block mb-1">Provider</label><input class="input" value=${f.provider || 'webhook'} onInput=${e => f.provider = e.target.value} /></div>
         <div><label class="text-sm font-medium block mb-1">Webhook URL</label><input class="input" value=${f.webhook_url || ''} onInput=${e => f.webhook_url = e.target.value} placeholder="https://…" /></div>
-        <div><label class="text-sm font-medium block mb-1">Events (comma separated)</label><input class="input" value=${f.events || ''} onInput=${e => f.events = e.target.value} placeholder="e.g. call.missed, lead.captured" /></div>
+        <div><label class="text-sm font-medium block mb-1">Events (comma separated)</label><input class="input" value=${f.events || ''} onInput=${e => f.events = e.target.value} placeholder="e.g. call.missed, lead.captured" />
+          ${st.catalog ? html`<p class="text-xs text-gray-500 mt-1">Available: ${(st.catalog.events || []).join(', ') || '-'}. Blank = every event.</p>` : ''}</div>
+        ${st.catalog ? html`<div class="text-xs text-gray-500">A receiver gets: ${(st.catalog.envelope || []).join(', ')}${(st.catalog.contact_fields || []).length ? ' — plus this workspace\'s contact fields: ' + st.catalog.contact_fields.map(x => x.key).join(', ') : ''}</div>` : ''}
         <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${f.is_active !== false} onChange=${e => f.is_active = e.target.checked} /> Active</label>
         <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${closeTargetForm}>Cancel</button><button class="btn" disabled=${st.targetsBusy === true} onClick=${saveTarget}>${f.id ? 'Save' : 'Add'}</button></div>
       </div>
+    </div></div>`; })()}
+    ${st.deliveriesFor && (() => { const t = st.deliveriesFor, d = st.deliveries; return html`<div class="modal" onClick=${e => e.target===e.currentTarget && closeDeliveries()}><div class="modal-content">
+      <h3 class="font-semibold mb-1">Delivery — ${t.name}</h3>
+      <p class="text-xs text-gray-500 mb-3">Every captured event this webhook is owed. Delivered = the destination answered 2xx; failed = the five-attempt ladder is spent.</p>
+      ${!d ? html`<p class="text-sm text-gray-400">Loading…</p>` : d.error ? html`<p class="text-sm text-red-600">${d.error}</p>` : html`
+        <div class="flex gap-2 mb-3">
+          <span class="badge badge-gray">queued ${d.counts.pending}</span>
+          <span class="badge badge-yellow">sending ${d.counts.sending}</span>
+          <span class="badge badge-green">delivered ${d.counts.sent}</span>
+          <span class="badge badge-red">failed ${d.counts.dead}</span>
+        </div>
+        <p class="text-xs text-gray-500 mb-3">Retry ladder: ${d.ladder} · worker tick ${d.tick_seconds}s</p>
+        ${st.testMsg ? html`<p class="text-xs text-gray-600 mb-2">${st.testMsg}</p>` : ''}
+        ${(d.recent || []).length === 0 ? html`<p class="text-sm text-gray-400">Nothing queued yet — capture a lead or press Send test event.</p>` : html`<div class="overflow-auto"><table class="table"><thead><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Last reason</th><th>Queued</th></tr></thead><tbody>${d.recent.map(x => html`<tr><td class="text-sm">${x.event}</td><td><span class="badge ${statusBadge(x.status)}">${x.status}</span></td><td class="text-sm">${x.attempts}</td><td class="text-xs text-gray-500">${x.last_error || (x.last_status_code ? ('HTTP ' + x.last_status_code) : '-')}</td><td class="text-xs text-gray-500">${utcTime(x.created_at)}</td></tr>`)}</tbody></table></div>`}
+      `}
+      <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${closeDeliveries}>Close</button><button class="btn" disabled=${st.testBusy} onClick=${sendTest}>${st.testBusy ? 'Queueing…' : 'Send test event'}</button></div>
     </div></div>`; })()}
     ${st.integrationsForm && (() => { const f = viewState('integration_form', {}); return html`<div class="modal" onClick=${e => e.target===e.currentTarget && closeIntegrationForm()}><div class="modal-content">
       <h3 class="text-lg font-bold mb-4">${f.id ? 'Edit integration' : 'Add integration'}</h3>

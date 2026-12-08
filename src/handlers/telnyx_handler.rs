@@ -954,6 +954,24 @@ pub(crate) async fn intake_inbound_call(
     .execute(&state.pool)
     .await?;
 
+    // OUTBOUND DELIVERY (§5.5, card t_797826c8): queue `call.missed` for every webhook target this
+    // workspace subscribed to. One indexed INSERT here; the POST happens in the 30 s worker, so a
+    // destination that is slow or down can never delay the call-control answer Telnyx is waiting
+    // for. This is the REAL missed-call door, so the event is queued on the same path as the row.
+    crate::delivery::queue::call_logged(
+        &state.pool,
+        crate::delivery::queue::CallEvent {
+            tenant_id,
+            call_id,
+            caller_number: normalized_caller.as_str(),
+            caller_name: None,
+            called_number: Some(normalized_called.as_str()),
+            disposition: "missed",
+            duration_seconds: None,
+        },
+    )
+    .await;
+
     // -- CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift
     //    delivery. This is the REAL missed-call capture path, so the push happens automatically —
     //    but only when the workspace's switch is ON. OFF (or absent) means the caller stays local.

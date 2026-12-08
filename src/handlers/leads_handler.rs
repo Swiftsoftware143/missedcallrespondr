@@ -153,6 +153,32 @@ pub async fn create(
         .fetch_one(&state.pool)
         .await?;
 
+    // OUTBOUND DELIVERY (ARCHITECTURE.md §2-§5, card t_797826c8): queue `lead.captured` for every
+    // webhook target this workspace subscribed to. ONE indexed INSERT happens in the request path;
+    // the outbound socket is opened by the 30 s worker, never here — a slow destination must never
+    // stall a capture. A target that is off, has no URL, or does not subscribe to this event gets
+    // no row (the queue's own WHERE clause), and a replayed request cannot double-queue because
+    // (`event_id`, `target_id`) is unique.
+    {
+        let tags: Vec<String> = item.tags.clone().unwrap_or_default();
+        crate::delivery::queue::lead_captured(
+            &state.pool,
+            crate::delivery::queue::LeadEvent {
+                tenant_id: claims.aid,
+                lead_id: item.id,
+                name: &item.name,
+                phone: item.phone.as_deref(),
+                email: item.email.as_deref(),
+                source: &item.source,
+                status: &item.status,
+                tags: &tags,
+                fields: &custom_fields,
+                call_id: item.call_id,
+            },
+        )
+        .await;
+    }
+
     // CoreSwift lead-sync (kanban t_4b20c221): the per-workspace switch owns CoreSwift delivery for
     // every captured lead. Fire-and-forget, never in the request path, and OFF (or absent) means the
     // capture stays local — nothing is written and nothing is pushed.

@@ -308,3 +308,150 @@ pub async fn delete_integration_target(
     }
     Ok(Json(json!({"message": "Integration target deleted"})))
 }
+
+// ── Delivery state + the mapper's live catalog (contract §3.2 / §8, card t_797826c8) ─────────────
+//
+// WHY THESE EXIST. `integration_targets` could be created, edited and deleted from the console while
+// nothing in the app ever POSTed to it — a customer had no way to tell a working webhook from a
+// silent one. The screen now shows, per target, what the queue owes and what happened to each owed
+// event (queued / sending / delivered / dead with the last reason), and offers the one action that
+// answers "is my URL reachable at all?": a test event that goes through the SAME worker path.
+
+/// `GET /api/v1/integration-targets/:id/deliveries` — delivery state for ONE target.
+///
+/// Returns per-status counts (the headline), the ladder as the worker will actually apply it
+/// (`DELIVERY_RETRY_SECONDS` aware, so a test config is visible rather than guessed), and the 50
+/// newest rows. `payload` is deliberately NOT returned: the console needs the outcome, not a copy of
+/// the customer's captured data on a second surface.
+pub async fn delivery_state(
+    Extension(claims): Extension<Claims>,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let owned: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM integration_targets WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(claims.aid)
+            .fetch_optional(&state.pool)
+            .await?;
+    if owned.is_none() {
+        return Err(AppError::NotFound("Integration target not found".into()));
+    }
+
+    let rows = sqlx::query(
+        "SELECT id, event, event_id, status, attempts, last_error, last_status_code,
+                next_attempt_at, created_at, sent_at
+           FROM delivery_job
+          WHERE target_id = $1 AND tenant_id = $2
+          ORDER BY created_at DESC
+          LIMIT 50",
+    )
+    .bind(id)
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut counts: std::collections::HashMap<&'static str, i64> =
+        [("pending", 0i64), ("sending", 0), ("sent", 0), ("dead", 0)]
+            .into_iter()
+            .collect();
+    let mut recent: Vec<serde_json::Value> = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let status: String = r.try_get("status").unwrap_or_default();
+        let bucket = match status.as_str() {
+            "pending" => Some("pending"),
+            "sending" => Some("sending"),
+            "sent" => Some("sent"),
+            "dead" => Some("dead"),
+            _ => None,
+        };
+        if let Some(n) = bucket.and_then(|k| counts.get_mut(k)) {
+            *n += 1;
+        }
+        recent.push(json!({
+            "id": r.try_get::<Uuid, _>("id").map(|u| u.to_string()).unwrap_or_default(),
+            "event": r.try_get::<String, _>("event").unwrap_or_default(),
+            "event_id": r.try_get::<Uuid, _>("event_id").map(|u| u.to_string()).unwrap_or_default(),
+            "status": status,
+            "attempts": r.try_get::<i32, _>("attempts").unwrap_or(0),
+            "last_error": r.try_get::<Option<String>, _>("last_error").ok().flatten(),
+            "last_status_code": r.try_get::<Option<i32>, _>("last_status_code").ok().flatten(),
+            "next_attempt_at": r.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("next_attempt_at")
+                .ok().flatten().map(|d| d.to_rfc3339()),
+            "created_at": r.try_get::<chrono::DateTime<chrono::Utc>, _>("created_at")
+                .ok().map(|d| d.to_rfc3339()),
+            "sent_at": r.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("sent_at")
+                .ok().flatten().map(|d| d.to_rfc3339()),
+        }));
+    }
+
+    Ok(Json(json!({
+        "target_id": id.to_string(),
+        "ladder": crate::delivery::worker::ladder_description(),
+        "tick_seconds": crate::delivery::worker::tick_secs(),
+        "counts": counts,
+        "recent": recent,
+    })))
+}
+
+/// `POST /api/v1/integration-targets/:id/test` — queue ONE test event at this target.
+///
+/// Queued, not sent: the console gets a receipt immediately and the worker makes the real call, so
+/// the button exercises the exact production path (SSRF client, signature, retries) instead of a
+/// second, kinder one. Each press uses a fresh `event_id`, so pressing it twice really does deliver
+/// twice — unlike a replayed business event, which is de-duplicated.
+pub async fn send_test_event(
+    Extension(claims): Extension<Claims>,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    match crate::delivery::queue::test_event(&state.pool, claims.aid, id).await {
+        Ok((event_id, target_name)) => Ok(Json(json!({
+            "queued": true,
+            "event_id": event_id.to_string(),
+            "target": target_name,
+            "message": "Test event queued — the worker sends it within one tick; the result appears under Delivery.",
+        }))),
+        Err(e) => Err(AppError::NotFound(e)),
+    }
+}
+
+/// `GET /api/v1/integration-targets/field-catalog` — what a mapper screen may map TO.
+///
+/// LIVE, not a hardcoded list: the envelope keys come from the event catalogue and the contact
+/// fields come from THIS workspace's own `contact_custom_fields`, so a field the customer added a
+/// minute ago is mapable without a deploy, and a field they archived disappears.
+pub async fn field_catalog(
+    Extension(claims): Extension<Claims>,
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let fields = sqlx::query(
+        "SELECT field_name, field_type, is_required
+           FROM contact_custom_fields
+          WHERE tenant_id = $1 AND archived_at IS NULL
+          ORDER BY field_order ASC, field_name ASC",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let contact_fields: Vec<serde_json::Value> = fields
+        .iter()
+        .map(|r| {
+            json!({
+                "key": r.try_get::<String, _>("field_name").unwrap_or_default(),
+                "type": r.try_get::<String, _>("field_type").unwrap_or_else(|_| "text".into()),
+                "required": r.try_get::<bool, _>("is_required").unwrap_or(false),
+                "source": "contact_field",
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "events": crate::delivery::event_keys(),
+        "envelope": ["id", "event", "event_id", "occurred_at", "source", "workspace_id",
+                     "person.first_name", "person.last_name", "person.email", "person.phone",
+                     "data", "tags", "metadata"],
+        "contact_fields": contact_fields,
+    })))
+}

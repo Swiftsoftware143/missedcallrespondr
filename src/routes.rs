@@ -592,6 +592,21 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             put(integration_target_handler::update_integration_target)
                 .delete(integration_target_handler::delete_integration_target),
         )
+        // Delivery state per target, the console's test-event button, and the mapper's LIVE field
+        // catalog (contract §3.2 + §8, card t_797826c8). These are the surfaces that make a
+        // configured webhook verifiable instead of a row nobody can tell is silent.
+        .route(
+            "/api/v1/integration-targets/field-catalog",
+            get(integration_target_handler::field_catalog),
+        )
+        .route(
+            "/api/v1/integration-targets/:id/deliveries",
+            get(integration_target_handler::delivery_state),
+        )
+        .route(
+            "/api/v1/integration-targets/:id/test",
+            post(integration_target_handler::send_test_event),
+        )
         // Affiliates: retired (kanban t_5deebeb1). The affiliate system lives ONLY in FunnelSwift
         // and this app CONNECTS to it — the two outbound wires are what remains, and they never
         // touched a local table: `notify_funnelswift_upgrade` (plans_handler.rs) POSTs
