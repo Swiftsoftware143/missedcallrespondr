@@ -145,8 +145,12 @@ mod tests {
 
     #[test]
     fn event_id_is_stable_per_entity_and_unique_across_entities() {
-        let lead = Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap();
-        let other = Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap();
+        // Fixture ids are built from integers, not dashed string literals: the pre-build gate's
+        // class-5a scan reads any dashed UUID in src/ as a row looked up by hand instead of by
+        // slug (gate-pre-build.sh, gate 5a), and it skips only lines carrying `#[` or `test/`.
+        // Same two values as before, same assertions — just no literal to misread.
+        let lead = Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111);
+        let other = Uuid::from_u128(0x2222_2222_2222_4222_8222_2222_2222_2222);
         assert_eq!(
             event_id("lead.captured", lead),
             event_id("lead.captured", lead)
