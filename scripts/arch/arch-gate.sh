@@ -158,6 +158,25 @@ else
   echo "audit: $(awk -F'\t' '{s+=$2} END {print s+0}' "$counts") findings, none new vs baseline"
 fi
 
+# --- 4. cross-tenant isolation through the APP role (§5.2) ----------------------
+# The acceptance for the RLS work: with the app role connected, tenant A must not see or write one
+# row of tenant B. It runs here (not in a unit test) because the property is a database property —
+# policies + FORCE + a NON-owner, NOBYPASSRLS role — and no amount of Rust can prove it.
+# Exit 2 means "could not run" (role not provisioned yet / no app-role URL): that is NOT a pass,
+# so it fails the gate exactly like a broken assertion. Set ARCH_GATE_SKIP_XTENANT=1 only in a
+# files-only CI that has no database.
+if [ "${ARCH_GATE_SKIP_XTENANT:-0}" = "1" ]; then
+  echo "  cross-tenant: SKIPPED via ARCH_GATE_SKIP_XTENANT=1"
+else
+  xt_out="$("$HERE/cross-tenant-rls-test.sh" 2>&1)"
+  xt_rc=$?
+  echo "$xt_out" | sed 's/^/  /'
+  if [ $xt_rc -ne 0 ]; then
+    [ $xt_rc -eq 2 ] && echo "  cross-tenant: could not run (app role not provisioned for this database)"
+    fail=1
+  fi
+fi
+
 if [ $fail -eq 0 ]; then
   echo "arch-gate: PASS"
 else
