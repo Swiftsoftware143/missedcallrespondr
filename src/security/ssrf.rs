@@ -198,6 +198,20 @@ async fn resolve_checked(parsed: &url::Url) -> Result<Vec<SocketAddr>, AppError>
 /// client is pinned to the first validated address with redirects disabled — so the socket this
 /// call opens is the one that was inspected.
 pub async fn post_json(raw_url: &str, payload: &Value) -> Result<OutboundResponse, AppError> {
+    post_json_with_headers(raw_url, payload, &[]).await
+}
+
+/// [`post_json`] with extra request headers — the signed-webhook arm of the outbound contract
+/// (§6B: `X-Event-Signature: sha256=HMAC(body, workspace_secret)` plus the event identity).
+///
+/// Every rule above still applies unchanged: same URL check, same resolve-and-pin, same
+/// redirect-refusal, same timeouts, same body cap. Headers are the ONLY thing the caller can add —
+/// never a URL, never a redirect policy, never a client.
+pub async fn post_json_with_headers(
+    raw_url: &str,
+    payload: &Value,
+    headers: &[(&str, String)],
+) -> Result<OutboundResponse, AppError> {
     let parsed = check_url(raw_url)?;
     let addrs = resolve_checked(&parsed).await?;
     let host = parsed
@@ -215,9 +229,11 @@ pub async fn post_json(raw_url: &str, payload: &Value) -> Result<OutboundRespons
         .build()
         .map_err(|e| AppError::Internal(format!("outbound client could not be built: {e}")))?;
 
-    let resp = client
-        .post(parsed.clone())
-        .json(payload)
+    let mut request = client.post(parsed.clone()).json(payload);
+    for (name, value) in headers {
+        request = request.header(*name, value);
+    }
+    let resp = request
         .send()
         .await
         .map_err(|e| AppError::ServiceUnavailable(format!("outbound request failed: {e}")))?;
