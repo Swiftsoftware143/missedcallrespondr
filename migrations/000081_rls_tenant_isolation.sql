@@ -1,4 +1,4 @@
--- 000042 — tenant isolation at the DATABASE level: ENABLE + FORCE ROW LEVEL SECURITY on every
+-- 000081 — tenant isolation at the DATABASE level: ENABLE + FORCE ROW LEVEL SECURITY on every
 -- tenant table (ARCHITECTURE.md D4 / rule 7; kanban t_36ddae49).
 --
 -- WHY
