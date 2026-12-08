@@ -122,7 +122,11 @@ async fn main() -> anyhow::Result<()> {
     // opens after it reads; THIS is the half that converges a row arriving plaintext from an older
     // dump, and (because a restored database can drop a constraint) the path that re-arms the guard.
     // Never fatal: a credential row must not stop the app booting.
-    match security::payment_provider_secrets::seal_legacy_payment_provider_secrets(&service_pool)
+    // Runs on the MIGRATION pool, not the app role: `ensure_constraints` re-arms two CHECK
+    // constraints that a restore can drop, and DDL is the migration role's job (§6 trap #3 — the
+    // app role owns nothing and must stay that way). The row seal is a boot backfill, and the
+    // owner/superuser pool is the only one that sees every row regardless of policy.
+    match security::payment_provider_secrets::seal_legacy_payment_provider_secrets(&migration_pool)
         .await
     {
         Ok(0) => {}
