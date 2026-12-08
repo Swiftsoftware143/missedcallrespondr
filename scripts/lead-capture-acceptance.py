@@ -34,7 +34,7 @@ UA = "swift-lead-capture-acceptance/1.0"
 
 EMAIL_SENTENCE = "Please enter an email address like name@example.com."
 NAME_SENTENCE = "Please enter your name."
-PHONE_SENTENCE = "Please enter a phone number."
+PHONE_SENTENCE = "Please enter a phone number — a phone number can only contain digits."
 
 FAILED = []
 
@@ -107,12 +107,21 @@ def mcp_call(token, name, args):
 
 
 def tool_error(payload):
+    """The sentence a refusal carries, in whatever shape the door wraps it.
+
+    The door answers a rule refusal as {"error": "invalid", "message": "<sentence>"} (the code
+    and the sentence are siblings), and other failures as {"error": {"message": ...}}. Read the
+    human sentence first, then the nested message, and only then fall back to the bare code.
+    """
     if not isinstance(payload, dict):
         return ""
+    msg = payload.get("message")
+    if isinstance(msg, str) and msg:
+        return msg
     err = payload.get("error")
     if isinstance(err, dict):
         return str(err.get("message") or err)
-    return str(err or payload.get("message") or "")
+    return str(err or "")
 
 
 def register_probe():
@@ -208,11 +217,22 @@ def main():
     })
     mlead = res if isinstance(res, dict) else {}
     check("7a MCP lead accepted", s == 200 and bool(mlead.get("id")), f"HTTP {s} {str(res)[:180]}")
-    check("7b MCP phone normalised", mlead.get("phone") == "3055550199", repr(mlead.get("phone")))
-    mcf = mlead.get("custom_fields") or {}
+    # The tool documents "Returns the lead's id" and returns exactly that, so the mapping contract
+    # is proved on the STORED row, read back by the id the door handed us.
+    mid = mlead.get("id")
+    stored = [""]
+    if mid:
+        rows = sql(
+            "SELECT COALESCE(phone,''), COALESCE(custom_fields->>'business_name',''), "
+            "COALESCE(custom_fields->>'What is your goal?','') "
+            f"FROM leads WHERE id = '{mid}' AND tenant_id = '{tid}'"
+        )
+        stored = rows[0] if rows else ["", "", ""]
+    stored = (stored + ["", "", ""])[:3]
+    check("7b MCP phone normalised", stored[0] == "3055550199", repr(stored[0]))
     check("7c business name kept under its canonical label",
-          mcf.get("business_name") == "Alvarez Roofing", str(mcf)[:180])
-    check("7d unknown answer preserved", mcf.get("What is your goal?") == "Estimate", str(mcf)[:180])
+          stored[1] == "Alvarez Roofing", repr(stored[1]))
+    check("7d unknown answer preserved", stored[2] == "Estimate", repr(stored[2]))
 
     # ── 8. teardown + residue ──────────────────────────────────────────────────────────────────
     sql(
