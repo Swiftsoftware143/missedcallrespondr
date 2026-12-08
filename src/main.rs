@@ -81,10 +81,36 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let cfg = config::AppConfig::from_env();
-    let pool = sqlx::PgPool::connect(&cfg.database_url).await?;
+
+    // ── TWO roles, on purpose (ARCHITECTURE D4 / §6 trap #3) ────────────────────────────────────
+    // `pool`      = the app role (`app_mcr`): NOT the table owner, NO BYPASSRLS. Every request
+    //               query runs here, scoped to the caller's tenant by `db::SCOPE`.
+    // `service_pool` = the same role in the service scope: boot backfills, background workers and
+    //               the MCP door, which are cross-tenant by nature.
+    // `migration_pool` = the OWNING role (MIGRATION_DATABASE_URL): `sqlx::migrate!` and nothing
+    //               else. Handing the app role ownership would make RLS inert, and granting it DDL
+    //               would let a query path rewrite the schema.
+    let pool = db::connect_app(&cfg.database_url, db_max_connections()).await?;
+    let service_pool = db::connect_service(&cfg.database_url, 4).await?;
+    let migration_url = cfg
+        .migration_database_url
+        .clone()
+        .unwrap_or_else(|| cfg.database_url.clone());
+    let migration_pool = sqlx::PgPool::connect(&migration_url).await?;
+
+    tracing::info!(
+        "database roles: request/service={}, migrations={} (MIGRATION_DATABASE_URL {})",
+        db_url_role(&cfg.database_url),
+        db_url_role(&migration_url),
+        if cfg.migration_database_url.is_some() {
+            "set"
+        } else {
+            "UNSET — migrations run as the app role"
+        }
+    );
 
     tracing::info!("Running migrations...");
-    db::run_migrations(&pool).await?;
+    db::run_migrations(&migration_pool).await?;
     tracing::info!("Migrations complete");
 
     // At-rest seal for the payment-provider credentials (the class of kanban t_6104de65).
@@ -94,7 +120,9 @@ async fn main() -> anyhow::Result<()> {
     // opens after it reads; THIS is the half that converges a row arriving plaintext from an older
     // dump, and (because a restored database can drop a constraint) the path that re-arms the guard.
     // Never fatal: a credential row must not stop the app booting.
-    match security::payment_provider_secrets::seal_legacy_payment_provider_secrets(&pool).await {
+    match security::payment_provider_secrets::seal_legacy_payment_provider_secrets(&service_pool)
+        .await
+    {
         Ok(0) => {}
         Ok(n) => tracing::warn!(
             rows = n,
@@ -113,7 +141,7 @@ async fn main() -> anyhow::Result<()> {
     // that). The four sibling apps each run this backfill at boot; this app was the one missing it
     // (measured 2026-10-16: a plaintext `smtp_password` planted in the live row survived a restart
     // on the previous binary). Idempotent, and never fatal — a mail credential must not stop boot.
-    match email_provider::seal_legacy_config_secrets(&pool).await {
+    match email_provider::seal_legacy_config_secrets(&service_pool).await {
         Ok(0) => {}
         Ok(n) => tracing::warn!(
             rows = n,
@@ -168,8 +196,11 @@ async fn main() -> anyhow::Result<()> {
     // startup, with its SOURCE, because an operator whose inbound telephony is refusing has to be
     // able to read the posture here rather than wait for a refused delivery to find out.
     let (telnyx_signing_key, telnyx_signing_key_source) =
-        match handlers::telnyx_handler::resolve_signing_key(cfg.telnyx_public_key.as_deref(), &pool)
-            .await
+        match handlers::telnyx_handler::resolve_signing_key(
+            cfg.telnyx_public_key.as_deref(),
+            &service_pool,
+        )
+        .await
         {
             Ok(found) => found,
             Err(e) => {
@@ -223,23 +254,27 @@ async fn main() -> anyhow::Result<()> {
     // Retire harness workspaces that nothing can sign into (cron 2026-11-09). FunnelSwift carried
     // this sweeper and this app did not, so harness rows accumulated here for ever; the marker was
     // being stamped at signup with no retention behind it.
-    crate::probe_sweep::spawn_probe_sweeper(pool.clone());
+    crate::probe_sweep::spawn_probe_sweeper(service_pool.clone());
+    // Outbound delivery worker (card t_797826c8): drains `delivery_job` every 30 s. Started here,
+    // beside the other boot workers, because it must run for the whole life of the process and it
+    // must never be reachable from a request handler (contract §4).
+    crate::delivery::worker::spawn(service_pool.clone());
 
     // Name the plan on a workspace that has none (cron 2026-11-14, measured: three rows in this
     // database carried no `tenant_plans` row). Every surface that shows a level reads that join, so
     // a bare workspace showed no plan at all while its limits silently fell back to free. One
     // indexed anti-join at boot; zero rows is the normal answer.
-    crate::plan_seating::spawn_plan_seater(pool.clone());
+    crate::plan_seating::spawn_plan_seater(service_pool.clone());
 
     // Tell the operator when a customer's first password never reached them (cron 2026-11-16,
     // parity with ADASwift/FunnelSwift). The signup door already latches
     // `users.password_undelivered`; a badge nobody opens told nobody, so a customer could sit
     // locked out for days. First tick fires at boot, so a deploy reports the existing backlog.
-    crate::credential_watch::spawn_credential_watch(pool.clone());
+    crate::credential_watch::spawn_credential_watch(service_pool.clone());
 
     // CoreSwift lead-sync retry worker (kanban t_4b20c221): re-posts queued captures that a down or
     // refusing hub could not take on the first try. Same shape as the other boot workers.
-    crate::handlers::coreswift_external::spawn_push_retry_worker(pool.clone());
+    crate::handlers::coreswift_external::spawn_push_retry_worker(service_pool.clone());
 
     // This app's OWN MCP door (kanban t_9e143c06, extended by t_bb4d4d33): the fleet skeleton crate
     // pinned in Cargo.toml, this app's api_keys resolver, nine read tools and sixteen write tools.
@@ -248,7 +283,10 @@ async fn main() -> anyhow::Result<()> {
     // nonsense forever and nobody notices. Its audit line goes to a host-mounted file (see
     // deploy context's docker-compose.yml), 0600, created by the crate.
     let mcp_door_audit = crate::mcp_door::audit_path_from_env();
-    let mcp_door = std::sync::Arc::new(crate::mcp_door::build(pool.clone(), &mcp_door_audit)?);
+    let mcp_door = std::sync::Arc::new(crate::mcp_door::build(
+        service_pool.clone(),
+        &mcp_door_audit,
+    )?);
     tracing::info!(
         "mcp door mounted at /mcp ({} tools, audit: {})",
         mcp_door.registry().len(),
@@ -300,7 +338,8 @@ async fn apply_site_settings_mode() {
         }
     };
 
-    let pool = match sqlx::PgPool::connect(&url).await {
+    // Host-side applier: system work (no tenant) — the service scope, set on every connection.
+    let pool = match db::connect_service(&url, 2).await {
         Ok(p) => p,
         Err(e) => {
             eprintln!("apply-site-settings: cannot connect to the database: {}", e);
@@ -391,4 +430,23 @@ async fn apply_site_settings_mode() {
         written.len(),
         skipped.len()
     );
+}
+
+/// The request pool's ceiling (`DB_MAX_CONNECTIONS`, fleet default 10).
+fn db_max_connections() -> u32 {
+    std::env::var("DB_MAX_CONNECTIONS")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(10)
+}
+
+/// The ROLE named by a Postgres URL — for the boot line only, never the password.
+fn db_url_role(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .and_then(|rest| rest.split('@').next())
+        .and_then(|userinfo| userinfo.split(':').next())
+        .unwrap_or("?")
+        .to_string()
 }

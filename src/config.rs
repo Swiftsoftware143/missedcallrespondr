@@ -4,6 +4,12 @@ use sqlx::FromRow;
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AppConfig {
     pub database_url: String,
+    /// The MIGRATION role's URL (`MIGRATION_DATABASE_URL`), used for `sqlx::migrate!` and nothing
+    /// else (ARCHITECTURE §6 trap #3, kanban t_36ddae49). DDL needs the table OWNER; the request
+    /// path must NOT be the owner or `FORCE ROW LEVEL SECURITY` is bypassed silently. Unset falls
+    /// back to `DATABASE_URL`, which is only correct on a database where the app role still owns
+    /// the tables — the boot log names which role each pool uses so that is never a guess.
+    pub migration_database_url: Option<String>,
     pub jwt_secret: String,
     pub server_port: u16,
     pub server_host: String,
@@ -68,6 +74,7 @@ impl AppConfig {
             database_url: std::env::var("DATABASE_URL").unwrap_or_else(|_| {
                 "postgres://swift:swift@localhost:5432/missedcallrespondr".into()
             }),
+            migration_database_url: std::env::var("MIGRATION_DATABASE_URL").ok(),
             // Secret: no fallback. A literal here would be a signing key published in this
             // public repo, so a missing JWT_SECRET must stop the process instead.
             jwt_secret: required_secret("JWT_SECRET"),

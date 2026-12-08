@@ -1164,6 +1164,7 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         .merge(public_routes)
         .merge(protected_routes)
         .with_state(state)
+        .route_layer(middleware::from_fn(db_scope_middleware))
         .route_layer(middleware::from_fn_with_state(
             boundary_state,
             crate::auth::boundary::require_credential,
@@ -1173,6 +1174,30 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // inside CORS so the rewritten response still leaves with the CORS headers.
         .layer(middleware::from_fn(crate::error::rejection_as_json))
         .layer(CorsLayer::permissive())
+}
+
+// The DATABASE SCOPE of an anonymous request (ARCHITECTURE D4 / rule 7, kanban t_36ddae49).
+//
+// The protected router's `auth_middleware` scopes every authenticated request to the caller's
+// tenant. These paths have no tenant AT the door — sign-in looks a user up BY EMAIL, a webhook
+// names its tenant in the body, the MCP door names it in the key, an internal call names it in the
+// payload — so they run in the SERVICE scope, and each one does its own credential check first
+// (`route_policy` carries the committed list; the MCP door verifies its `mcr_` key per request).
+//
+// Applied with `route_layer` so it wraps mounted routes only; the 404 fallback is untouched.
+async fn db_scope_middleware(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path();
+    if path == "/mcp"
+        || crate::auth::route_policy::is_public_route(path)
+        || crate::auth::route_policy::is_internal_route(path)
+    {
+        crate::db::service_scope(next.run(req)).await
+    } else {
+        next.run(req).await
+    }
 }
 
 // Rewritten 2026-10-21 (cron): this returned a CONSTANT `{"status":"ok"}` — no state, no

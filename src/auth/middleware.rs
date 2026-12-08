@@ -158,7 +158,14 @@ pub async fn auth_middleware(
     let claims = match validate_token(token, &state.config.jwt_secret) {
         Ok(claims) => claims,
         Err(_) => {
-            match crate::handlers::api_key_handler::resolve_api_key(&state.pool, token).await {
+            // Resolving an opaque `mcr_` key is PRE-TENANT by definition (the key is what names
+            // the tenant), so it runs in the service scope: `api_keys` is RLS-protected too.
+            match crate::db::service_scope(crate::handlers::api_key_handler::resolve_api_key(
+                &state.pool,
+                token,
+            ))
+            .await
+            {
                 Some(claims) => claims,
                 None => {
                     return Err((
@@ -208,7 +215,7 @@ pub async fn auth_middleware(
     // live `role`, and a credential that still CLAIMS platform-admin authority for a row that no
     // longer grants it is refused exactly like a deleted account. Before this the admin decision
     // read `claims.role` alone, so demoting an operator left their token holding the surface.
-    match user_role(&state.pool, claims.sub).await {
+    match crate::db::service_scope(user_role(&state.pool, claims.sub)).await {
         Ok(Some((row_role, valid_from))) => {
             if platform_admin_claim_outranks_row(&claims.role, &row_role) {
                 tracing::warn!(
@@ -226,7 +233,7 @@ pub async fn auth_middleware(
             // people who had not signed in yet — the live sessions are the point. `None` (no tenant
             // row at all) is not a suspension and changes nothing; a database that cannot answer
             // refuses, like every other read on this path.
-            match tenant_is_active(&state.pool, claims.aid).await {
+            match crate::db::service_scope(tenant_is_active(&state.pool, claims.aid)).await {
                 Ok(Some(false)) => {
                     tracing::warn!(
                         "refused a session whose workspace is suspended (tenant {})",
@@ -283,8 +290,18 @@ pub async fn auth_middleware(
         }
     }
 
-    req.extensions_mut().insert(claims);
-    Ok(next.run(req).await)
+    req.extensions_mut().insert(claims.clone());
+    // ── DATABASE SCOPE (ARCHITECTURE D4 / rule 7, kanban t_36ddae49) ─────────────────────────────
+    // Everything the handler does now runs with `app.tenant_id` = the caller's tenant, set on every
+    // connection checkout (`crate::db::SCOPE`) — so a handler that FORGETS `WHERE tenant_id = $1`
+    // reads the empty set instead of another customer's rows.
+    //
+    // The platform-admin surface is the ONE exception: it reads across tenants BY DESIGN (list all
+    // tenants, global email log, payment-provider config), so it runs in the service scope. It is
+    // the surface `admin_surface_denied_for` above has already gated to platform admins.
+    let admin_scope = is_platform_admin(&claims.role) && is_admin_surface(req.uri().path());
+    let scope = if admin_scope { None } else { Some(claims.aid) };
+    Ok(crate::db::scoped(scope, next.run(req)).await)
 }
 
 /// What the `users` row named by a token's `sub` still grants: its live `role` and the instant its
