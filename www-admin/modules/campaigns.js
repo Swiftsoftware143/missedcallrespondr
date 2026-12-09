@@ -6,6 +6,7 @@ const Campaigns = () => {
   const st = viewState('campaigns', { list: [], tags: [], showModal: false, editItem: null });
   const load = async () => { try { const data = await API.get('/campaigns'); st.list = Array.isArray(data) ? data : []; } catch(e) { console.error(e); }
     try { const t = await API.get('/tags'); st.tags = Array.isArray(t) ? t : []; } catch(e) { console.error(e); }
+    try { st.usage = await API.get('/campaigns/usage'); } catch(e) { st.usage = null; }
     renderApp(); };
   if (!st._loaded) { st._loaded = true; load(); }
   const show = (item) => { st.editItem = item; st.formSeeded = false; st.showModal = true; renderApp(); };
@@ -16,17 +17,57 @@ const Campaigns = () => {
   const remove = async (id) => { if(!confirm('Delete this campaign (and its list)?')) return; await API.del('/campaigns/' + id); load(); };
   const toggle = async (c) => { try { const ep = c.status === 'active' ? '/campaigns/' + c.id + '/pause' : '/campaigns/' + c.id + '/activate'; await API.post(ep); load(); } catch(e){ alert(e.message); } };
   const tagName = (c) => { const t = (c.metadata && c.metadata.coreswift && c.metadata.coreswift.tag_id); return t || ''; };
+
+  // ---- CRM map (kanban t_b15aa058): campaign -> CoreSwift LIST + local tag -> CRM tag ----
+  // The whole document is CONFIG on the server; this screen only edits it. A local tag with no row is
+  // carried to the CRM UNCHANGED under its own name, and is listed as unmapped so the owner can fix it.
+  const openMap = async (c) => {
+    st.mapCampaign = c;
+    st.mapDoc = null; st.mapError = null; st.showMap = true;
+    renderApp();
+    try {
+      const doc = await API.get('/campaigns/' + c.id + '/mapping');
+      st.mapDoc = doc;
+      const form = viewState('campaign_map_form', { listId: '', enabled: false, crm: {} });
+      form.listId = doc.campaign.crm_list_id || '';
+      form.enabled = !!doc.campaign.crm_enabled;
+      form.crm = {};
+      (doc.local_tags || []).forEach(t => { form.crm[t] = ''; });
+      (doc.rows || []).forEach(r => { form.crm[r.local_tag] = r.crm_tag; });
+      renderApp();
+    } catch(e) { st.mapError = e.message; renderApp(); }
+  };
+  const closeMap = () => { st.showMap = false; st.mapDoc = null; renderApp(); };
+  const saveMap = async () => {
+    const f = viewState('campaign_map_form', { listId: '', enabled: false, crm: {} });
+    const tags = Object.keys(f.crm).map(k => ({ local_tag: k, crm_tag: (f.crm[k] || '').trim() })).filter(r => r.crm_tag !== '');
+    try {
+      const doc = await API.put('/campaigns/' + st.mapCampaign.id + '/mapping', {
+        crm_list_id: f.listId || '',
+        crm_enabled: !!f.enabled,
+        tags,
+      });
+      st.mapDoc = doc; st.mapError = null; renderApp();
+      feedbackToast('CRM mapping saved — the next lead follows it, no deploy needed');
+    } catch(e) { alert(e.message); }
+  };
+
   return html`<div>
-    <div class="flex items-center justify-between mb-4"><h2 class="text-xl font-bold">Campaigns</h2><button class="btn btn-sm btn-green" onClick=${() => { show(null); }}>+ Add Campaign</button></div>
-    <p class="text-sm text-gray-500 mb-4 -mt-2">Each campaign owns its own fresh list (named after the campaign). Link a tag — a lead carrying that tag is auto-added to the campaign's list and pushed to CoreSwift.</p>
+    <div class="flex items-center justify-between mb-4"><h2 class="text-xl font-bold">Campaigns</h2>
+      <div class="flex items-center gap-3">
+        ${st.usage && html`<span class="text-sm text-gray-500">${st.usage.limit < 0 || st.usage.unlimited ? st.usage.used + ' campaigns used' : st.usage.used + ' of ' + st.usage.limit + ' campaigns used'}</span>`}
+        <button class="btn btn-sm btn-green" onClick=${() => { show(null); }}>+ Add Campaign</button>
+      </div>
+    </div>
+    <p class="text-sm text-gray-500 mb-4 -mt-2">Each campaign owns its own fresh list (named after the campaign). Link a tag — a lead carrying that tag is auto-added to the campaign's list. Use <b>CRM Map</b> to choose the CoreSwift list the campaign lands in and to map each local tag to its CoreSwift tag name.</p>
     <div class="card p-0 overflow-hidden">
-      <table class="table"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Linked Tag</th><th>Owned List</th><th>Actions</th></tr></thead>
+      <table class="table"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Linked Tag</th><th>CoreSwift list</th><th>Actions</th></tr></thead>
         <tbody>${st.list.map(c => html`<tr>
           <td class="font-medium">${c.name || '-'}</td><td class="text-gray-500">${c.kind || 'manual'}</td>
           <td><span class="badge ${c.status === 'active' ? 'badge-green' : 'badge-yellow'}">${c.status || 'draft'}</span></td>
           <td>${tagName(c) ? html`<span class="badge badge-purple">${tagName(c)}</span>` : '<span class="text-gray-400 text-sm">-</span>'}</td>
-          <td class="text-gray-500 text-sm">auto-${c.name || ''}</td>
-          <td><button class="btn btn-sm ${c.status === 'active' ? 'btn-outline' : 'btn-green'}" onClick=${() => toggle(c)}>${c.status === 'active' ? 'Pause' : 'Activate'}</button><button class="btn btn-sm btn-outline" onClick=${() => { show(c); }}>Edit</button><button class="btn btn-sm btn-red" onClick=${() => remove(c.id)}>Delete</button></td>
+          <td class="text-gray-500 text-sm">${c.crm_enabled ? html`<span class="badge badge-green">${c.crm_list_id ? 'on' : 'on (no list!)'}</span>` : '<span class="text-gray-400">off</span>'}</td>
+          <td><button class="btn btn-sm ${c.status === 'active' ? 'btn-outline' : 'btn-green'}" onClick=${() => toggle(c)}>${c.status === 'active' ? 'Pause' : 'Activate'}</button><button class="btn btn-sm btn-outline" onClick=${() => openMap(c)}>CRM Map</button><button class="btn btn-sm btn-outline" onClick=${() => { show(c); }}>Edit</button><button class="btn btn-sm btn-red" onClick=${() => remove(c.id)}>Delete</button></td>
         </tr>`)}
         ${st.list.length === 0 && html`<tr><td colspan="6" class="text-center ${S.loadError ? 'text-red-500' : 'text-gray-400'} py-8">${S.loadError ? 'Not loaded - the request failed, so this is not a count of your records. The reason is at the top of the screen.' : 'No campaigns yet.'}</td></tr>`}
       </tbody></table>
@@ -52,6 +93,46 @@ const Campaigns = () => {
             <div><label class="text-sm font-medium block mb-1">Linked Tag</label><select class="input" value=${f.tag} onChange=${e => { f.tag = e.target.value; }}><option value="">— None —</option>${st.tags.map(t => html`<option value=${t.name}>${t.name}</option>`)}</select><p class="text-xs text-gray-400 mt-1">Leads carrying this tag (name) auto-route into this campaign's list + CoreSwift.</p></div>
             <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${() => { hide(); }}>Cancel</button><button class="btn" onClick=${() => { const metadata = ((st.editItem && st.editItem.metadata) || {}); metadata.coreswift = { ...(metadata.coreswift||{}), tag_id: f.tag || null }; save({name: f.name, kind: f.kind, metadata}); }}>${st.editItem ? 'Save' : 'Add'}</button></div>
           </div>`; })()}
+      </div>
+    </div>`}
+    ${st.showMap && html`<div class="modal" onClick=${e => e.target === e.currentTarget && closeMap()}>
+      <div class="modal-content" style="max-width:820px">
+        <h3 class="text-lg font-bold mb-1">CRM map — ${st.mapCampaign?.name || ''}</h3>
+        <p class="text-sm text-gray-500 mb-4">Where this campaign's leads land in CoreSwift, and what each local tag becomes there. A tag left blank is carried through <b>unchanged</b> under its own name.</p>
+        ${st.mapError && html`<div class="text-red-500 text-sm mb-3">${st.mapError}</div>`}
+        ${!st.mapDoc && !st.mapError && html`<div class="text-gray-400 text-sm py-6">Loading…</div>`}
+        ${st.mapDoc && (() => {
+          const doc = st.mapDoc;
+          const f = viewState('campaign_map_form', { listId: '', enabled: false, crm: {} });
+          if (!doc.hub.connected) {
+            return html`<div class="text-sm text-amber-600 mb-3">CoreSwift is not connected for this workspace${doc.hub.error ? ' (' + doc.hub.error + ')' : ''} — connect it in Settings &gt; Integrations to pick a list.</div>`;
+          }
+          const unmapped = (doc.local_tags || []).filter(t => !(f.crm[t] || '').trim());
+          return html`<div class="space-y-4">
+            <div class="flex items-center gap-3">
+              <div class="flex-1"><label class="text-sm font-medium block mb-1">CoreSwift list</label>
+                <select class="input" value=${f.listId} onChange=${e => { f.listId = e.target.value; }}>
+                  <option value="">— No list (nothing is pushed) —</option>
+                  ${(doc.lists || []).map(l => html`<option value=${l.id}>${l.name}</option>`)}
+                </select></div>
+              <label class="text-sm font-medium flex items-center gap-2 mt-5"><input type="checkbox" checked=${f.enabled} onChange=${e => { f.enabled = e.target.checked; }} />Push this campaign to CoreSwift</label>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-2"><label class="text-sm font-medium">Tag map — MissedCall tag → CoreSwift tag</label>
+                ${unmapped.length > 0 ? html`<span class="badge badge-yellow">${unmapped.length} unmapped (carried through as-is)</span>` : html`<span class="badge badge-green">every tag mapped</span>`}</div>
+              <div class="card p-0 overflow-hidden"><table class="table"><thead><tr><th>MissedCall tag</th><th>CoreSwift tag</th><th></th></tr></thead><tbody>
+                ${(doc.local_tags || []).length === 0 && html`<tr><td colspan="3" class="text-center text-gray-400 py-4">This workspace has no tags yet.</td></tr>`}
+                ${(doc.local_tags || []).map(t => html`<tr>
+                  <td class="font-medium">${t}</td>
+                  <td><input class="input" value=${f.crm[t] || ''} placeholder="carried through unchanged" onInput=${e => { f.crm[t] = e.target.value; }} /></td>
+                  <td>${(f.crm[t] || '').trim() ? html`<span class="badge badge-green">mapped</span>` : html`<span class="badge badge-yellow">unmapped</span>`}</td>
+                </tr>`)}
+              </tbody></table></div>
+            </div>
+            <div class="text-xs text-gray-500">Pushed leads so far: ${(doc.events || []).map(e => e.state + ' ' + e.count).join(' · ') || 'none yet'}</div>
+            <div class="flex gap-2 justify-end"><button class="btn btn-outline" onClick=${() => closeMap()}>Close</button><button class="btn btn-green" onClick=${() => saveMap()}>Save mapping</button></div>
+          </div>`;
+        })()}
       </div>
     </div>`}
   </div>`;
