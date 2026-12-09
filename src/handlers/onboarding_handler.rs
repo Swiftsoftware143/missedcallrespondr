@@ -808,6 +808,52 @@ async fn stored_answers(
     Ok(out)
 }
 
+/// Prefill for a LIVE version: the answers stored against this version, plus — for every question
+/// the version still carries that has no answer of its own — the tenant's most recently updated
+/// answer to the same `question_key` on ANY version (card t_18ff0fe3).
+///
+/// Publishing archives the live version and promotes the draft, so a republish changes the version
+/// id and a version-scoped read would blank a wizard the customer had already answered. Only the
+/// READ falls back; writes stay version-scoped (`post_answers` binds `version.id`), so history is
+/// never rewritten. The fallback is limited to the keys `questions` carries: a question the new
+/// version dropped retires its answer instead of resurrecting it as an invisible prefill.
+async fn prefill_answers(
+    pool: &PgPool,
+    tenant: Uuid,
+    version_id: Uuid,
+    questions: &[Question],
+) -> Result<Vec<(Uuid, String, Option<String>, Value)>, AppError> {
+    let mut out = stored_answers(pool, tenant, Some(version_id)).await?;
+    let have: std::collections::HashSet<&str> = out.iter().map(|(_, k, _, _)| k.as_str()).collect();
+    let missing: Vec<String> = questions
+        .iter()
+        .filter(|q| !have.contains(q.key.as_str()))
+        .map(|q| q.key.clone())
+        .collect();
+    if missing.is_empty() {
+        return Ok(out);
+    }
+    let rows = sqlx::query(
+        "SELECT DISTINCT ON (question_key) form_version_id, question_key, maps_to, value \
+         FROM onboarding_answers WHERE tenant_id = $1 AND question_key = ANY($2) \
+         ORDER BY question_key ASC, updated_at DESC",
+    )
+    .bind(tenant)
+    .bind(&missing)
+    .fetch_all(pool)
+    .await?;
+    for r in rows {
+        out.push((
+            r.try_get("form_version_id")?,
+            r.try_get("question_key")?,
+            r.try_get("maps_to").ok().flatten(),
+            r.try_get::<Option<Value>, _>("value")?
+                .unwrap_or(Value::Null),
+        ));
+    }
+    Ok(out)
+}
+
 /// The merge-token map (`business.name` -> value). Prefers answers of the CURRENT published
 /// version; falls back to the most recently updated earlier answers so a form change never blanks
 /// a live profile. `business.booking_link` degrades to the preferred-days sentence when empty.
@@ -1313,7 +1359,7 @@ async fn get_wizard(
         .await?
         .ok_or_else(|| AppError::NotFound("no onboarding form is published".into()))?;
     let questions = questions_for(&state.pool, version.id).await?;
-    let answers = stored_answers(&state.pool, tenant, Some(version.id)).await?;
+    let answers = prefill_answers(&state.pool, tenant, version.id, &questions).await?;
     let mut answer_map = Map::new();
     for (_, key, _, value) in &answers {
         answer_map.insert(key.clone(), value.clone());
@@ -1354,7 +1400,8 @@ async fn get_answers(
             })))
         }
     };
-    let answers = stored_answers(&state.pool, tenant, Some(version.id)).await?;
+    let questions = questions_for(&state.pool, version.id).await?;
+    let answers = prefill_answers(&state.pool, tenant, version.id, &questions).await?;
     let rows: Vec<Value> = answers
         .iter()
         .map(|(_, key, maps_to, value)| json!({ "key": key, "maps_to": maps_to, "value": value }))
@@ -1417,7 +1464,7 @@ async fn post_answers(
         .await?
         .ok_or_else(|| AppError::NotFound("no onboarding form is published".into()))?;
     let questions = questions_for(&state.pool, version.id).await?;
-    let stored = stored_answers(&state.pool, tenant, Some(version.id)).await?;
+    let stored = prefill_answers(&state.pool, tenant, version.id, &questions).await?;
     let mut merged = Map::new();
     for (_, key, _, value) in &stored {
         merged.insert(key.clone(), value.clone());
@@ -1497,7 +1544,7 @@ async fn post_answers(
     }
     tx.commit().await?;
 
-    let answers = stored_answers(&state.pool, tenant, Some(version.id)).await?;
+    let answers = prefill_answers(&state.pool, tenant, version.id, &questions).await?;
     let rows: Vec<Value> = answers
         .iter()
         .map(|(_, key, maps_to, value)| json!({ "key": key, "maps_to": maps_to, "value": value }))
@@ -1782,7 +1829,8 @@ pub async fn mcp_get_answers(pool: &PgPool, tenant: Uuid) -> Result<Value, AppEr
             "completed": false,
         }));
     };
-    let answers = stored_answers(pool, tenant, Some(version.id)).await?;
+    let questions = questions_for(pool, version.id).await?;
+    let answers = prefill_answers(pool, tenant, version.id, &questions).await?;
     let rows: Vec<Value> = answers
         .iter()
         .map(|(_, key, maps_to, value)| json!({ "key": key, "maps_to": maps_to, "value": value }))
