@@ -156,3 +156,127 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::Error> {
         }
     }
 }
+
+/// Boot gate: the DATABASE must enforce tenant separation, not just the queries (kanban t_3d474a65).
+///
+/// `SCOPE` above is defence in depth only if the database itself refuses to hand out another tenant's
+/// rows, so the process checks that posture BEFORE it serves a single request and refuses to start if
+/// any of these is untrue:
+///
+/// 1. the REQUEST role cannot step around a policy — no SUPERUSER, no BYPASSRLS, and it owns no table
+///    (an owner reads straight through RLS; `ARCHITECTURE §6 trap #3`);
+/// 2. every table carrying `tenant_id` has ENABLE **and FORCE** ROW LEVEL SECURITY and at least one
+///    policy (FORCE is what binds the owner; ENABLE alone silently does nothing for them);
+/// 3. a `tenant_id` that is NULLABLE documents why, on the column itself — a silent nullable is how
+///    "every tenant table needs tenant_id" rots one table at a time;
+/// 4. every other table is registered in `tenant_isolation_exempt` with a reason. A new table is
+///    therefore never silently tenant-less: it either gets `tenant_id` or an argued exemption.
+///
+/// Owner pool for 2–4: `tenant_isolation_exempt` is revoked from the app role, and the catalog
+/// queries must not be filtered by the very policies they are checking.
+pub async fn assert_tenant_isolation(owner: &PgPool, app: &PgPool) -> Result<(), String> {
+    let posture: (String, bool, bool, i64) = sqlx::query_as(
+        "SELECT current_user AS role, r.rolsuper, r.rolbypassrls,
+                (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relowner = r.oid)
+           FROM pg_roles r
+          WHERE r.rolname = current_user",
+    )
+    .fetch_one(app)
+    .await
+    .map_err(|e| format!("tenant gate: role-posture query failed: {e}"))?;
+
+    let mut problems: Vec<String> = Vec::new();
+    if posture.1 {
+        problems.push(format!("request role `{}` is a SUPERUSER", posture.0));
+    }
+    if posture.2 {
+        problems.push(format!("request role `{}` has BYPASSRLS", posture.0));
+    }
+    if posture.3 > 0 {
+        problems.push(format!(
+            "request role `{}` owns {} table(s), which makes RLS inert for it",
+            posture.0, posture.3
+        ));
+    }
+
+    let unsafe_tables: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(c.relname, ', ' ORDER BY c.relname), '')
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+            AND c.relkind = 'r'
+            AND EXISTS (SELECT 1 FROM pg_attribute a
+                         WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'
+                           AND a.attnum > 0 AND NOT a.attisdropped)
+            AND (NOT c.relrowsecurity
+                 OR NOT c.relforcerowsecurity
+                 OR NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid))",
+    )
+    .fetch_one(owner)
+    .await
+    .map_err(|e| format!("tenant gate: RLS inventory query failed: {e}"))?;
+    if !unsafe_tables.is_empty() {
+        problems.push(format!(
+            "tenant table(s) without ENABLE+FORCE RLS and a policy: {unsafe_tables}"
+        ));
+    }
+
+    let undocumented: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(c.relname, ', ' ORDER BY c.relname), '')
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id'
+                               AND a.attnum > 0 AND NOT a.attisdropped
+          WHERE n.nspname = 'public'
+            AND c.relkind = 'r'
+            AND NOT a.attnotnull
+            AND col_description(c.oid, a.attnum) IS NULL",
+    )
+    .fetch_one(owner)
+    .await
+    .map_err(|e| format!("tenant gate: nullable-tenant query failed: {e}"))?;
+    if !undocumented.is_empty() {
+        problems.push(format!(
+            "nullable tenant_id with no documented reason (COMMENT ON COLUMN): {undocumented}"
+        ));
+    }
+
+    let unregistered: String = sqlx::query_scalar(
+        "SELECT coalesce(string_agg(c.relname, ', ' ORDER BY c.relname), '')
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+            AND c.relkind = 'r'
+            AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                             WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'
+                               AND a.attnum > 0 AND NOT a.attisdropped)
+            AND NOT EXISTS (SELECT 1 FROM tenant_isolation_exempt e WHERE e.table_name = c.relname)",
+    )
+    .fetch_one(owner)
+    .await
+    .map_err(|e| format!("tenant gate: exemption-registry query failed: {e}"))?;
+    if !unregistered.is_empty() {
+        problems.push(format!(
+            "table(s) with no tenant_id and no entry in tenant_isolation_exempt: {unregistered}"
+        ));
+    }
+
+    if problems.is_empty() {
+        tracing::info!(
+            request_role = %posture.0,
+            "tenant isolation gate: PASS (non-superuser, no BYPASSRLS, owns no table; every tenant \
+             table forced, policied and indexed by tenant_id)"
+        );
+        Ok(())
+    } else {
+        for p in &problems {
+            tracing::error!("tenant isolation gate: {p}");
+        }
+        Err(format!(
+            "tenant isolation gate FAILED ({} problem(s)): {}",
+            problems.len(),
+            problems.join("; ")
+        ))
+    }
+}

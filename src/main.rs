@@ -116,6 +116,17 @@ async fn main() -> anyhow::Result<()> {
     db::run_migrations(&migration_pool).await?;
     tracing::info!("Migrations complete");
 
+    // ── TENANT ISOLATION GATE (kanban t_3d474a65) ────────────────────────────────────────────────
+    // The boundary must live in the DATABASE, not only in each handler's `WHERE tenant_id = $1`.
+    // This refuses to serve unless the request role is a non-owner without BYPASSRLS, every table
+    // carrying tenant_id is ENABLE+FORCE RLS with a policy, every nullable tenant_id documents why,
+    // and every remaining table is registered in tenant_isolation_exempt with a reason. A schema
+    // change that quietly reintroduces a tenant-less table therefore stops the process instead of
+    // silently widening what a customer can read.
+    db::assert_tenant_isolation(&migration_pool, &pool)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+
     // At-rest seal for the payment-provider credentials (the class of kanban t_6104de65).
     // `payment_providers` holds two money-bearing credentials — the provider's secret key and the
     // endpoint's webhook signing secret — in columns migration 000010 named after an encryption
