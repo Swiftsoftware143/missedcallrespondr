@@ -1241,6 +1241,9 @@ pub struct InboundOutcome {
     pub tenant_id: Option<Uuid>,
     pub canceled_queue_rows: u64,
     pub confirmation_sent: bool,
+    /// The carrier's own refusal text when the confirmation did not go out (NULL when it did, or
+    /// when the keyword arm answers with nothing). Quoted by the operator console and the log line.
+    pub confirmation_error: Option<String>,
     pub reply: Option<String>,
 }
 
@@ -1252,6 +1255,7 @@ impl InboundOutcome {
             tenant_id: None,
             canceled_queue_rows: 0,
             confirmation_sent: false,
+            confirmation_error: None,
             reply: None,
         }
     }
@@ -1392,8 +1396,8 @@ pub async fn handle_inbound(
             .await?
             .rows_affected();
 
-            let reply = stop_confirmation(&business);
-            let sent = send_reply(pool, tenant_id, to_number, from_number, &reply).await;
+            let body = stop_confirmation(&business);
+            let reply = send_reply(pool, tenant_id, to_number, from_number, &body).await;
 
             let action = if already { "duplicate_stop" } else { "opt_out" };
             record_keyword(
@@ -1406,7 +1410,7 @@ pub async fn handle_inbound(
                 action,
                 provider,
                 provider_message_id,
-                sent,
+                Some(&reply),
                 None,
             )
             .await?;
@@ -1416,8 +1420,9 @@ pub async fn handle_inbound(
                 keyword: Some("stop".to_string()),
                 tenant_id: Some(tenant_id),
                 canceled_queue_rows: canceled,
-                confirmation_sent: sent,
-                reply: Some(reply),
+                confirmation_sent: reply.sent,
+                confirmation_error: reply.error.clone(),
+                reply: Some(reply.body),
             })
         }
         Some(Keyword::Start) => {
@@ -1450,8 +1455,8 @@ pub async fn handle_inbound(
                     .execute(pool)
                     .await?;
             }
-            let reply = start_confirmation(&business);
-            let sent = send_reply(pool, tenant_id, to_number, from_number, &reply).await;
+            let body = start_confirmation(&business);
+            let reply = send_reply(pool, tenant_id, to_number, from_number, &body).await;
             record_keyword(
                 pool,
                 tenant_id,
@@ -1462,7 +1467,7 @@ pub async fn handle_inbound(
                 "opt_in",
                 provider,
                 provider_message_id,
-                sent,
+                Some(&reply),
                 None,
             )
             .await?;
@@ -1471,13 +1476,14 @@ pub async fn handle_inbound(
                 keyword: Some("start".to_string()),
                 tenant_id: Some(tenant_id),
                 canceled_queue_rows: 0,
-                confirmation_sent: sent,
-                reply: Some(reply),
+                confirmation_sent: reply.sent,
+                confirmation_error: reply.error.clone(),
+                reply: Some(reply.body),
             })
         }
         Some(Keyword::Help) => {
-            let reply = help_reply(&business);
-            let sent = send_reply(pool, tenant_id, to_number, from_number, &reply).await;
+            let body = help_reply(&business);
+            let reply = send_reply(pool, tenant_id, to_number, from_number, &body).await;
             record_keyword(
                 pool,
                 tenant_id,
@@ -1488,7 +1494,7 @@ pub async fn handle_inbound(
                 "help",
                 provider,
                 provider_message_id,
-                sent,
+                Some(&reply),
                 None,
             )
             .await?;
@@ -1497,8 +1503,9 @@ pub async fn handle_inbound(
                 keyword: Some("help".to_string()),
                 tenant_id: Some(tenant_id),
                 canceled_queue_rows: 0,
-                confirmation_sent: sent,
-                reply: Some(reply),
+                confirmation_sent: reply.sent,
+                confirmation_error: reply.error.clone(),
+                reply: Some(reply.body),
             })
         }
         None => {
@@ -1530,7 +1537,7 @@ pub async fn handle_inbound(
                 "inbox",
                 provider,
                 provider_message_id,
-                false,
+                None,
                 None,
             )
             .await?;
@@ -1540,6 +1547,7 @@ pub async fn handle_inbound(
                 tenant_id: Some(tenant_id),
                 canceled_queue_rows: 0,
                 confirmation_sent: false,
+                confirmation_error: None,
                 reply: None,
             })
         }
@@ -1549,8 +1557,31 @@ pub async fn handle_inbound(
 /// Send a carrier confirmation. Deliberately bypasses the 10DLC gate, the quiet window and the
 /// one-per-contact footer rule: a STOP must be honoured within seconds (Verizon) and the reply is a
 /// direct answer to a message the person just sent — the carrier's own customer-care exemption.
-/// Returns whether the provider accepted it.
-async fn send_reply(pool: &PgPool, tenant_id: Uuid, from: &str, to: &str, body: &str) -> bool {
+///
+/// Returns the audited outcome, not a bare bool: the sentence, whether the carrier took it, and the
+/// carrier's own refusal text. `sms_keyword_event` stores all three (migration 000085), so an
+/// operator can quote what a person who texted STOP was answered — and can tell "the carrier
+/// refused" apart from "we never tried".
+pub struct ReplyOutcome {
+    pub body: String,
+    pub sent: bool,
+    pub error: Option<String>,
+    pub provider_message_id: Option<String>,
+}
+
+async fn send_reply(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    from: &str,
+    to: &str,
+    body: &str,
+) -> ReplyOutcome {
+    let refused = |error: String| ReplyOutcome {
+        body: body.to_string(),
+        sent: false,
+        error: Some(error),
+        provider_message_id: None,
+    };
     let route = match crate::handlers::telephony::resolve_sms(pool, tenant_id, from).await {
         Ok(Some(r)) => r,
         Ok(None) => {
@@ -1558,11 +1589,11 @@ async fn send_reply(pool: &PgPool, tenant_id: Uuid, from: &str, to: &str, body: 
                 "keyword confirmation for {} not sent: no carrier credential",
                 to
             );
-            return false;
+            return refused("no carrier credential is configured for this workspace".to_string());
         }
         Err(e) => {
             tracing::warn!("keyword confirmation for {} not sent: {}", to, e);
-            return false;
+            return refused(format!("carrier route unavailable: {e}"));
         }
     };
     let outcome =
@@ -1585,7 +1616,12 @@ async fn send_reply(pool: &PgPool, tenant_id: Uuid, from: &str, to: &str, body: 
         None,
     )
     .await;
-    ok
+    ReplyOutcome {
+        body: body.to_string(),
+        sent: ok,
+        error: if ok { None } else { outcome.detail.clone() },
+        provider_message_id: outcome.provider_message_id.clone(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1599,14 +1635,16 @@ async fn record_keyword(
     action: &str,
     provider: &str,
     provider_message_id: Option<&str>,
-    confirmation_sent: bool,
+    reply: Option<&ReplyOutcome>,
     note: Option<&str>,
 ) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO sms_keyword_event (tenant_id, phone_normalized, from_number, to_number,
                                         keyword, action, provider, provider_message_id,
-                                        confirmation_sent, note)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+                                        confirmation_sent, note,
+                                        reply_body, reply_sent, reply_error,
+                                        reply_provider_message_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
     )
     .bind(tenant_id)
     .bind(normalized)
@@ -1616,8 +1654,12 @@ async fn record_keyword(
     .bind(action)
     .bind(provider)
     .bind(provider_message_id)
-    .bind(confirmation_sent)
+    .bind(reply.map(|r| r.sent).unwrap_or(false))
     .bind(note)
+    .bind(reply.map(|r| r.body.as_str()))
+    .bind(reply.map(|r| r.sent))
+    .bind(reply.and_then(|r| r.error.as_deref()))
+    .bind(reply.and_then(|r| r.provider_message_id.as_deref()))
     .execute(pool)
     .await?;
     Ok(())

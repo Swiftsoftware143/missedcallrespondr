@@ -557,9 +557,14 @@ pub async fn list_keywords(
         String,
         Option<String>,
         bool,
+        Option<String>,
+        Option<bool>,
+        Option<String>,
+        Option<String>,
         chrono::DateTime<chrono::Utc>,
     )> = sqlx::query_as(
-        "SELECT id, phone_normalized, keyword, action, provider, confirmation_sent, created_at
+        "SELECT id, phone_normalized, keyword, action, provider, confirmation_sent,
+                reply_body, reply_sent, reply_error, reply_provider_message_id, created_at
            FROM sms_keyword_event WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2",
     )
     .bind(claims.aid)
@@ -568,17 +573,26 @@ pub async fn list_keywords(
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(id, phone, keyword, action, provider, sent, at)| {
-            json!({
-                "id": id,
-                "phone_normalized": phone,
-                "keyword": keyword,
-                "action": action,
-                "provider": provider,
-                "confirmation_sent": sent,
-                "created_at": at,
-            })
-        })
+        .map(
+            |(id, phone, keyword, action, provider, sent, body, r_sent, err, pid, at)| {
+                json!({
+                    "id": id,
+                    "phone_normalized": phone,
+                    "keyword": keyword,
+                    "action": action,
+                    "provider": provider,
+                    "confirmation_sent": sent,
+                    // 000085: WHAT we answered with, and the carrier's own refusal when it did not
+                    // go out — so the console can quote the sentence and tell "refused" from
+                    // "never tried" (card t_6f1e1587).
+                    "reply_body": body,
+                    "reply_sent": r_sent,
+                    "reply_error": err,
+                    "reply_provider_message_id": pid,
+                    "created_at": at,
+                })
+            },
+        )
         .collect();
     Ok(Json(json!({ "events": items })))
 }
