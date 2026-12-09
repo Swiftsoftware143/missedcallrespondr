@@ -984,17 +984,20 @@ async fn enqueue_push(
     body: &Value,
     error: &str,
     delay_secs: i64,
+    event_id: Option<Uuid>,
 ) {
     let reason: String = error.chars().take(500).collect();
     let inserted = sqlx::query(
-        "INSERT INTO coreswift_push_queue (tenant_id, payload, last_error, next_retry_at, lead_id) \
-         VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5)",
+        "INSERT INTO coreswift_push_queue \
+             (tenant_id, payload, last_error, next_retry_at, lead_id, event_id) \
+         VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5, $6)",
     )
     .bind(tenant_id)
     .bind(body)
     .bind(&reason)
     .bind(delay_secs as f64)
     .bind(lead_id)
+    .bind(event_id)
     .execute(db)
     .await;
     match inserted {
@@ -1058,9 +1061,28 @@ pub async fn record_sync(db: &PgPool, lead_id: Option<Uuid>, status: &str, detai
 pub fn spawn_lead_push(db: PgPool, tenant_id: Uuid, lead_id: Option<Uuid>, lead: LeadPayload) {
     tokio::spawn(async move {
         let settings = load_sync_settings(&db, tenant_id).await;
-        if !settings.enabled {
+        // CAMPAIGN DESTINATION (kanban t_b15aa058): a capture whose tag belongs to a CRM-enabled
+        // campaign is routed by that CAMPAIGN — its CoreSwift list + its tag map, both config rows an
+        // owner edits on screen. The workspace-level switch below stays the fallback for captures
+        // that belong to no campaign, so nothing that worked before changes behaviour.
+        let campaign =
+            crate::handlers::campaign_mapping::resolve_for_lead(&db, tenant_id, &lead.tags).await;
+        if campaign.is_none() && !settings.enabled {
             tracing::debug!(%tenant_id, "coreswift sync off for this workspace; capture stays local");
             return;
+        }
+        let mut lead = lead;
+        if let Some(c) = &campaign {
+            // A local tag that IS in the map becomes its CRM name; every other tag rides through
+            // UNCHANGED under its own name (never silently dropped).
+            lead.tags = c.apply_tags(&lead.tags);
+            lead.list_id = Some(c.list_id.clone());
+            tracing::info!(
+                %tenant_id,
+                campaign = %c.campaign_name,
+                list = %c.list_id,
+                "capture routed by campaign mapping"
+            );
         }
         let Some(mut body) = pushable_body(&lead) else {
             record_sync(
@@ -1072,10 +1094,58 @@ pub fn spawn_lead_push(db: PgPool, tenant_id: Uuid, lead_id: Option<Uuid>, lead:
             .await;
             return;
         };
+        if let Some(c) = &campaign {
+            if let Value::Object(obj) = &mut body {
+                obj.insert("source_app".to_string(), json!(c.source_app));
+            }
+        }
         apply_sync_settings(&mut body, &settings);
+
+        // IDEMPOTENCY: one event per (contact, campaign, stage). `None` from the claim means the
+        // event is already `sent`, so a retry or a replayed capture does NOT push a second time.
+        let mut event_id: Option<Uuid> = None;
+        if let Some(c) = &campaign {
+            if let Some(lid) = lead_id {
+                match crate::handlers::campaign_mapping::claim_event(
+                    &db,
+                    tenant_id,
+                    lid,
+                    c.campaign_id,
+                    &c.list_id,
+                )
+                .await
+                {
+                    Some(ev) => event_id = Some(ev),
+                    None => {
+                        tracing::info!(
+                            %tenant_id,
+                            lead = %lid,
+                            campaign = %c.campaign_name,
+                            "this capture was already pushed to this campaign's list; not pushing again"
+                        );
+                        return;
+                    }
+                }
+            }
+        }
+
         match push_body_to_coreswift(&db, tenant_id, &body).await {
-            Ok(true) => record_sync(&db, lead_id, "pushed", None).await,
+            Ok(true) => {
+                if let Some(ev) = event_id {
+                    crate::handlers::campaign_mapping::finish_event(&db, ev, "sent", None).await;
+                }
+                record_sync(&db, lead_id, "pushed", None).await
+            }
             Ok(false) => {
+                if let Some(ev) = event_id {
+                    crate::handlers::campaign_mapping::finish_event(
+                        &db,
+                        ev,
+                        "failed",
+                        Some("CoreSwift is not connected for this workspace"),
+                    )
+                    .await;
+                }
                 record_sync(
                     &db,
                     lead_id,
@@ -1099,8 +1169,18 @@ pub fn spawn_lead_push(db: PgPool, tenant_id: Uuid, lead_id: Option<Uuid>, lead:
                     &body,
                     &reason,
                     push_delay_secs(1, &reason),
+                    event_id,
                 )
                 .await;
+                if let Some(ev) = event_id {
+                    crate::handlers::campaign_mapping::finish_event(
+                        &db,
+                        ev,
+                        "failed",
+                        Some(&reason),
+                    )
+                    .await;
+                }
                 record_sync(&db, lead_id, "failed", Some(&reason)).await;
             }
         }
@@ -1124,21 +1204,27 @@ pub fn spawn_push_retry_worker(pool: PgPool) {
     });
 }
 
+/// One row claimed off `coreswift_push_queue` by the retry sweep: (id, tenant_id, payload, attempt,
+/// max_attempts, lead_id, event_id). Named so the claim's tuple type stays readable (clippy type).
+type ClaimedPush = (Uuid, Uuid, Value, i32, i32, Option<Uuid>, Option<Uuid>);
+
 /// Claims and re-sends at most `PUSH_SWEEP_BATCH` due rows. The claim is a `FOR UPDATE SKIP
 /// LOCKED` select plus a conditional status update, so two workers never take the same row.
 async fn sweep_pushes_once(pool: &PgPool) -> Result<usize, sqlx::Error> {
     let mut handled = 0usize;
     while handled < PUSH_SWEEP_BATCH {
         let mut tx = pool.begin().await?;
-        let claimed: Option<(Uuid, Uuid, Value, i32, i32, Option<Uuid>)> = sqlx::query_as(
-            "SELECT id, tenant_id, payload, attempt, max_attempts, lead_id FROM coreswift_push_queue \
-             WHERE status = 'pending' AND attempt < max_attempts \
-               AND (next_retry_at IS NULL OR next_retry_at <= now()) \
-             ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
+        let claimed: Option<ClaimedPush> = sqlx::query_as(
+            "SELECT id, tenant_id, payload, attempt, max_attempts, lead_id, event_id \
+                   FROM coreswift_push_queue \
+                  WHERE status = 'pending' AND attempt < max_attempts \
+                    AND (next_retry_at IS NULL OR next_retry_at <= now()) \
+                  ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((id, tenant_id, payload, attempt, max_attempts, lead_id)) = claimed else {
+        let Some((id, tenant_id, payload, attempt, max_attempts, lead_id, event_id)) = claimed
+        else {
             tx.commit().await?;
             break;
         };
@@ -1208,6 +1294,11 @@ async fn sweep_pushes_once(pool: &PgPool) -> Result<usize, sqlx::Error> {
                 .await?;
                 // The row said "failed" when it was queued; this retry is what makes it true.
                 record_sync(pool, lead_id, "pushed", None).await;
+                // …and the campaign ledger closes with it, so the event the queue row belongs to is
+                // the same fact the screen shows (kanban t_b15aa058).
+                if let Some(ev) = event_id {
+                    crate::handlers::campaign_mapping::finish_event(pool, ev, "sent", None).await;
+                }
             }
             Some(reason) => {
                 let exhausted = attempted >= max_attempts && !rejected;
@@ -1226,6 +1317,15 @@ async fn sweep_pushes_once(pool: &PgPool) -> Result<usize, sqlx::Error> {
                 .await?;
                 record_sync(pool, lead_id, "failed", Some(&reason)).await;
                 if exhausted {
+                    if let Some(ev) = event_id {
+                        crate::handlers::campaign_mapping::finish_event(
+                            pool,
+                            ev,
+                            "failed",
+                            Some(&reason),
+                        )
+                        .await;
+                    }
                     tracing::error!(
                         %tenant_id,
                         "coreswift push gave up after {attempted} attempts: {reason}"

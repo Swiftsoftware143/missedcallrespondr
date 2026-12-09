@@ -305,7 +305,11 @@ async fn count_usage(pool: &PgPool, tenant_id: Uuid, key: &str) -> Result<i64, A
         // `api_keys`). The key also left `feature_registry::REGISTRY` with the routes, so no gate can
         // be called with it.
         "max_campaigns" | "campaigns" => {
-            Some("SELECT COUNT(*) FROM campaigns WHERE tenant_id = $1")
+            // ONLY ACTIVE campaigns count (David's plan gate on kanban t_b15aa058: a plan allows N
+            // ACTIVE campaigns; paused/archived do not count). Counting every row would put a tenant
+            // that paused a campaign permanently at its cap, which is the same wedge the
+            // phone-number arm above documents.
+            Some("SELECT COUNT(*) FROM campaigns WHERE tenant_id = $1 AND status = 'active' AND is_active")
         }
         "max_tickets" | "tickets" => Some("SELECT COUNT(*) FROM tickets WHERE tenant_id = $1"),
         "max_follow_ups" | "follow_ups" => {
@@ -390,6 +394,19 @@ pub async fn enforce_feature_limit(
         )));
     }
     Ok(())
+}
+
+/// The numeric allowance a tenant's plan gives a feature key, for a SCREEN that must show "3 of 5
+/// used" BEFORE a refusal (kanban t_b15aa058). Resolves exactly as [`enforce_feature_limit`] does, so
+/// the number on screen and the number that refuses can never disagree. `None` = the plan declares
+/// no such limit; a negative value = unlimited.
+pub async fn limit_for(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    feature_key: &str,
+) -> Result<Option<i64>, AppError> {
+    let (slug, _defaulted) = resolve_plan_slug(pool, tenant_id).await?;
+    numeric_limit(pool, &slug, feature_key).await
 }
 
 /// Enforce a boolean (has_*) feature flag. Unlockable features like calendar,

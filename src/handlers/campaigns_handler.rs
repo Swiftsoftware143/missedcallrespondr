@@ -161,6 +161,27 @@ pub async fn activate(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    // PLAN GATE (David 2026-12-08, on this card): a plan allows N ACTIVE campaigns. Activating the
+    // one past the cap is refused in words that name the limit and the upgrade path — it never
+    // silently allows, and it never deletes the owner's work.
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT status FROM campaigns WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(claims.aid)
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some(current) = current else {
+        return Err(AppError::NotFound("Campaign not found".into()));
+    };
+    if current != "active" {
+        crate::features::enforce_feature_limit(
+            &state.pool,
+            claims.aid,
+            "max_campaigns",
+            "Campaigns",
+        )
+        .await?;
+    }
     let name: Option<String> = sqlx::query_scalar(
         "UPDATE campaigns SET status='active', is_active=true, updated_at=NOW() \
          WHERE id = $1 AND tenant_id = $2 RETURNING name",

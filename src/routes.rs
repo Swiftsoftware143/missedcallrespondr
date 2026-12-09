@@ -794,6 +794,15 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
                 .delete(crate::handlers::campaigns_handler::delete),
         )
         .route(
+            "/api/v1/campaigns/usage",
+            get(crate::handlers::campaign_mapping::usage),
+        )
+        .route(
+            "/api/v1/campaigns/:id/mapping",
+            get(crate::handlers::campaign_mapping::get_mapping)
+                .put(crate::handlers::campaign_mapping::put_mapping),
+        )
+        .route(
             "/api/v1/campaigns/:id/activate",
             post(crate::handlers::campaigns_handler::activate),
         )

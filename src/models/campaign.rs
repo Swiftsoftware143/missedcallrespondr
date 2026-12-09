@@ -12,6 +12,12 @@ pub struct Campaign {
     pub is_active: bool,
     pub status: String,
     pub metadata: serde_json::Value,
+    /// The CoreSwift list this campaign's captures join (kanban t_b15aa058). `None` = none chosen.
+    pub crm_list_id: Option<String>,
+    /// This campaign pushes to CoreSwift (opt-in per campaign; the list must be set).
+    pub crm_enabled: bool,
+    /// The `source_app` label the pushed hub contact carries.
+    pub source_app: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
