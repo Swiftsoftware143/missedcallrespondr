@@ -1699,6 +1699,111 @@ pub fn registry(pool: PgPool) -> Registry {
                 }
             },
         )
+        // ── campaign -> CoreSwift destination: the tag map and list, as DATA (kanban t_b15aa058) ──
+        .with_fn(
+            ToolSpec::read(&format!("{TOOL_PREFIX}get_campaign_mapping"), "Read a campaign's CRM destination: the CoreSwift list it lands in, whether its push is on, the two-column tag map (MissedCall tag -> CoreSwift tag), and which of this workspace's tags are still UNMAPPED (those ride through unchanged under their own name). Workspace-scoped; a foreign id answers not_found.")
+                .title("Campaign CRM mapping")
+                .schema(json!({
+                    "type": "object",
+                    "properties": { "id": str_prop("The campaign id (required)") },
+                    "required": ["id"],
+                    "additionalProperties": false
+                }))
+                .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let id = ctx.uuid_arg(&args, "id")?;
+                        let hub = crate::handlers::campaign_mapping::hub_lists_for(&pool, tenant).await;
+                        let doc = crate::handlers::campaign_mapping::load_mapping(&pool, tenant, id, &hub)
+                            .await
+                            .map_err(ToolError::Invalid)?;
+                        Ok(doc)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "set_campaign_mapping",
+                "Set campaign CRM mapping",
+                "Change where a campaign's captures land in CoreSwift and what each local tag becomes \
+                 there. Pass only what changes: `crm_list_id` (the hub list), `crm_enabled`, \
+                 `source_app`, and/or `tags` ([{\"local_tag\":\"URGENT\",\"crm_tag\":\"Urgent Enquiry\"}], \
+                 which REPLACES the map; omit it to leave the map alone, pass [] to clear it). \
+                 Enabling without a list is refused in words, and a list the hub does not recognise \
+                 in this workspace is refused too. A foreign id answers not_found.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "id": str_prop("The campaign id (required)"),
+                        "crm_list_id": str_prop("The CoreSwift list id this campaign lands in"),
+                        "crm_enabled": { "type": "boolean", "description": "Turn this campaign's CRM push on/off" },
+                        "source_app": str_prop("The source_app label the hub contact carries"),
+                        "tags": {
+                            "type": "array",
+                            "description": "Replacement tag map rows (omit to keep the existing map)",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "local_tag": str_prop("This app's tag name"),
+                                    "crm_tag": str_prop("The CoreSwift tag name it becomes")
+                                },
+                                "required": ["local_tag", "crm_tag"],
+                                "additionalProperties": false
+                            }
+                        }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let id = ctx.uuid_arg(&args, "id")?;
+                        let tags = match args.get("tags") {
+                            None | Some(Value::Null) => None,
+                            Some(v) => Some(
+                                serde_json::from_value::<
+                                    Vec<crate::handlers::campaign_mapping::TagRow>,
+                                >(v.clone())
+                                .map_err(|e| {
+                                    ToolError::Invalid(format!("`tags` must be an array of {{local_tag, crm_tag}} rows: {e}"))
+                                })?,
+                            ),
+                        };
+                        let input = crate::handlers::campaign_mapping::MappingInput {
+                            crm_list_id: opt_str(&args, "crm_list_id")?,
+                            crm_enabled: match args.get("crm_enabled") {
+                                None | Some(Value::Null) => None,
+                                Some(Value::Bool(b)) => Some(*b),
+                                Some(_) => {
+                                    return Err(ToolError::Invalid(
+                                        "`crm_enabled` must be true or false".to_string(),
+                                    ))
+                                }
+                            },
+                            source_app: opt_str(&args, "source_app")?,
+                            tags,
+                        };
+                        let hub = crate::handlers::campaign_mapping::hub_lists_for(&pool, tenant).await;
+                        let doc = crate::handlers::campaign_mapping::store_mapping(
+                            &pool, tenant, id, input, &hub,
+                        )
+                        .await
+                        .map_err(ToolError::Invalid)?;
+                        Ok(doc)
+                    })
+                }
+            },
+        )
         // ── rules: create / update / archive ─────────────────────────────────────────────────────
         .with_fn(
             write(
