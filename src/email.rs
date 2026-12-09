@@ -251,6 +251,12 @@ pub async fn send_template_email(
 /// `send_template_email` fell back to the inline body without a word. That silent fallback
 /// is what hid this app's `email_templates.is_html` schema drift (card t_99365fd5); the
 /// column now exists (migration 000017), and if it ever drifts again this logs it.
+///
+/// t_6a8c7713 removed the `AND (aid = $2 OR …)` arm with the column itself: `aid` was never
+/// written non-NULL by any path in this app, so a tenant-specific override row could not exist and
+/// the predicate's first arm was always false. `tenant_id` is still taken (and logged) because the
+/// caller's tenant is what the log line must name when the lookup fails — the table holds fleet
+/// defaults only.
 pub async fn lookup_db_template(
     pool: &PgPool,
     tenant_id: Uuid,
@@ -260,13 +266,12 @@ pub async fn lookup_db_template(
         r#"
         SELECT id, name, subject, body, html_body, is_html, is_default
         FROM email_templates
-        WHERE template_type = $1 AND (aid = $2 OR is_default = true)
+        WHERE template_type = $1 AND is_default = true
         ORDER BY is_default ASC, created_at DESC
         LIMIT 1
         "#,
     )
     .bind(template_type)
-    .bind(tenant_id)
     .fetch_optional(pool)
     .await
     {

@@ -29,7 +29,6 @@ use crate::state::AppState;
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct EmailTemplate {
     pub id: Uuid,
-    pub aid: Option<Uuid>,
     pub name: String,
     pub subject: Option<String>,
     pub body: Option<String>,
@@ -115,8 +114,9 @@ fn required_create_fields(
 }
 
 /// The table's own rule, which BOTH write paths can violate:
-/// `idx_email_templates_unique` is UNIQUE (template_type, COALESCE(aid,nil), is_default)
-/// WHERE aid IS NULL AND is_default = true — at most one global default per `template_type`.
+/// `idx_email_templates_unique` is UNIQUE (template_type) WHERE is_default = true — at most one
+/// global default per `template_type` (t_6a8c7713: the key used to carry the retired `aid` column,
+/// which was a constant inside the partial index).
 ///
 /// `create` mapped that to a 409 naming the field; `update` did not, so an admin using the SPA's
 /// "set is_default" action on a second template of an already-defaulted type got the index error
@@ -203,12 +203,17 @@ pub async fn get(
 /// sends (`Create template` = name, subject, body, html_body, template_type).
 ///
 /// `aid` was bound as `Uuid::nil()`, which nothing in this app means: the live global default
-/// row has `aid IS NULL`, and the table's own index is
+/// row was `aid IS NULL`, and the table's own index was
 /// `UNIQUE (template_type, COALESCE(aid, nil), is_default) WHERE aid IS NULL AND is_default = true`.
-/// This route carries no tenant context, so `aid` can only mean "global" — and a nil-uuid row
+/// This route carries no tenant context, so `aid` could only mean "global" — and a nil-uuid row
 /// was both invisible to `lookup_db_template`'s `aid = $2` and outside that index, which is how
-/// a second global default for one `template_type` could be inserted silently. `NULL` puts the
+/// a second global default for one `template_type` could be inserted silently. `NULL` put the
 /// row back inside the index, so a real duplicate is now a 409 that names the field.
+///
+/// t_6a8c7713 retired `aid` outright: nothing ever wrote it non-NULL, so its only job was the
+/// "fleet default" marker that `is_default` already carries, and the index is now
+/// `UNIQUE (template_type) WHERE is_default = true`. This INSERT therefore names no tenant at
+/// all — the table is fleet-wide wording, admin-surface only.
 pub async fn create(
     State(state): State<AppState>,
     Json(body): Json<CreateInput>,
@@ -217,15 +222,15 @@ pub async fn create(
         required_create_fields(body.name, body.subject, body.template_type)?;
 
     let id = Uuid::new_v4();
-    // Global template. See the doc comment: the live default row is `aid IS NULL`, and the
-    // partial unique index only covers `aid IS NULL`.
-    let aid: Option<Uuid> = None;
+    // Global template. See the doc comment: the retired `aid` column was the "fleet default"
+    // marker and is now encoded by `is_default` alone (index: UNIQUE (template_type) WHERE
+    // is_default = true).
 
     sqlx::query(
-        r#"INSERT INTO email_templates (id, aid, name, subject, body, html_body, is_html, is_default, template_type)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#
+        r#"INSERT INTO email_templates (id, name, subject, body, html_body, is_html, is_default, template_type)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#
     )
-    .bind(id).bind(aid)
+    .bind(id)
     .bind(&name)
     .bind(&subject)
     .bind(&body.body)

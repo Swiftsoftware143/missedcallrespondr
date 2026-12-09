@@ -92,6 +92,31 @@ _order_rc=$?
 echo "$order_out"
 [ $_order_rc -ne 0 ] && fail=1
 
+# --- 1d. One name for the tenant: no legacy `aid` / `account_id` column survives --------------
+# kanban t_6a8c7713 (fleet rename). Two arms, because either alone is half a check:
+#   * static: every Rust string literal that looks like SQL is scanned for a reference to a
+#     legacy column name (`WHERE aid = …`, `INSERT INTO t (… account_id …)`, try_get("aid")).
+#     A stale bind site is a failure the compiler cannot see — sqlx::query takes an untyped
+#     string here, so a query naming the pre-rename column compiles clean and dies at runtime
+#     on the one request that reaches it.
+#   * fixture: the same checker run against scripts/arch/fixtures/legacy-tenant-column, which
+#     carries a known-bad query. The gate FAILS if the fixture passes — a detector that cannot
+#     fail is not a gate.
+# Full mode adds the live catalog: public must carry neither column name.
+legacy_args=(--root "$REPO")
+[ "$mode" = static ] && legacy_args+=(--skip-catalog)
+legacy_out="$(python3 "$HERE/check-legacy-tenant-columns.py" "${legacy_args[@]}" 2>&1)"
+_legacy_rc=$?
+echo "$legacy_out"
+[ $_legacy_rc -ne 0 ] && fail=1
+
+if python3 "$HERE/check-legacy-tenant-columns.py" --root "$HERE/fixtures/legacy-tenant-column" --skip-catalog >/dev/null 2>&1; then
+  echo "  legacy-tenant-cols: FIXTURE_NOT_DETECTED — a known-bad query passed the checker"
+  fail=1
+else
+  echo "  legacy-tenant-cols: fixture detected (the check can fail)"
+fi
+
 if [ "$mode" = static ]; then
   if [ $fail -eq 0 ]; then echo "arch-gate: PASS (static)"; else echo "arch-gate: FAIL (static)"; fi
   exit $fail

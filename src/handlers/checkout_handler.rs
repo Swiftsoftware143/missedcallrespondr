@@ -1070,7 +1070,7 @@ pub async fn create_checkout_session(
     let session_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, provider_session_id,
+           (id, tenant_id, user_id, provider_type, provider_session_id,
             purchasable_type, purchasable_id, amount, currency, status, metadata)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)"#,
     )
@@ -1815,12 +1815,12 @@ pub async fn list_checkout_sessions(
     let tenant_id: Uuid = claims.aid;
 
     let rows = sqlx::query(
-        r#"SELECT id, account_id, user_id, provider_type, purchasable_type,
+        r#"SELECT id, tenant_id, user_id, provider_type, purchasable_type,
                   purchasable_id::text, amount::text, currency, status,
                   provider_session_id, webhook_event_id, webhook_received_at,
                   created_at, updated_at
            FROM checkout_sessions
-           WHERE account_id = $1
+           WHERE tenant_id = $1
            ORDER BY created_at DESC
            LIMIT 50"#,
     )
@@ -1831,7 +1831,7 @@ pub async fn list_checkout_sessions(
     let sessions: Vec<Value> = rows.iter().map(|r| {
         json!({
             "id": r.try_get::<Uuid,_>("id").map(|u| u.to_string()).unwrap_or_default(),
-            "account_id": r.try_get::<Uuid,_>("account_id").map(|u| u.to_string()).unwrap_or_default(),
+            "account_id": r.try_get::<Uuid,_>("tenant_id").map(|u| u.to_string()).unwrap_or_default(),
             "user_id": r.try_get::<Uuid,_>("user_id").map(|u| u.to_string()).unwrap_or_default(),
             "provider_type": r.try_get::<&str,_>("provider_type").unwrap_or(""),
             "purchasable_type": r.try_get::<&str,_>("purchasable_type").unwrap_or(""),
@@ -2242,7 +2242,7 @@ async fn handle_checkout_completed(
     // t_98cb7b36): `purchasable_type` plus, for a plan purchase, `purchasable_id`. Read in ONE
     // statement so the plan the session was opened for can never be assembled from two rows.
     let session_row = sqlx::query(
-        r#"SELECT account_id, user_id, metadata, purchasable_type, purchasable_id
+        r#"SELECT tenant_id, user_id, metadata, purchasable_type, purchasable_id
            FROM checkout_sessions
            WHERE provider_session_id = $1 AND provider_type = $2"#,
     )
@@ -2252,7 +2252,7 @@ async fn handle_checkout_completed(
     .await?;
 
     if let Some(row) = session_row {
-        let account_id: Uuid = row.try_get("account_id")?;
+        let account_id: Uuid = row.try_get("tenant_id")?;
         let metadata: Value = row.try_get("metadata")?;
         let customer_email = metadata.get("customer_email").and_then(|v| v.as_str());
         let purchasable_type: String = row.try_get("purchasable_type")?;
@@ -3076,7 +3076,7 @@ async fn hand_off_to_payment_link(
     }
     let written = sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, purchasable_type, purchasable_id,
+           (id, tenant_id, user_id, provider_type, purchasable_type, purchasable_id,
             amount, currency, status, metadata)
            VALUES ($1, $2, $3, 'payment_link', 'plan', $4, $5, $6, 'payment_link', $7)"#,
     )
@@ -3256,7 +3256,7 @@ async fn refuse_provider_failure(
     let session_id = Uuid::new_v4();
     let written = sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, purchasable_type, purchasable_id,
+           (id, tenant_id, user_id, provider_type, purchasable_type, purchasable_id,
             amount, currency, status, metadata)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'provider_error', $9)"#,
     )
