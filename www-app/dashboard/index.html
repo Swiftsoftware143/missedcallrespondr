@@ -353,6 +353,7 @@ import { VoiceAi } from './modules/voice-ai.min.js';
 import { Roi } from './modules/roi.min.js';
 import { Billing } from './modules/billing.min.js';
 import { Profile } from './modules/profile.min.js';
+import { Onboarding } from './modules/onboarding.min.js';
 import { Mcp } from './modules/mcp.min.js';
 
 function endImpersonation() {
@@ -608,6 +609,9 @@ const App = () => {
     { id: 'calls', label: 'Calls', icon: '📞' },
     { id: 'phoneNumbers', label: 'Phone Numbers', icon: '📱' },
     { id: 'rules', label: 'Response Rules', icon: '⚙️' },
+    // Business setup (card t_62537e2a): the onboarding questionnaire, driven entirely by the
+    // version the admin published. No question is hard-coded in this app.
+    { id: 'onboarding', label: 'Business setup', icon: '📝' },
     { id: 'templates', label: 'Templates', icon: '📋' },
     { id: 'messages', label: 'Messages', icon: '💬' },
     { id: 'followups', label: 'Follow-ups', icon: '⏰' },
@@ -628,7 +632,7 @@ const App = () => {
     { id: 'profile', label: 'Profile', icon: '👤' },
     { id: 'mcp', label: 'MCP', icon: '🤖' }
   ].filter(n => !(impTenant && n.id === 'profile'));
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   return html`<div class="flex">

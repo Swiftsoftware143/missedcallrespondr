@@ -277,6 +277,21 @@ fn capture_check<T>(result: Result<T, String>) -> Result<T, ToolError> {
     result.map_err(ToolError::Invalid)
 }
 
+/// Map the onboarding handler's refusal onto the door's error vocabulary: a refused VALUE is
+/// `Invalid` with the handler's own sentence, a foreign id is `not_found`, and an authority refusal
+/// is `forbidden` — never a generic internal error, which would hide the reason from an agent.
+fn onboarding_error(e: crate::error::AppError) -> ToolError {
+    use crate::error::AppError;
+    match e {
+        AppError::NotFound(_) => ToolError::NotFound,
+        AppError::Forbidden(message) => ToolError::Forbidden(message),
+        AppError::Unprocessable(message)
+        | AppError::BadRequest(message)
+        | AppError::Conflict(message) => ToolError::Invalid(message),
+        other => ToolError::Internal(format!("onboarding: {other}")),
+    }
+}
+
 /// An optional value on an UPDATE: absent stays absent (the row keeps what it has), a present value
 /// is judged by the fleet lead-capture contract and stored in its normalised form.
 fn capture_opt(kind: &str, value: Option<String>) -> Result<Option<String>, ToolError> {
@@ -4197,6 +4212,218 @@ pub fn registry(pool: PgPool) -> Registry {
                 }
             },
         )
+        // ── onboarding questionnaire (card t_62537e2a) ─────────────────────────────────────────
+        // The questions are DATA: the same rows the owner console edits, served with the same
+        // validations. `create/update/reorder/publish` are write tools; `list_questions` and
+        // `get_answers` are read tools. Every statement is scoped by own_tenant(), and a question
+        // id from another workspace answers not_found (the handler's draft_question proves the id
+        // belongs to this tenant's draft).
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}list_questions"),
+                "The workspace's onboarding questionnaire: the editable DRAFT version with every \
+                 question — key, label, help text, type, options, required, order, validation, \
+                 the conditional `show_if`, and the `maps_to` merge token each answer fills — plus \
+                 which version is currently PUBLISHED for customers. Workspace-scoped, read-only.",
+            )
+            .title("Onboarding questions")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_list_questions(&pool, tenant)
+                            .await
+                            .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}get_answers"),
+                "What this workspace answered on the onboarding questionnaire: every stored answer \
+                 (question key, the merge token it maps to, and its value), whether the form \
+                 version was completed, and the resolved merge tokens a template can use \
+                 (`business.name`, `business.phone`, `business.hours`, `business.booking_link`, …). \
+                 Answers are stored per form version, so an older answer set is never rewritten by \
+                 a newer form. Workspace-scoped, read-only.",
+            )
+            .title("Onboarding answers")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_get_answers(&pool, tenant)
+                            .await
+                            .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "create_question",
+                "Create an onboarding question",
+                "Add a question to this workspace's onboarding DRAFT (the admin console sees it at \
+                 once; customers see it once publish_form runs). `key` is the stable machine name \
+                 (lowercase letters, digits, underscores) and becomes the merge token when \
+                 `maps_to` is `business.<something>`. `type` is one of text, textarea, url, phone, \
+                 email, number, select, multiselect, toggle, hours. `options` is required for \
+                 select/multiselect. `conditional` is a show_if object: \
+                 {\"question_key\":\"booking_link\",\"operator\":\"is_empty\"}. `validation` may \
+                 carry min, max, format and regex.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "key": str_prop("Stable question key, e.g. business_name (required)"),
+                        "label": str_prop("The question the customer reads (required)"),
+                        "type": str_prop("Question type (default text)"),
+                        "help_text": str_prop("Optional help shown under the question"),
+                        "options": { "type": "array", "items": { "type": "string" }, "description": "Choices for select/multiselect" },
+                        "required": { "type": "boolean", "description": "Blocks completion when visible" },
+                        "maps_to": str_prop("Merge token this answer fills, e.g. business.booking_link"),
+                        "validation": { "type": "object", "description": "{min,max,format,regex,message}" },
+                        "conditional": { "type": "object", "description": "{question_key,operator,value} show_if" },
+                        "is_active": { "type": "boolean", "description": "Default true" }
+                    },
+                    "required": ["key", "label"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_create_question(
+                            &pool, tenant, &args,
+                        )
+                        .await
+                        .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "update_question",
+                "Update an onboarding question",
+                "Change a question on this workspace's onboarding DRAFT. Send only the fields that \
+                 change; everything else is kept. The draft is what the admin console edits and \
+                 publish_form makes live. A question id from another workspace answers not_found.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "id": str_prop("The question id (required)"),
+                        "key": str_prop("New stable key"),
+                        "label": str_prop("New label"),
+                        "type": str_prop("New question type"),
+                        "help_text": str_prop("New help text (empty string clears it)"),
+                        "options": { "type": "array", "items": { "type": "string" } },
+                        "required": { "type": "boolean" },
+                        "maps_to": str_prop("New merge token, e.g. business.phone"),
+                        "validation": { "type": "object" },
+                        "conditional": { "type": "object" },
+                        "is_active": { "type": "boolean" }
+                    },
+                    "required": ["id"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_update_question(
+                            &pool, tenant, &args,
+                        )
+                        .await
+                        .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "reorder_questions",
+                "Reorder onboarding questions",
+                "Set the order the customer wizard asks this workspace's onboarding DRAFT \
+                 questions in. `order` must list every question id in the draft exactly once, in \
+                 the new order.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "order": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Every draft question id, in the new order (required)"
+                        }
+                    },
+                    "required": ["order"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_reorder_questions(
+                            &pool, tenant, &args,
+                        )
+                        .await
+                        .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "publish_form",
+                "Publish the onboarding form",
+                "Make this workspace's onboarding DRAFT the version customers answer. The previous \
+                 published version is archived in the same step; a workspace that answered it \
+                 keeps its stored answers (they carry the version id). Publishing is explicit and \
+                 needs at least one active question.",
+                json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::onboarding_handler::mcp_publish_form(&pool, tenant)
+                            .await
+                            .map_err(onboarding_error)
+                    })
+                }
+            },
+        )
 }
 
 /// Build the door. A registry or config problem is a STARTUP failure, never a degraded door.
@@ -4241,7 +4468,7 @@ mod tests {
         registry(pool)
     }
 
-    const READS: [&str; 18] = [
+    const READS: [&str; 20] = [
         "missedcall_list_numbers",
         "missedcall_list_calls",
         "missedcall_list_messages",
@@ -4260,9 +4487,12 @@ mod tests {
         "missedcall_list_custom_fields",
         "missedcall_voice_ai_get",
         "missedcall_roi_calculator",
+        // The onboarding questionnaire's read half (card t_62537e2a).
+        "missedcall_list_questions",
+        "missedcall_get_answers",
     ];
 
-    const WRITES: [&str; 44] = [
+    const WRITES: [&str; 48] = [
         "missedcall_create_contact",
         "missedcall_update_contact",
         "missedcall_archive_contact",
@@ -4307,6 +4537,11 @@ mod tests {
         "missedcall_reply_ticket",
         "missedcall_respond_to_call",
         "missedcall_voice_ai_set",
+        // The onboarding questionnaire's write half (card t_62537e2a).
+        "missedcall_create_question",
+        "missedcall_update_question",
+        "missedcall_reorder_questions",
+        "missedcall_publish_form",
     ];
 
     /// Every statement that addresses an existing row must carry the tenant filter as a LITERAL. A
@@ -4411,10 +4646,10 @@ mod tests {
         );
     }
 
-    /// The fifty-nine tools the write + parity contracts name, all under this app's slug, and
+    /// The sixty-five tools the write + parity contracts name, all under this app's slug, and
     /// nothing else.
     #[tokio::test]
-    async fn the_registry_is_the_inventoried_fifty_nine() {
+    async fn the_registry_is_the_inventoried_sixty_five() {
         let mut names = lazy_registry().names();
         names.sort();
         assert_eq!(
@@ -4443,9 +4678,11 @@ mod tests {
                 "missedcall_create_lead",
                 "missedcall_create_list",
                 "missedcall_create_message_template",
+                "missedcall_create_question",
                 "missedcall_create_rule",
                 "missedcall_create_suppression",
                 "missedcall_create_ticket",
+                "missedcall_get_answers",
                 "missedcall_list_calendar_events",
                 "missedcall_list_calls",
                 "missedcall_list_campaigns",
@@ -4459,11 +4696,14 @@ mod tests {
                 "missedcall_list_message_templates",
                 "missedcall_list_messages",
                 "missedcall_list_numbers",
+                "missedcall_list_questions",
                 "missedcall_list_rules",
                 "missedcall_list_suppressions",
                 "missedcall_list_tickets",
+                "missedcall_publish_form",
                 "missedcall_remove_list_lead",
                 "missedcall_remove_suppression",
+                "missedcall_reorder_questions",
                 "missedcall_reply_ticket",
                 "missedcall_respond_to_call",
                 "missedcall_roi_calculator",
@@ -4478,6 +4718,7 @@ mod tests {
                 "missedcall_update_list",
                 "missedcall_update_message_template",
                 "missedcall_update_number",
+                "missedcall_update_question",
                 "missedcall_update_rule",
                 "missedcall_update_ticket",
                 "missedcall_voice_ai_get",

@@ -242,6 +242,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // `auth::route_policy.rs` pins the exact `.route(` literal count of this file; the module
         // declares its own routes and this line names only the prefix.
         .nest("/api/v1/sms", crate::handlers::sms_handler::router())
+        // The onboarding questionnaire (card t_62537e2a). Nested for the same reason as the SMS
+        // door: the admin edits the QUESTIONS as data and the customer wizard follows, so the
+        // routes are their own module and this line names only the prefix (the route_policy census
+        // pins this file's `.route(` literals).
+        .nest(
+            "/api/v1/onboarding",
+            crate::handlers::onboarding_handler::router(),
+        )
         .route("/api/v1/auth/me", get(auth_handlers::me))
         .route("/api/v1/me/usage", get(auth_handlers::get_usage))
         // The TENANT-facing plan catalogue (kanban t_a57ae7db). The console could see its own

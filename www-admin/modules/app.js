@@ -30,6 +30,8 @@ import { Account } from './account.js';
 import { PaymentProviders } from './payments.js';
 import { Workspaces } from './workspaces.js';
 import { Team } from './team.js';
+// The onboarding questionnaire builder (card t_62537e2a): the admin authors the questions here.
+import { Onboarding } from './onboarding.js';
 import { MyPlan } from './my-plan.js';
 import { Feedback } from './feedback.js';
 import { ApiKeys } from './api-keys.js';
@@ -86,6 +88,9 @@ const App = () => {
     { id: 'workspaces', label: 'Workspaces', icon: '🗃️' },
     { id: 'portfolio', label: 'Portfolio', icon: '🏢' },
     { id: 'rules', label: 'Response Rules', icon: '⚙️' },
+    // The onboarding questionnaire builder (card t_62537e2a): add / edit / reorder / delete the
+    // questions a new customer answers, with a live preview of the wizard.
+    { id: 'onboarding', label: 'Onboarding', icon: '📝' },
     { id: 'templates', label: 'Templates', icon: '📋' },
     { id: 'contacts', label: 'Contacts', icon: '👥' },
     { id: 'leads', label: 'Leads', icon: '🎯' },
@@ -140,7 +145,7 @@ const App = () => {
   ];
 
 
-  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, sms: SmsCompliance, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys };
+  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, sms: SmsCompliance, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys, onboarding: Onboarding };
   const CurrentView = views[S.view] || Dashboard;
 
   return html`<div class="flex w-full">

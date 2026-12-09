@@ -41,6 +41,11 @@ pub struct RuleVars {
     pub caller_name: Option<String>,
     pub business_name: Option<String>,
     pub business_number: Option<String>,
+    /// The workspace's onboarding answers as merge tokens (`business.name`, `business.phone`,
+    /// `business.hours`, `business.booking_link`, …). Card t_62537e2a: answers drive the account,
+    /// so a text can say "Book at {{business.booking_link}}" and fill in from the wizard. Missing
+    /// keys leave the placeholder exactly as typed.
+    pub business_profile: std::collections::HashMap<String, String>,
 }
 
 /// What the caller-name placeholder becomes when no name is known.
@@ -101,7 +106,26 @@ fn value_for(key: &str, vars: &RuleVars) -> Option<String> {
             .business_number
             .clone()
             .filter(|v| !v.trim().is_empty()),
-        _ => None,
+        // The onboarding questionnaire's merge tokens (card t_62537e2a). `{{Business Name}}` keeps
+        // its own arm above and is preferred; everything else is read from the workspace's stored
+        // answers. `business.phone` is the CUSTOMER's number, while `Business Number` remains the
+        // number that was dialled — two different facts, deliberately.
+        _ => {
+            let token = match key {
+                "businessphone" => "business.phone",
+                "businesshours" => "business.hours",
+                "businessbookinglink" => "business.booking_link",
+                "businessowneralertnumber" => "business.owner_alert_number",
+                "businesspreferreddays" => "business.preferred_days",
+                "businesssmsoptin" => "business.sms_opt_in",
+                "businessemail" => "business.email",
+                _ => return None,
+            };
+            vars.business_profile
+                .get(token)
+                .cloned()
+                .filter(|v| !v.trim().is_empty())
+        }
     }
 }
 
@@ -194,20 +218,34 @@ pub async fn resolve_vars(
             .and_then(|raw| clean_caller_name(&raw));
     }
 
-    Ok(RuleVars {
-        caller_name,
-        business_name: business_name.and_then(|n| {
+    // The onboarding questionnaire's answers (card t_62537e2a) become merge tokens for the text
+    // that is about to leave. A lookup failure is never fatal: the message sends with whatever the
+    // placeholders it CAN fill, exactly as before this door existed.
+    let business_profile = crate::handlers::onboarding_handler::tokens_map(pool, tenant_id)
+        .await
+        .unwrap_or_default();
+
+    // The wizard's answer wins over the workspace label: the customer typed it for exactly this
+    // purpose, and `tenants.name` is often "<owner>'s Workspace".
+    let business_name = business_profile.get("business.name").cloned().or_else(|| {
+        business_name.and_then(|n| {
             let t = n.trim().to_string();
             if t.is_empty() {
                 None
             } else {
                 Some(t)
             }
-        }),
+        })
+    });
+
+    Ok(RuleVars {
+        caller_name,
+        business_name,
         business_number: called
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .map(str::to_string),
+        business_profile,
     })
 }
 
@@ -216,11 +254,29 @@ mod tests {
     use super::*;
 
     fn vars() -> RuleVars {
+        let mut business_profile = std::collections::HashMap::new();
+        business_profile.insert("business.hours".to_string(), "Mon-Fri 9am-5pm".to_string());
+        business_profile.insert(
+            "business.booking_link".to_string(),
+            "https://cal.example/northside".to_string(),
+        );
         RuleVars {
             caller_name: Some("Dana Whitfield".into()),
             business_name: Some("Northside Dental".into()),
-            business_number: Some("+15550100111".into()),
+            business_number: Some("+155****0111".into()),
+            business_profile,
         }
+    }
+
+    #[test]
+    fn onboarding_answers_fill_the_business_tokens() {
+        assert_eq!(
+            render_message(
+                "{{business.name}} is open {{business.hours}}. Book: {{business.booking_link}}",
+                &vars()
+            ),
+            "Northside Dental is open Mon-Fri 9am-5pm. Book: https://cal.example/northside"
+        );
     }
 
     #[test]
@@ -283,6 +339,7 @@ mod tests {
             caller_name: Some("Dana".into()),
             business_name: None,
             business_number: None,
+            business_profile: std::collections::HashMap::new(),
         };
         assert_eq!(
             render_message("{{Business Name}} / {{Business Number}}", &v),

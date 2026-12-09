@@ -260,18 +260,18 @@ def main():
     s, tools_b = list_tools(b["key"])
     s, tools_ro = list_tools(ro_raw)
     s, tools_ceo = list_tools(ceo_key)
-    check("1a workspace key sees 25 tools", len(tools_a) == 25, f"{len(tools_a)}")
+    check("1a workspace key sees 31 tools", len(tools_a) == 31, f"{len(tools_a)}")
     check("1b every write tool present and read_only=false",
           all(n in tools_a and tools_a[n].get("readOnlyHint") is False for n in write_tool_names()),
           f"missing={sorted(write_tool_names() - set(tools_a))}")
-    check("1c the 9 reads stay read_only=true",
+    check("1c the 11 reads stay read_only=true",
           all(tools_a[n].get("readOnlyHint") is True for n in tools_a if n.startswith("missedcall_list_")),
           "")
-    check("1d CEO key sees 25 tools", len(tools_ceo) == 25, f"{len(tools_ceo)}")
+    check("1d CEO key sees 31 tools", len(tools_ceo) == 31, f"{len(tools_ceo)}")
 
     # ── 2. read-only key sees no write tool and a direct call is refused ────────────────────────
-    check("2a read-only key sees 9 read tools only",
-          len(tools_ro) == 9 and not (set(tools_ro) & write_tool_names()),
+    check("2a read-only key sees 11 read tools only",
+          len(tools_ro) == 11 and not (set(tools_ro) & write_tool_names()),
           f"count={len(tools_ro)} writes={sorted(set(tools_ro) & write_tool_names())}")
     s, payload = mcp_call(ro_raw, "missedcall_create_contact", {"name": "x", "phone": "1"})
     check("2b read-only write call refused (forbidden)",

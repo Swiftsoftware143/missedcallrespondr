@@ -25,6 +25,9 @@ ring = "0.17"
 hex = "0.4"
 url = "2"
 serde_urlencoded = "0.7"
+# Admin-authored answer validation (card t_62537e2a): a question may carry a regex, compiled when
+# the question is saved so a bad pattern can never reach the customer wizard.
+regex = "1"
 # The private inbox (kanban t_44028656, ported from ADASwift/CoreSwift): tenant credentials are
 # sealed at rest with AES-256-GCM whose master is derived from JWT_SECRET.
 aes-gcm = "0.10"

@@ -306,14 +306,14 @@ def main():
     s, tools_a = list_tools(a["key"])
     s, tools_ro = list_tools(ro_raw)
     s, tools_ceo = list_tools(ceo_key)
-    check("1a workspace key sees 59 tools", len(tools_a) == 59, f"{len(tools_a)}")
+    check("1a workspace key sees 65 tools", len(tools_a) == 65, f"{len(tools_a)}")
     check("1b every new write tool present and read_only=false",
           all(n in tools_a and tools_a[n].get("readOnlyHint") is False for n in write_tool_names()),
           f"missing={sorted(write_tool_names() - set(tools_a))}")
     check("1c every new read tool present and read_only=true",
           all(n in tools_a and tools_a[n].get("readOnlyHint") is True for n in read_tool_names()),
           f"missing={sorted(read_tool_names() - set(tools_a))}")
-    check("1d CEO key sees 59 tools", len(tools_ceo) == 59, f"{len(tools_ceo)}")
+    check("1d CEO key sees 65 tools", len(tools_ceo) == 65, f"{len(tools_ceo)}")
 
     # ── 1e-1g. THE INVENTORY INVARIANT (t_8d54e37e) ────────────────────────────────────────────
     # ONE tools/list, cursor NOT followed. A door whose inventory spills onto a second page hides
@@ -323,21 +323,21 @@ def main():
     source_n = source_registered_count()
     s, tools_one, next_cursor = list_tools_one_page(a["key"])
     check("1e one page, no cursor, carries every registered tool (live == source)",
-          s == 200 and next_cursor is None and len(tools_one) == source_n == 59,
+          s == 200 and next_cursor is None and len(tools_one) == source_n == 65,
           f"one_page={len(tools_one)} source={source_n} nextCursor={next_cursor}")
     check("1f that one page carries all nine writes",
           all(n in tools_one for n in nine_write_names()),
           f"missing={sorted(nine_write_names() - set(tools_one))}")
     s, tools_ro_one, ro_next = list_tools_one_page(ro_raw)
-    check("1g a read-only key's one page is the 16 reads and no write tool",
-          len(tools_ro_one) == 16 and ro_next is None
+    check("1g a read-only key's one page is the 18 reads and no write tool",
+          len(tools_ro_one) == 18 and ro_next is None
           and not (set(tools_ro_one) & write_tool_names()),
           f"count={len(tools_ro_one)} nextCursor={ro_next} "
           f"writes={sorted(set(tools_ro_one) & write_tool_names())}")
 
     # ── 2. read-only key sees no write tool and a direct call is refused ────────────────────────
-    check("2a read-only key sees 16 read tools only",
-          len(tools_ro) == 16 and not (set(tools_ro) & write_tool_names()),
+    check("2a read-only key sees 18 read tools only",
+          len(tools_ro) == 18 and not (set(tools_ro) & write_tool_names()),
           f"count={len(tools_ro)} writes={sorted(set(tools_ro) & write_tool_names())}")
     s, payload = mcp_call(ro_raw, "missedcall_create_lead", {"name": "x"})
     check("2b read-only write call refused (forbidden)",
