@@ -1059,7 +1059,11 @@ pub async fn record_sync(db: &PgPool, lead_id: Option<Uuid>, status: &str, detai
 /// A workspace whose switch is OFF (or absent — the default) does nothing at all here, not even a
 /// settings write.
 pub fn spawn_lead_push(db: PgPool, tenant_id: Uuid, lead_id: Option<Uuid>, lead: LeadPayload) {
-    tokio::spawn(async move {
+    // The task-local DB scope does NOT follow a fresh tokio task: without this wrapper every query
+    // inside the push runs with no scope at all, and FORCE RLS answers ZERO rows (fail closed) — so
+    // the campaign mapping, the workspace switch and the provider key all look absent and the push
+    // silently stays local. Every spawned DB worker must declare its scope.
+    tokio::spawn(crate::db::tenant_scope(tenant_id, async move {
         let settings = load_sync_settings(&db, tenant_id).await;
         // CAMPAIGN DESTINATION (kanban t_b15aa058): a capture whose tag belongs to a CRM-enabled
         // campaign is routed by that CAMPAIGN — its CoreSwift list + its tag map, both config rows an
@@ -1184,12 +1188,12 @@ pub fn spawn_lead_push(db: PgPool, tenant_id: Uuid, lead_id: Option<Uuid>, lead:
                 record_sync(&db, lead_id, "failed", Some(&reason)).await;
             }
         }
-    });
+    }));
 }
 
 /// Boot-time worker: retries queued pushes. Started from `main` next to the other background tasks.
 pub fn spawn_push_retry_worker(pool: PgPool) {
-    tokio::spawn(async move {
+    tokio::spawn(crate::db::service_scope(async move {
         let mut ticker =
             tokio::time::interval(std::time::Duration::from_secs(PUSH_SWEEP_INTERVAL_SECS));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1201,7 +1205,7 @@ pub fn spawn_push_retry_worker(pool: PgPool) {
                 Err(e) => tracing::warn!(error = %e, "coreswift push sweep failed"),
             }
         }
-    });
+    }));
 }
 
 /// One row claimed off `coreswift_push_queue` by the retry sweep: (id, tenant_id, payload, attempt,

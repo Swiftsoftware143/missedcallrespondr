@@ -31,6 +31,7 @@ Run from the app repo root. Always drops its scratch DBs.
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -57,12 +58,15 @@ def sh(cmd, **kw):
 
 
 def container_env(container):
-    out = subprocess.run(
-        ["docker", "exec", container, "sh", "-c", 'tr "\\0" "\\n" < /proc/1/environ'],
-        capture_output=True, text=True, check=True,
-    ).stdout
+    # /proc/1/environ is not readable in every container (the postgres container denies it), so
+    # fall back to the container's own config, which `docker inspect` always answers.
+    out = sh(["docker", "exec", container, "sh", "-c", 'tr "\\0" "\\n" < /proc/1/environ'])
+    if out.returncode != 0:
+        out = sh(["docker", "inspect", container, "--format",
+                  "{{range .Config.Env}}{{println .}}{{end}}"])
+    out.check_returncode()
     env = {}
-    for line in out.splitlines():
+    for line in out.stdout.splitlines():
         if "=" in line:
             k, _, v = line.partition("=")
             env[k] = v
@@ -79,7 +83,11 @@ def psql(dsn, sql):
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"SQL failed: {r.stderr.strip()[:600]}\n-- {sql[:300]}")
-    return r.stdout.strip()
+    # psql -tA still appends the command tag for a RETURNING statement ("INSERT 0 1"), which is not
+    # data: drop tag lines so a captured id is the id.
+    lines = [ln for ln in r.stdout.strip().splitlines()
+             if not re.fullmatch(r"(INSERT|UPDATE|DELETE|SELECT)\s+\d+(\s+\d+)?", ln.strip())]
+    return "\n".join(lines).strip()
 
 
 def psql_try(dsn, sql):
@@ -91,7 +99,12 @@ def psql_try(dsn, sql):
 def copy_db(target, source_dsn, admin_dsn):
     psql(admin_dsn, f'DROP DATABASE IF EXISTS "{target}" WITH (FORCE)')
     psql(admin_dsn, f'CREATE DATABASE "{target}"')
-    dump = subprocess.run(["pg_dump", source_dsn], capture_output=True, text=True)
+    # Dump as the ADMIN role on the source database: the app role is RLS-bound, and FORCE RLS makes
+    # pg_dump of a tenant table fail ("query would be affected by row-level security policy").
+    src_db = urllib.parse.urlparse(source_dsn).path.lstrip("/")
+    dump = subprocess.run(["pg_dump", dsn_for(admin_dsn, src_db)], capture_output=True, text=True)
+    if dump.returncode != 0:
+        dump = subprocess.run(["pg_dump", source_dsn], capture_output=True, text=True)
     if dump.returncode != 0:
         bail("pg_dump failed: " + dump.stderr[-1500:])
     load = subprocess.run(["psql", dsn_for(admin_dsn, target), "-q", "-v", "ON_ERROR_STOP=1"],
@@ -194,18 +207,25 @@ def main():
     hub_db = f"cs_camp_hub_{tag}"
     spoke_db = f"cs_camp_spoke_{tag}"
     hub_admin = dsn_for(hub_dsn, "postgres")
-    # The spoke's own DSN user (app_mcr) cannot CREATE DATABASE; take a superuser DSN from the
-    # postgres container itself.
-    _pg = container_env("swift-postgres")
-    spoke_admin = (
-        "postgres://"
-        + urllib.parse.quote(_pg.get("POSTGRES_USER", "postgres"), safe="")
-        + ":"
-        + urllib.parse.quote(_pg.get("POSTGRES_PASSWORD", ""), safe="")
-        + "@127.0.0.1:5432/postgres"
-    )
+    # The spoke's own DSN user (app_mcr) cannot CREATE DATABASE; the migration role (superuser,
+    # MIGRATION_DATABASE_URL) can. The postgres container's POSTGRES_PASSWORD is stale relative to
+    # the role's actual password, so prefer the credential the app itself boots with.
+    spoke_admin = dsn_for(spoke_live["MIGRATION_DATABASE_URL"], "postgres")
+    if not psql_try(spoke_admin, "SELECT 1")[0]:
+        _pg = container_env("swift-postgres")
+        spoke_admin = (
+            "postgres://"
+            + urllib.parse.quote(_pg.get("POSTGRES_USER", "postgres"), safe="")
+            + ":"
+            + urllib.parse.quote(_pg.get("POSTGRES_PASSWORD", ""), safe="")
+            + "@127.0.0.1:5432/postgres"
+        )
     hub_copy = dsn_for(hub_dsn, hub_db)
     spoke_copy = dsn_for(spoke_dsn, spoke_db)
+    # Direct DB reads/seed go through the ADMIN role on the copy: the app role is FORCE-RLS bound, so
+    # with no app.tenant_id set it legitimately sees ZERO rows (fail closed) and every read below
+    # would prove nothing. The app itself still boots with spoke_copy.
+    spoke_admin_copy = dsn_for(spoke_admin, spoke_db)
     hub_port, spoke_port = free_port(), free_port()
     hub_url = f"http://127.0.0.1:{hub_port}"
     spoke_base = f"http://127.0.0.1:{spoke_port}"
@@ -233,9 +253,9 @@ def main():
     print(f"probe hub ready on {hub_url} (real CoreSwift release binary)")
 
     # ── the probe spoke must not push with any copied credential ──────────────
-    psql(spoke_copy, "UPDATE provider_keys SET is_active=false WHERE provider='coreswift'")
-    psql(spoke_copy, "DELETE FROM coreswift_push_queue")
-    psql(spoke_copy, "DELETE FROM crm_push_events")
+    psql(spoke_admin_copy, "UPDATE provider_keys SET is_active=false WHERE provider='coreswift'")
+    psql(spoke_admin_copy, "DELETE FROM coreswift_push_queue")
+    psql(spoke_admin_copy, "DELETE FROM crm_push_events")
 
     # Scratch hub workspace (a copy of the hub DB: no mail can leave).
     code, reg = http("POST", f"{hub_url}/api/auth/register", body={
@@ -259,7 +279,7 @@ def main():
     check("probe hub workspace owns a real list", bool(hub_list), hub_list)
 
     # Probe spoke identities: tenant A (campaign owner) and tenant B (the FOREIGN workspace).
-    rows = psql(spoke_copy,
+    rows = psql(spoke_admin_copy,
                 "SELECT u.tenant_id || '|' || u.id || '|' || coalesce(u.email,'') "
                 "FROM users u JOIN tenants t ON t.id = u.tenant_id "
                 "ORDER BY u.created_at").splitlines()
@@ -312,7 +332,7 @@ def main():
 
     # Workspace tags (the mapper's left column) + the campaign, linked to tag 'URGENT'.
     for name in ("URGENT", "NIGHT"):
-        psql(spoke_copy,
+        psql(spoke_admin_copy,
              "INSERT INTO tags (id, tenant_id, name, created_at, updated_at) VALUES "
              f"(gen_random_uuid(), '{aid_a}', '{name}', now(), now()) ON CONFLICT DO NOTHING")
     code, camp = http("POST", f"{spoke_base}/api/v1/campaigns", token_a, {
@@ -333,6 +353,7 @@ def main():
           ok and any(l["id"] == hub_list for l in doc.get("lists", []))
           and "URGENT" in doc.get("local_tags", []),
           f"code={code} lists={len(doc.get('lists', []))} "
+          f"wanted={hub_list} in_lists={any(l.get('id') == hub_list for l in doc.get('lists', []))} "
           f"unmapped={doc.get('unmapped')} hub={doc.get('hub')}")
     check("GET mapping: every tag starts UNMAPPED (nothing is invented)",
           set(doc.get("unmapped", [])) >= {"URGENT", "NIGHT"}, f"{doc.get('unmapped')}")
@@ -347,9 +368,9 @@ def main():
     check("PUT mapping: 'URGENT' -> 'Urgent Enquiry' on the chosen list",
           ok and any(r["local_tag"].lower() == "urgent" and r["crm_tag"] == "Urgent Enquiry"
                      for r in doc.get("rows", [])),
-          f"code={code} rows={doc.get('rows')} unmapped={doc.get('unmapped')}")
+          f"code={code} rows={doc.get('rows')} unmapped={doc.get('unmapped')} body={str(doc)[:400]}")
 
-    probe_email = f"probe-campaign-{tag}@probe-campaign.test"
+    probe_email = f"probe-campaign-{tag}@swiftsoftware.dev"
     code, lead = http("POST", f"{spoke_base}/api/v1/leads", token_a, {
         "name": "Probe Urgent Lead", "phone": f"+1305{tag:07d}"[:12],
         "email": probe_email, "tags": ["URGENT", "NIGHT"], "source": "call",
@@ -383,12 +404,12 @@ def main():
     check("CRM contact is IN the campaign's chosen list", in_list == "1", f"members={in_list}")
 
     # ── IDEMPOTENCY: one event per (lead, campaign, stage) ───────────────────
-    events = psql(spoke_copy,
+    events = psql(spoke_admin_copy,
                   "SELECT state || '|' || count(*) FROM crm_push_events "
                   f"WHERE lead_id = '{lead['id']}' AND campaign_id = '{campaign_id}' "
                   "GROUP BY state")
     check("exactly ONE sent event for (lead, campaign, capture)", events == "sent|1", events)
-    ok, claim = psql_try(spoke_copy,
+    ok, claim = psql_try(spoke_admin_copy,
                          "INSERT INTO crm_push_events (tenant_id, lead_id, campaign_id, stage, state, crm_list_id) "
                          f"VALUES ('{aid_a}', '{lead['id']}', '{campaign_id}', 'capture', 'pending', '{hub_list}') "
                          "ON CONFLICT ON CONSTRAINT crm_push_events_once "
@@ -492,7 +513,7 @@ def main():
         blob = json.dumps(res)
         check("MCP set_campaign_mapping writes the map",
               "After Hours" in blob, blob[:200])
-        after = psql(spoke_copy,
+        after = psql(spoke_admin_copy,
                      "SELECT crm_tag FROM campaign_tag_map WHERE campaign_id = "
                      f"'{campaign_id}' AND lower(local_tag) = 'night'")
         check("the MCP write landed in the database (config, per workspace)", after == "After Hours",
