@@ -445,6 +445,62 @@ async fn handle_message_event(
     event_type: &str,
     body: &Value,
 ) -> ApiResult<Json<Value>> {
+    // -- INBOUND TEXT: the keyword door (card t_6f1e1587) --------------------------------------
+    // `message.received` is a person texting the workspace, NOT a delivery verdict for something we
+    // sent. It used to fall through this arm with no matching message id and was acked as
+    // "matched: false", which is exactly how a STOP was lost: nothing changed, and the next campaign
+    // texted the person again.
+    if event_type == "message.received" {
+        let from = body
+            .pointer("/data/payload/from/phone_number")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let to = body
+            .pointer("/data/payload/to/0/phone_number")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let text = body
+            .pointer("/data/payload/text")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let provider_id = body.pointer("/data/payload/id").and_then(|v| v.as_str());
+        match crate::sms::handle_inbound(&state.pool, &to, &from, &text, "telnyx", provider_id)
+            .await
+        {
+            Ok(outcome) => {
+                tracing::info!(
+                    "Telnyx inbound text from {} to {} -> {} (confirmation sent: {}, halted {} held step(s))",
+                    from,
+                    to,
+                    outcome.action,
+                    outcome.confirmation_sent,
+                    outcome.canceled_queue_rows
+                );
+                return Ok(Json(json!({
+                    "received": true,
+                    "event": event_type,
+                    "action": outcome.action,
+                    "matched": outcome.tenant_id.is_some(),
+                    "confirmation_sent": outcome.confirmation_sent,
+                })));
+            }
+            Err(e) => {
+                // Acknowledge so Telnyx does not redeliver a text we cannot apply, but make the
+                // failure loud in the log — a swallowed STOP is the one error this app may not hide.
+                tracing::error!("Telnyx inbound text could not be applied: {}", e);
+                return Ok(Json(json!({
+                    "received": true,
+                    "event": event_type,
+                    "matched": false,
+                    "error": e.to_string(),
+                })));
+            }
+        }
+    }
+
     let provider_id = body
         .pointer("/data/payload/id")
         .and_then(|v| v.as_str())

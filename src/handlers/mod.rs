@@ -36,6 +36,10 @@ pub mod provision_handler;
 pub mod response_rule_eval;
 pub mod response_rule_handler;
 pub mod roi_handler;
+/// The fleet's ONE SMS door (card t_6f1e1587) — 10DLC gate, consent record, STOP/HELP/START,
+/// quiet hours, held queue. Its routes are declared in the module itself and nested under
+/// `/api/v1/sms` in `src/routes.rs`.
+pub mod sms_handler;
 pub mod tag_groups_handler;
 pub mod tags_handler;
 pub mod team_handler;

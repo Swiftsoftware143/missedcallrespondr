@@ -33,6 +33,9 @@ pub async fn create_message_template(
     Json(req): Json<CreateMessageTemplateRequest>,
 ) -> Result<Json<MessageTemplate>, AppError> {
     let tenant_id: Uuid = claims.aid;
+    // SHAFT / shortener copy screen at SAVE time (card t_6f1e1587): a template that carriers would
+    // reject is refused here, in the operator's own words, instead of being stored and failing later.
+    crate::sms::screen_copy(&req.body)?;
     features::enforce_feature_limit(
         &state.pool,
         tenant_id,
@@ -80,11 +83,15 @@ pub async fn update_message_template(
     .ok_or_else(|| AppError::NotFound("Message template not found".into()))?;
 
     let now = chrono::Utc::now().naive_utc();
+    // The copy screen runs on the body this update will actually store, not on the request (an
+    // update that only renames a template must not be refused for copy it does not change).
+    let next_body = req.body.clone().unwrap_or(existing.body.clone());
+    crate::sms::screen_copy(&next_body)?;
     sqlx::query(
         "UPDATE message_templates SET name=$1, body=$2, variables=$3, updated_at=$4 WHERE id=$5",
     )
     .bind(req.name.unwrap_or(existing.name))
-    .bind(req.body.unwrap_or(existing.body))
+    .bind(next_body)
     .bind(req.variables.or(existing.variables))
     .bind(now)
     .bind(id)

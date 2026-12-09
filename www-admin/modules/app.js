@@ -18,6 +18,9 @@ import { Clients } from './clients.js';
 import { CalendarView } from './calendar.js';
 import { Lists } from './lists.js';
 import { CoreIntegration } from './core-integration.js';
+// SMS compliance & 10DLC (card t_6f1e1587): the registration form + carrier rules this app enforces
+// as the fleet's ONE SMS gateway. Every /api/v1/sms/* route existed with no screen until now.
+import { SmsCompliance } from './sms-compliance.js';
 import { OpsConsole, TenantsScreen, EmailProviderScreen } from './ops.js';
 import { SiteConfig } from './site-config.js';
 import { Plans } from './plans.js';
@@ -98,6 +101,10 @@ const App = () => {
     // for the workspace the operator is currently working in.
     { id: 'tags', label: 'Tags', icon: '🏷️' },
     { id: 'core', label: 'CoreSwift', icon: '🔗' },
+    // The fleet's SMS gateway (card t_6f1e1587): 10DLC registration, the STOP/HELP/START trail and the
+    // held queue. Sends stay SIMULATED until this screen's registration is VERIFIED, so it is a
+    // tenant-facing step, not a platform one.
+    { id: 'sms', label: 'SMS Compliance', icon: '📱' },
     { id: 'tickets', label: 'Tickets', icon: '🎫' },
     { id: 'clients', label: 'Clients', icon: '🤝' },
     { id: 'calendar', label: 'Calendar', icon: '📅' },
@@ -133,7 +140,7 @@ const App = () => {
   ];
 
 
-  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys };
+  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, sms: SmsCompliance, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys };
   const CurrentView = views[S.view] || Dashboard;
 
   return html`<div class="flex w-full">

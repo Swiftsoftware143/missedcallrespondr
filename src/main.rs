@@ -42,6 +42,7 @@ mod private_email;
 mod routes;
 mod secret_box;
 mod security;
+mod sms;
 mod state;
 mod validation;
 mod workspaces;
@@ -265,6 +266,11 @@ async fn main() -> anyhow::Result<()> {
     // beside the other boot workers, because it must run for the whole life of the process and it
     // must never be reachable from a request handler (contract §4).
     crate::delivery::worker::spawn(service_pool.clone());
+
+    // SMS compliance queue worker (card t_6f1e1587): drains `sms_send_queue` every 30 s, releasing
+    // texts that were held outside the quiet window. Started beside the other boot workers for the
+    // same reason — it must outlive every request, and no handler may block on it.
+    crate::sms::spawn_queue_worker(service_pool.clone());
 
     // Name the plan on a workspace that has none (cron 2026-11-14, measured: three rows in this
     // database carried no `tenant_plans` row). Every surface that shows a level reads that join, so

@@ -490,6 +490,35 @@ pub async fn webhook(
         ));
     }
 
+    // -- inbound SMS: the keyword door (card t_6f1e1587) ---------------------------------------
+    // Twilio's inbound-message webhook carries `SmsSid` and no `MessageStatus`; before this branch
+    // it fell through to the voice arm, hit an empty `CallSid` and was acked with empty TwiML —
+    // so STOP changed nothing. The confirmation is sent through the provider API (never as TwiML):
+    // one path for every outbound text, so the `messages` row and the carrier agree.
+    if let Some(sms_sid) = params.get("SmsSid") {
+        let body = params.get("Body").cloned().unwrap_or_default();
+        let from = params.get("From").cloned().unwrap_or_default();
+        let to = params.get("To").cloned().unwrap_or_default();
+        match crate::sms::handle_inbound(&state.pool, &to, &from, &body, "twilio", Some(sms_sid))
+            .await
+        {
+            Ok(outcome) => {
+                tracing::info!(
+                    from = %from,
+                    to = %to,
+                    action = %outcome.action,
+                    confirmation_sent = outcome.confirmation_sent,
+                    halted = outcome.canceled_queue_rows,
+                    "Twilio inbound text applied"
+                );
+            }
+            Err(e) => {
+                tracing::error!(from = %from, to = %to, error = %e, "Twilio inbound text failed");
+            }
+        }
+        return Ok(twiml());
+    }
+
     // -- message delivery events -------------------------------------------------------------
     if let Some(message_sid) = params.get("MessageSid") {
         let word = params

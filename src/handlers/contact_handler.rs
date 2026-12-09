@@ -247,8 +247,19 @@ pub async fn create_contact(
     let id = Uuid::new_v4();
     let now = chrono::Utc::now().naive_utc();
 
+    // SMS consent captured at the door that collected it (card t_6f1e1587). A consent with no
+    // recorded source is refused — that is the record a carrier asks for.
+    crate::models::contact::validate_consent(req.sms_opt_in, req.sms_opt_in_source.as_deref())
+        .map_err(AppError::Unprocessable)?;
+    let sms_opt_in = req.sms_opt_in.unwrap_or(false);
+    let sms_opt_in_at = if sms_opt_in {
+        Some(chrono::Utc::now())
+    } else {
+        None
+    };
+
     sqlx::query(
-        "INSERT INTO contacts (id, name, phone, email, company, notes, tags, tenant_id, custom_fields, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        "INSERT INTO contacts (id, name, phone, email, company, notes, tags, tenant_id, custom_fields, created_at, updated_at, sms_opt_in, sms_opt_in_at, sms_opt_in_source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
     )
     .bind(id)
     .bind(&name)
@@ -261,6 +272,9 @@ pub async fn create_contact(
     .bind(serde_json::Value::Object(custom_fields.clone()))
     .bind(now)
     .bind(now)
+    .bind(sms_opt_in)
+    .bind(sms_opt_in_at)
+    .bind(&req.sms_opt_in_source)
     .execute(&state.pool)
     .await?;
 
@@ -401,8 +415,27 @@ pub async fn update_contact(
             .ok_or_else(|| AppError::NotFound("Contact not found".into()))?;
 
     let now = chrono::Utc::now().naive_utc();
+    // Consent on an edit (card t_6f1e1587): absent leaves the record alone, present rewrites the
+    // consent AND its provenance, so "who says so" never goes stale.
+    crate::models::contact::validate_consent(req.sms_opt_in, req.sms_opt_in_source.as_deref())
+        .map_err(AppError::Unprocessable)?;
+    let sms_opt_in = req.sms_opt_in.unwrap_or(existing.sms_opt_in);
+    let sms_opt_in_at = match req.sms_opt_in {
+        Some(true) if !existing.sms_opt_in => Some(chrono::Utc::now()),
+        Some(false) => None,
+        _ => existing.sms_opt_in_at,
+    };
+    let sms_opt_in_source = match req.sms_opt_in {
+        Some(_) => req
+            .sms_opt_in_source
+            .clone()
+            .or(existing.sms_opt_in_source.clone()),
+        None => existing.sms_opt_in_source.clone(),
+    };
     sqlx::query(
-        "UPDATE contacts SET name=$1, phone=$2, email=$3, company=$4, notes=$5, tags=$6, updated_at=$7 WHERE id=$8",
+        "UPDATE contacts SET name=$1, phone=$2, email=$3, company=$4, notes=$5, tags=$6, updated_at=$7,
+                sms_opt_in=$9, sms_opt_in_at=$10, sms_opt_in_source=$11
+          WHERE id=$8",
     )
     .bind(name.unwrap_or(existing.name))
     .bind(phone.unwrap_or(existing.phone))
@@ -412,6 +445,9 @@ pub async fn update_contact(
     .bind(req.tags.or(existing.tags))
     .bind(now)
     .bind(id)
+    .bind(sms_opt_in)
+    .bind(sms_opt_in_at)
+    .bind(&sms_opt_in_source)
     .execute(&state.pool)
     .await?;
 
