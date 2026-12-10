@@ -361,6 +361,21 @@ fn expression_selects_domain(expression: &str, domain: &str) -> bool {
         .any(|token| token.eq_ignore_ascii_case(domain))
 }
 
+/// True when the expression selects this domain and NOTHING else, i.e. it is a route for exactly
+/// one domain. A shared catch-all (`.*@(a|b)`) answers false: it belongs to whoever it forwards to
+/// and another app's mailbox create must never narrow it (kanban t_b71e39bf — narrowing the fleet
+/// catch-all to one domain made every other domain hard-bounce 550 5.0.1).
+fn expression_selects_only(expression: &str, domain: &str) -> bool {
+    let normalised = expression.replace("\\.", ".");
+    let tokens: Vec<&str> = normalised
+        .split(['"', '\'', '(', ')', '|', ' ', ','])
+        .map(|token| token.trim().trim_end_matches('$'))
+        .map(|token| token.strip_prefix(".*@").unwrap_or(token))
+        .filter(|token| token.contains('.'))
+        .collect();
+    tokens.len() == 1 && tokens[0].eq_ignore_ascii_case(domain)
+}
+
 /// Ensure this domain has ONE inbound route forwarding to [`inbound_webhook_url`].
 ///
 /// Routes are per DOMAIN, not per mailbox, and Mailgun's route quota is small (measured 2026-11-10:
@@ -445,8 +460,34 @@ async fn ensure_mailgun_route(
     }
 
     // A route that selects this domain but forwards elsewhere is the pre-fix shape: repair it in
-    // place rather than adding a competing route.
-    let repair_id = routes.iter().find(|r| selects(r)).and_then(route_id);
+    // place rather than adding a competing route — but ONLY when that route selects nothing else.
+    // A shared catch-all belongs to the app it forwards to: taking it over silently stops delivery
+    // for every other domain on it (kanban t_b71e39bf).
+    let foreign = routes.iter().find(|r| {
+        selects(r)
+            && !forwards_here(r)
+            && r.get("expression")
+                .and_then(|e| e.as_str())
+                .map(|e| !expression_selects_only(e, domain))
+                .unwrap_or(true)
+    });
+    if foreign.is_some() {
+        return Err(format!(
+            "inbound for {} is already carried by another app's shared mail route; this app cannot \
+             receive it without its own route and the account's route quota is full",
+            domain
+        ));
+    }
+    let repair_id = routes
+        .iter()
+        .find(|r| {
+            selects(r)
+                && expression_selects_only(
+                    r.get("expression").and_then(|e| e.as_str()).unwrap_or(""),
+                    domain,
+                )
+        })
+        .and_then(route_id);
 
     let form = [
         ("priority", "10"),
