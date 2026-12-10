@@ -1,0 +1,41 @@
+-- 000098_e1_jsonb_exceptions.sql — rule JSONB (§5.1 debt, kanban t_637da2fe)
+--
+-- ARCHITECTURE.md §1 allows a `jsonb` column only in `*_version.body` or `integration_config`,
+-- unless the migration that introduced it carries `-- jsonb-exception: <table>.<column> — <reason>`.
+-- The audit pack is pure SQL and cannot read a file, so scripts/arch/arch-gate.sh harvests the
+-- lines below and hands them to the pack through the `ada.jsonb_exempt` setting. Two properties are
+-- enforced by the gate: an exception is per COLUMN (a new jsonb column anywhere still fails E1),
+-- and an exception naming a column that does not exist is a STALE WAIVER that fails the gate — so
+-- this list cannot rot into a blanket "E1 is fine".
+--
+-- Each column below was measured to exist and each reason says why a typed schema cannot carry it:
+-- the shape is defined by the CUSTOMER or the PROVIDER, not by this application.
+--
+-- jsonb-exception: account_erasures.records — the frozen erasure receipt: the exact snapshot of what was erased, schema-free by definition
+-- jsonb-exception: activity_log.metadata — free-form audit detail whose keys differ per action type
+-- jsonb-exception: admin_settings.value — one row per setting key; the key name IS the schema
+-- jsonb-exception: available_providers.requires_metadata — provider capability descriptor shipped by the provider
+-- jsonb-exception: campaigns.metadata — arbitrary campaign attributes set in the campaign builder
+-- jsonb-exception: checkout_sessions.metadata — provider session payload kept verbatim for reconciliation
+-- jsonb-exception: contacts.custom_fields — customer-defined field values; the whole feature is user-shaped data
+-- jsonb-exception: coreswift_push_queue.payload — outbound CRM payload queued verbatim so a retry replays byte-identical
+-- jsonb-exception: delivery_job.payload — same contract for the delivery worker
+-- jsonb-exception: erasure_billing_retention.document — statutory billing record retained in its original form
+-- jsonb-exception: export_templates.columns — the operator's chosen column list for a CSV export
+-- jsonb-exception: integrations.config — per-integration settings whose shape belongs to the integration
+-- jsonb-exception: leads.custom_fields — captured form answers stored exactly as the form sent them
+-- jsonb-exception: onboarding_answers.value — the answer to a question whose type varies (text / number / multi-select)
+-- jsonb-exception: onboarding_questions.validation — validation descriptor per question type
+-- jsonb-exception: onboarding_questions.options — the option list of a choice question
+-- jsonb-exception: onboarding_questions.conditional — conditional display rules owned by the form builder
+-- jsonb-exception: payment_providers.config — provider configuration; the shape is the provider's API
+-- jsonb-exception: payment_webhook_events.headers — raw provider headers, replayed to verify the signature
+-- jsonb-exception: payment_webhook_events.raw_body — raw provider body, the evidence kept for a payment dispute
+-- jsonb-exception: plans.features — per-plan feature flags, edited as a set
+-- jsonb-exception: portfolio_companies.settings — per-company settings owned by the operator
+-- jsonb-exception: provider_keys.metadata — non-secret key metadata (label, scopes) shaped by the provider
+-- jsonb-exception: response_rules.response_content — the response body template per response type
+-- jsonb-exception: response_rules.schedule — business-hours schedule descriptor
+-- jsonb-exception: tenant_settings.value — one row per tenant setting; the key name IS the schema
+-- jsonb-exception: voice_ai_config.questions — the voice questionnaire definition built in the console
+-- jsonb-exception: voice_ai_sessions.collected — answers collected during the call, typed by their question
