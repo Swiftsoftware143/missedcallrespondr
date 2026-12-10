@@ -79,7 +79,7 @@ impl KeyAuth {
     /// Why a token that matched no live row is refused: `revoked` is audited differently from
     /// `invalid`, and the caller sees the same 401 either way.
     async fn classify(&self, hash: &str) -> AuthError {
-        let revoked: Result<Option<chrono::NaiveDateTime>, sqlx::Error> =
+        let revoked: Result<Option<chrono::DateTime<chrono::Utc>>, sqlx::Error> =
             sqlx::query_scalar("SELECT revoked_at FROM api_keys WHERE key_hash = $1")
                 .bind(hash)
                 .fetch_optional(&self.pool)
@@ -418,8 +418,12 @@ fn opt_bool(args: &Value, key: &str) -> Result<Option<bool>, ToolError> {
     }
 }
 
-/// Parse an ISO-ish timestamp into a `NaiveDateTime` (`follow_ups.scheduled_at`).
-fn parse_dt(raw: &str) -> Result<chrono::NaiveDateTime, ToolError> {
+/// Parse an ISO-ish timestamp into a UTC instant (`follow_ups.scheduled_at`).
+///
+/// The accepted formats carry no zone, so the parsed wall clock is read as UTC — the same
+/// convention the database session uses (TimeZone = UTC), and the instant the column stores after
+/// the timestamptz conversion (migration 000091, kanban t_637da2fe).
+fn parse_dt(raw: &str) -> Result<chrono::DateTime<chrono::Utc>, ToolError> {
     for fmt in [
         "%Y-%m-%dT%H:%M:%S%.f",
         "%Y-%m-%d %H:%M:%S%.f",
@@ -427,7 +431,7 @@ fn parse_dt(raw: &str) -> Result<chrono::NaiveDateTime, ToolError> {
         "%Y-%m-%d %H:%M:%S",
     ] {
         if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
-            return Ok(dt);
+            return Ok(dt.and_utc());
         }
     }
     Err(ToolError::Invalid(format!(
@@ -436,7 +440,7 @@ fn parse_dt(raw: &str) -> Result<chrono::NaiveDateTime, ToolError> {
 }
 
 /// An optional timestamp field.
-fn opt_dt(args: &Value, key: &str) -> Result<Option<chrono::NaiveDateTime>, ToolError> {
+fn opt_dt(args: &Value, key: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => parse_dt(s.trim()).map(Some),
@@ -447,7 +451,7 @@ fn opt_dt(args: &Value, key: &str) -> Result<Option<chrono::NaiveDateTime>, Tool
 }
 
 /// A required timestamp field (`follow_ups.scheduled_at` on create).
-fn req_dt(args: &Value, key: &str) -> Result<chrono::NaiveDateTime, ToolError> {
+fn req_dt(args: &Value, key: &str) -> Result<chrono::DateTime<chrono::Utc>, ToolError> {
     match args.get(key) {
         Some(Value::String(s)) => parse_dt(s.trim()),
         _ => Err(ToolError::Invalid(format!("`{key}` is required"))),
@@ -559,7 +563,7 @@ const SQL_INBOUND_CALLS: &str = "SELECT c.id::text AS id, c.caller_number, c.cal
   LIMIT $3 OFFSET $4";
 
 const SQL_CALL_LOGS: &str = "SELECT l.id::text AS id, l.caller_number, l.called_number, \
-        l.duration, l.disposition, l.cost, left(l.notes, 2000) AS notes_excerpt, \
+        l.duration, l.disposition, l.cost::float8 AS cost, left(l.notes, 2000) AS notes_excerpt, \
         l.created_at::text AS created_at \
    FROM call_logs l \
   WHERE l.tenant_id::text = ANY($1::text[]) \
@@ -919,9 +923,9 @@ const SQL_UPDATE_TICKET: &str = "UPDATE tickets SET subject = COALESCE($3, subje
         contact_id = COALESCE($6, contact_id), status = COALESCE($7, status), updated_at = now() \
         WHERE id = $2 AND tenant_id::text = ANY($1::text[]) RETURNING id::text";
 
-const SQL_REPLY_TICKET: &str =
-    "INSERT INTO ticket_messages (id, ticket_id, sender_type, sender_id, body, created_at) \
-        SELECT $3, t.id, COALESCE($4, 'agent'), $5, $6, now() \
+const SQL_REPLY_TICKET: &str = "INSERT INTO ticket_messages \
+            (id, ticket_id, sender_type, sender_id, body, created_at, tenant_id) \
+        SELECT $3, t.id, COALESCE($4, 'agent'), $5, $6, now(), t.tenant_id \
           FROM tickets t \
          WHERE t.id = $2 AND t.tenant_id::text = ANY($1::text[]) \
         RETURNING id::text";
@@ -3879,10 +3883,13 @@ pub fn registry(pool: PgPool) -> Registry {
                         if let Some(desc) = description {
                             if !desc.trim().is_empty() {
                                 let mid = Uuid::new_v4();
+                                // `tenant_id` is NOT NULL (migration 000097): the message inherits
+                                // the ticket's owner rather than trusting a caller-supplied id.
                                 sqlx::query(
                                     "INSERT INTO ticket_messages \
-                                            (id, ticket_id, sender_type, sender_id, body, created_at) \
-                                     VALUES ($1, $2, 'agent', $3, $4, now())",
+                                            (id, ticket_id, sender_type, sender_id, body, created_at, tenant_id) \
+                                     SELECT $1, $2, 'agent', $3, $4, now(), t.tenant_id \
+                                       FROM tickets t WHERE t.id = $2",
                                 )
                                 .bind(mid)
                                 .bind(id)
@@ -4060,7 +4067,7 @@ pub fn registry(pool: PgPool) -> Registry {
                             }));
                         }
                         let follow_id = Uuid::new_v4();
-                        let due = chrono::Utc::now().naive_utc() + chrono::Duration::hours(1);
+                        let due = chrono::Utc::now() + chrono::Duration::hours(1);
                         let tenant = own_tenant(&ctx)?;
                         let inserted = sqlx::query_scalar::<_, String>(SQL_RESPOND_INSERT)
                             .bind(follow_id)

@@ -476,13 +476,18 @@ pub async fn send_reset_for_log(
         .execute(&state.pool)
         .await
         .ok();
-    sqlx::query("INSERT INTO password_resets (user_id, token, expires_at) VALUES ($1, $2, $3)")
-        .bind(user_id)
-        // The DIGEST, for the same reason the public flow stores it (security::reset_token).
-        .bind(crate::security::reset_token::hash(&token))
-        .bind(expires_at)
-        .execute(&state.pool)
-        .await?;
+    // `tenant_id` is NOT NULL (migration 000097); this flow already resolved the account above.
+    sqlx::query(
+        "INSERT INTO password_resets (user_id, token, expires_at, tenant_id) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(user_id)
+    // The DIGEST, for the same reason the public flow stores it (security::reset_token).
+    .bind(crate::security::reset_token::hash(&token))
+    .bind(expires_at)
+    .bind(tenant_id)
+    .execute(&state.pool)
+    .await?;
 
     // The OUTCOME, not `Ok`: `send_email_request` reports a deliberately-withheld message as a
     // non-send, and the panel must not tell the operator "on its way" for mail that never left.

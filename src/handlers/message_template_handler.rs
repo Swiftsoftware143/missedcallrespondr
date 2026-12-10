@@ -44,7 +44,7 @@ pub async fn create_message_template(
     )
     .await?;
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO message_templates (id, name, body, variables, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -82,7 +82,7 @@ pub async fn update_message_template(
     .await?
     .ok_or_else(|| AppError::NotFound("Message template not found".into()))?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     // The copy screen runs on the body this update will actually store, not on the request (an
     // update that only renames a template must not be refused for copy it does not change).
     let next_body = req.body.clone().unwrap_or(existing.body.clone());

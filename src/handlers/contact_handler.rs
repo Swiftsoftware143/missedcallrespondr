@@ -245,7 +245,7 @@ pub async fn create_contact(
     }
 
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     // SMS consent captured at the door that collected it (card t_6f1e1587). A consent with no
     // recorded source is refused — that is the record a carrier asks for.
@@ -414,7 +414,7 @@ pub async fn update_contact(
             .await?
             .ok_or_else(|| AppError::NotFound("Contact not found".into()))?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     // Consent on an edit (card t_6f1e1587): absent leaves the record alone, present rewrites the
     // consent AND its provenance, so "who says so" never goes stale.
     crate::models::contact::validate_consent(req.sms_opt_in, req.sms_opt_in_source.as_deref())

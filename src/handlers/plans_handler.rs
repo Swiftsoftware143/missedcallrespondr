@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use chrono::NaiveDateTime;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{FromRow, PgPool, Row};
@@ -26,8 +26,8 @@ pub struct Plan {
     pub is_active: bool,
     pub sort_order: i32,
     pub payment_provider: Option<String>,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -46,8 +46,8 @@ pub struct Plan {
 /// writes these with `NOW()` from a UTC session, so the naive value is UTC.
 fn ts_utc(row: &sqlx::postgres::PgRow, col: &str) -> Option<String> {
     use sqlx::Row;
-    match row.try_get::<Option<NaiveDateTime>, _>(col) {
-        Ok(v) => v.map(|d| d.and_utc().to_rfc3339()),
+    match row.try_get::<Option<DateTime<Utc>>, _>(col) {
+        Ok(v) => v.map(|d| d.to_rfc3339()),
         Err(e) => {
             tracing::warn!(column = col, error = %e, "plans: timestamp decode failed");
             None

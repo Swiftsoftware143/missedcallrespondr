@@ -220,7 +220,7 @@ pub(crate) async fn apply_message_status(
 ) -> Result<u64, AppError> {
     let affected = match mapped {
         Some("delivered") => {
-            let now = chrono::Utc::now().naive_utc();
+            let now = chrono::Utc::now();
             sqlx::query(
                 "UPDATE messages
                  SET status = 'delivered', sent_at = COALESCE(sent_at, $2), delivered_at = COALESCE(delivered_at, $2)
@@ -233,7 +233,7 @@ pub(crate) async fn apply_message_status(
             .rows_affected()
         }
         Some("sent") => {
-            let now = chrono::Utc::now().naive_utc();
+            let now = chrono::Utc::now();
             sqlx::query(
                 "UPDATE messages
                  SET status = 'sent', sent_at = COALESCE(sent_at, $2)
@@ -456,7 +456,7 @@ pub async fn create_message(
     };
 
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO messages (id, call_id, direction, from_number, to_number, body, status, sent_at, delivered_at, provider_message_id, tenant_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
@@ -563,7 +563,7 @@ pub(crate) async fn send_rule_sms(
     };
 
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO messages (id, call_id, direction, from_number, to_number, body, status, sent_at, delivered_at, provider_message_id, tenant_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",

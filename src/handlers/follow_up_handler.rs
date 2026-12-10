@@ -33,7 +33,7 @@ pub async fn create_follow_up(
     let tenant_id: Uuid = claims.aid;
     features::enforce_feature_limit(&state.pool, tenant_id, "max_follow_ups", "Follow Ups").await?;
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO follow_ups (id, call_id, follow_type, scheduled_at, status, notes, assigned_to, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
@@ -72,7 +72,7 @@ pub async fn update_follow_up(
             .await?
             .ok_or_else(|| AppError::NotFound("Follow-up not found".into()))?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE follow_ups SET follow_type=$1, scheduled_at=$2, completed_at=$3, status=$4, notes=$5, assigned_to=$6, updated_at=$7 WHERE id=$8",
     )

@@ -1,4 +1,4 @@
-use chrono::NaiveDateTime;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
@@ -11,7 +11,7 @@ pub struct ContactCustomField {
     pub field_type: String,
     pub is_required: bool,
     pub field_order: i32,
-    pub created_at: NaiveDateTime,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -36,8 +36,8 @@ pub struct ContactFieldValue {
     pub contact_id: Uuid,
     pub field_id: Uuid,
     pub value: Option<String>,
-    pub created_at: NaiveDateTime,
-    pub updated_at: NaiveDateTime,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -50,8 +50,8 @@ pub struct ContactWithFields {
     pub notes: Option<String>,
     pub tags: Option<Vec<String>>,
     pub tenant_id: Uuid,
-    pub created_at: NaiveDateTime,
-    pub updated_at: NaiveDateTime,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
     pub custom_fields: Vec<CustomFieldEntry>,
 }
 

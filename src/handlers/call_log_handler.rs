@@ -15,7 +15,12 @@ pub async fn list_call_logs(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<crate::models::call_log::CallLog>>, AppError> {
     let items = sqlx::query_as::<_, crate::models::call_log::CallLog>(
-        "SELECT * FROM call_logs WHERE tenant_id = $1 ORDER BY created_at DESC",
+        // `cost` is `numeric(12,2)`; sqlx has no f64 decode for NUMERIC, so the column is cast to
+        // float8 for this read — the convention src/handlers/plans_handler.rs documents. The cast is
+        // lossless for a cost stored with two decimals in the range telephony billing produces.
+        "SELECT id, caller_number, called_number, duration, disposition, \
+                cost::float8 AS cost, notes, tenant_id, created_at \
+           FROM call_logs WHERE tenant_id = $1 ORDER BY created_at DESC",
     )
     .bind(claims.aid)
     .fetch_all(&state.pool)

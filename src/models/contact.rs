@@ -1,4 +1,4 @@
-use chrono::NaiveDateTime;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::FromRow;
@@ -17,8 +17,8 @@ pub struct Contact {
     /// Arbitrary form answers carried on the capture (kanban t_19e2157f), kept verbatim.
     #[serde(default)]
     pub custom_fields: Value,
-    pub created_at: NaiveDateTime,
-    pub updated_at: NaiveDateTime,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
     // SMS consent record (card t_6f1e1587): the door that collected it, when, and whether the
     // first-message footer has already gone out. `#[serde(default)]` keeps every older SELECT
     // decodable if a column is ever missing from a projection.

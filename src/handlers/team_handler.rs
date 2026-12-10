@@ -72,7 +72,17 @@ pub async fn list_members(
     Extension(claims): Extension<Claims>,
     State(state): State<AppState>,
 ) -> Result<Json<Value>, AppError> {
-    let rows = sqlx::query_as::<_, (Uuid, String, String, String, chrono::NaiveDateTime, bool)>(
+    let rows = sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            String,
+            String,
+            String,
+            chrono::DateTime<chrono::Utc>,
+            bool,
+        ),
+    >(
         "SELECT id, name, email, role, created_at, COALESCE(password_undelivered, false) \
          FROM users \
          WHERE tenant_id = $1 ORDER BY created_at ASC, id ASC",
@@ -155,7 +165,7 @@ pub async fn invite_teammate(
     let password_hash = hash_password(&password)
         .map_err(|e| AppError::Internal(format!("could not hash the invited password: {e}")))?;
     let user_id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, tenant_id, role, created_at, updated_at) \

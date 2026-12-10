@@ -56,7 +56,7 @@ pub async fn create_custom_field(
     }
 
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let field_type = req.field_type.unwrap_or_else(|| "text".into());
     let is_required = req.is_required.unwrap_or(false);
     let field_order = req.field_order.unwrap_or(0);

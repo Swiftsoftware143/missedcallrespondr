@@ -1413,14 +1413,20 @@ pub async fn forgot_password(
             .await
             .ok();
 
-        sqlx::query("INSERT INTO password_resets (user_id, token, expires_at) VALUES ($1, $2, $3)")
-            .bind(user.id)
-            // The column holds the DIGEST, never the mailed value (security::reset_token): a
-            // database read must not be replayable as a login.
-            .bind(crate::security::reset_token::hash(&token))
-            .bind(expires_at)
-            .execute(&state.pool)
-            .await?;
+        // `tenant_id` is NOT NULL (migration 000097): a reset token belongs to the account whose
+        // user it was issued for, so the owner is written at issue time instead of left NULL.
+        sqlx::query(
+            "INSERT INTO password_resets (user_id, token, expires_at, tenant_id) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(user.id)
+        // The column holds the DIGEST, never the mailed value (security::reset_token): a
+        // database read must not be replayable as a login.
+        .bind(crate::security::reset_token::hash(&token))
+        .bind(expires_at)
+        .bind(user.tenant_id)
+        .execute(&state.pool)
+        .await?;
 
         // Send password reset email via template system
         let vars = serde_json::json!({

@@ -175,7 +175,7 @@ pub async fn portfolio_sync(
         return Err(crate::auth::signup::duplicate_account());
     }
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, tenant_id, role, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, 'company_admin', $6, $7)"
     )
@@ -500,7 +500,7 @@ pub async fn list_all_tenants(
             "id": r.try_get::<Uuid,_>("id").map(|u| u.to_string()).unwrap_or_default(),
             "name": r.try_get::<String,_>("name").unwrap_or_default(),
             "slug": r.try_get::<String,_>("slug").unwrap_or_default(),
-            "created_at": r.try_get::<chrono::NaiveDateTime,_>("created_at").map(|d| d.to_string()).unwrap_or_default(),
+            "created_at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("created_at").map(|d| d.to_string()).unwrap_or_default(),
             // TRUE => the operator has shut this workspace: sign-in answers 403 and every live
             // session is refused (2026-11-01, cron `default`). A missing column reads as OPEN
             // (unwrap_or(true)) so a query that predates it can never render a customer as
@@ -775,7 +775,7 @@ pub async fn export_tenants_csv(
         }
         let plan: Option<String> = r.try_get("plan_name").ok().flatten();
         let active: Option<bool> = r.try_get("is_active").ok().flatten();
-        let created: Option<chrono::NaiveDateTime> = r.try_get("created_at").ok();
+        let created: Option<chrono::DateTime<chrono::Utc>> = r.try_get("created_at").ok();
         let last: Option<chrono::DateTime<Utc>> = r.try_get("last_sign_in").ok().flatten();
         let protected = row_protected(&name, &slug).unwrap_or("");
         let portfolio = r

@@ -953,7 +953,7 @@ pub(crate) async fn intake_inbound_call(
     };
 
     let call_id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     sqlx::query(
         "INSERT INTO inbound_calls (id, caller_number, caller_name, called_number, call_time, disposition, tenant_id, provider, provider_call_id, created_at, updated_at)

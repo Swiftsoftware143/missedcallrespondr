@@ -179,7 +179,7 @@ async fn provision_workspace(
                 .map_err(|e| AppError::Internal(format!("Password hash error: {e}")))?
                 .to_string();
             let uid = Uuid::new_v4();
-            let now = chrono::Utc::now().naive_utc();
+            let now = chrono::Utc::now();
             sqlx::query(
                 "INSERT INTO users (id, email, password_hash, name, tenant_id, role, created_at, updated_at) \
                  VALUES ($1, $2, $3, $4, $5, 'account_owner', $6, $7)",

@@ -89,8 +89,8 @@ pub struct TwilioConfig {
     /// `TIMESTAMP` columns, like `inbound_calls` / `phone_numbers` — not `TIMESTAMPTZ`. Decoding a
     /// TIMESTAMP into `DateTime<Utc>` is a 500 at the first read (sqlx decode-type mismatch,
     /// measured on the probe DB 2026-11-29), so the naive type is the one that matches the schema.
-    pub created_at: chrono::NaiveDateTime,
-    pub updated_at: chrono::NaiveDateTime,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -673,8 +673,8 @@ pub struct TwilioNumber {
     pub is_active: bool,
     pub provider_number_sid: Option<String>,
     /// `phone_numbers.created_at/updated_at` are `TIMESTAMP` (no time zone) — see `TwilioConfig`.
-    pub created_at: chrono::NaiveDateTime,
-    pub updated_at: chrono::NaiveDateTime,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Deserialize)]

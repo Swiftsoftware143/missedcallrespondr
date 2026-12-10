@@ -64,7 +64,7 @@ pub async fn create_response_rule(
 
     features::enforce_feature_limit(&state.pool, claims.aid, "max_rules", "Response rules").await?;
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let is_active = req.is_active.unwrap_or(true);
 
     sqlx::query(
@@ -130,7 +130,7 @@ pub async fn update_response_rule(
     )?;
     validate_priority(priority)?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE response_rules SET name=$1, trigger_condition=$2, response_type=$3, response_content=$4, schedule=$5, is_active=$6, priority=$7, updated_at=$8 WHERE id=$9",
     )
@@ -209,7 +209,7 @@ pub async fn preview_response_rule(
     .fetch_all(&state.pool)
     .await?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
 
     // What a real call would have dialled. The preview box only knows the caller, so the business
     // number is resolvable only when the account holds exactly ONE active line; any other count
@@ -240,7 +240,8 @@ pub async fn preview_response_rule(
     let mut evaluated: Vec<serde_json::Value> = Vec::new();
     let mut winner: Option<serde_json::Value> = None;
     for rule in &rules {
-        let fires = crate::handlers::response_rule_eval::trigger_matches(rule, &caller, now);
+        let fires =
+            crate::handlers::response_rule_eval::trigger_matches(rule, &caller, now.naive_utc());
         let text = crate::handlers::response_rule_eval::rule_text(&rule.response_content);
         let row = serde_json::json!({
             "id": rule.id.to_string(),
@@ -263,7 +264,7 @@ pub async fn preview_response_rule(
         "caller": caller,
         // The instant this answer is about. Published so the console can say WHEN it was tested
         // instead of implying the verdict is a permanent property of the rule.
-        "evaluated_at": now.and_utc().to_rfc3339(),
+        "evaluated_at": now.to_rfc3339(),
         "rules_checked": rules.len(),
         // null => no active rule answers this caller right now; the console says so in words
         // rather than printing an empty card.

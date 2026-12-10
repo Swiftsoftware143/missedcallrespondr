@@ -33,7 +33,7 @@ pub async fn create_call(
     let tenant_id: Uuid = claims.aid;
     features::enforce_feature_limit(&state.pool, tenant_id, "max_calls", "Calls").await?;
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let call_time = req.call_time.unwrap_or(now);
     let disposition = req.disposition.unwrap_or_else(|| "missed".into());
 
@@ -133,7 +133,7 @@ pub async fn update_call(
     .await?
     .ok_or_else(|| AppError::NotFound("Call not found".into()))?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE inbound_calls SET caller_name=$1, duration=$2, disposition=$3, updated_at=$4 WHERE id=$5",
     )
@@ -217,7 +217,7 @@ pub async fn respond_to_call(
     }
 
     let follow_id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let inserted = sqlx::query(
         "INSERT INTO follow_ups (id, call_id, follow_type, scheduled_at, status, tenant_id, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
     )

@@ -213,9 +213,9 @@ pub async fn list_api_keys(
                 "id": r.get::<Uuid, _>("id"),
                 "name": r.get::<String, _>("name"),
                 "key_prefix": r.get::<String, _>("key_prefix"),
-                "created_at": r.get::<chrono::NaiveDateTime, _>("created_at"),
-                "last_used_at": r.get::<Option<chrono::NaiveDateTime>, _>("last_used_at"),
-                "revoked_at": r.get::<Option<chrono::NaiveDateTime>, _>("revoked_at"),
+                "created_at": r.get::<chrono::DateTime<chrono::Utc>, _>("created_at"),
+                "last_used_at": r.get::<Option<chrono::DateTime<chrono::Utc>>, _>("last_used_at"),
+                "revoked_at": r.get::<Option<chrono::DateTime<chrono::Utc>>, _>("revoked_at"),
                 // `false` = a key minted with no sealed copy; the plaintext is gone for good.
                 "recoverable": r.get::<bool, _>("recoverable"),
             })

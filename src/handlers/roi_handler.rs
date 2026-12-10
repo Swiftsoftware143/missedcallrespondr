@@ -52,7 +52,7 @@ pub(crate) async fn compute(
         "SELECT COUNT(*) FROM inbound_calls WHERE tenant_id = $1 AND disposition = 'missed' AND call_time >= $2",
     )
     .bind(tenant_id)
-    .bind(cutoff.naive_utc())
+    .bind(cutoff)
     .fetch_one(pool)
     .await?;
 

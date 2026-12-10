@@ -258,7 +258,7 @@ pub async fn create_account(
     })?;
 
     let user_id = Uuid::new_v4();
-    let now = Utc::now().naive_utc();
+    let now = Utc::now();
 
     // `users_email_lower_key` (and the older case-sensitive `users_email_key`) is the real guard
     // against a duplicate address (the `email_taken` above is only a fast path and cannot make the

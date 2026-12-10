@@ -34,7 +34,7 @@ pub async fn create_integration(
     features::enforce_feature_limit(&state.pool, tenant_id, "max_integrations", "Integrations")
         .await?;
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let is_active = req.is_active.unwrap_or(true);
 
     sqlx::query(
@@ -73,7 +73,7 @@ pub async fn update_integration(
     .await?
     .ok_or_else(|| AppError::NotFound("Integration not found".into()))?;
 
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     sqlx::query(
         "UPDATE integrations SET name=$1, integration_type=$2, config=$3, is_active=$4, updated_at=$5 WHERE id=$6",
     )

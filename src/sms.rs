@@ -679,7 +679,7 @@ pub async fn record_message(
     hold_until: Option<DateTime<Utc>>,
 ) -> Result<Uuid, AppError> {
     let id = Uuid::new_v4();
-    let now = chrono::Utc::now().naive_utc();
+    let now = chrono::Utc::now();
     let mark_sent = matches!(status, "queued" | "sent" | "delivered");
     sqlx::query(
         "INSERT INTO messages (id, call_id, direction, from_number, to_number, body, status,
