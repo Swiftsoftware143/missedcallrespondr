@@ -65,6 +65,25 @@ use std::net::SocketAddr;
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().init();
 
+    // ── DEPLOY GATE: prove the ROUTER GRAPH with NO database (kanban t_2659749f) ────────────────
+    //   missedcallrespondr check-routes [--self-test-overlap]
+    //
+    // axum panics WHILE CONSTRUCTING the router on an overlapping mount ("Overlapping method
+    // route") — a clean compile that restart-loops the container. Measured 2026-12-09 on a sibling
+    // app: the build panicked AFTER sqlx had applied migrations 0068-0070, so the last-good image
+    // could no longer start (sqlx refuses a schema newer than the binary: VersionMissing) and the
+    // rollback path was gone. This mode therefore runs BEFORE the first pool, BEFORE
+    // `db::run_migrations`, BEFORE `assert_tenant_isolation` and before the credential backfills: it
+    // parses config, builds the complete graph the server would serve, and exits. No listener, no
+    // worker, no query, no migration. bin/deploy-app.sh step 0f runs it a second time with
+    // DATABASE_URL pointed at an unreachable endpoint (contract marker `dbfree` in
+    // rules/bootproof/missedcallrespondr.sh), which is what structurally keeps the proof ahead of
+    // any migration.
+    if std::env::args().nth(1).as_deref() == Some("check-routes") {
+        check_routes_mode();
+        return Ok(());
+    }
+
     // ── Host-side applier mode ────────────────────────────────────────────────────────────────
     // The static marketing page + the three legal pages live on the HOST
     // (/opt/swift/nginx/www/missedcall/) and the server runs in a container with ZERO mounts for
@@ -333,6 +352,87 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+/// `missedcallrespondr check-routes [--self-test-overlap]` — build the COMPLETE router graph and exit
+/// without serving a byte (kanban t_2659749f).
+///
+/// The graph is built by the SAME two calls `main` makes (`routes::create_router(state, door)` with
+/// the door built by `mcp_door::build`), so a mount added anywhere in this app appears here too: a
+/// duplicate panics in both paths, and the deploy's boot proof (bin/deploy-app.sh step 0f,
+/// rules/bootproof/missedcallrespondr.sh) refuses an image whose graph cannot be constructed.
+///
+/// NO DATABASE, EVER. Both pools are `PgPoolOptions::connect_lazy` with `min_connections(0)`:
+/// `connect_lazy` dials nothing and opens no socket, and a non-zero `min_connections` would spawn a
+/// background dialler, so it is pinned to 0 — that is what makes the `dbfree` leg of the probe mean
+/// something (the runner re-runs this with an unreachable DSN). Nothing here executes a query, binds
+/// a listener, spawns a worker or runs a migration.
+fn check_routes_mode() {
+    // POSITIVE CONTROL, on demand. Mount one path+method twice on purpose and let axum refuse it:
+    // the probe runs this FIRST and requires a NON-ZERO exit, so a real-graph pass can never be a
+    // vacuous green from an instrument nobody has seen fire. Nothing reaches here without the
+    // explicit flag, so the server path is untouched.
+    if std::env::args().any(|a| a == "--self-test-overlap") {
+        let first: axum::Router = axum::Router::new().route(
+            "/__bootproof_overlap__",
+            axum::routing::get(|| async { "a" }),
+        );
+        let _second = first.route(
+            "/__bootproof_overlap__",
+            axum::routing::get(|| async { "b" }),
+        );
+        eprintln!("SELFTEST-DID-NOT-PANIC: axum accepted an overlapping method route");
+        std::process::exit(3);
+    }
+
+    let cfg = config::AppConfig::from_env();
+
+    let lazy = |url: &str| -> sqlx::PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .min_connections(0)
+            .connect_lazy(url)
+            .unwrap_or_else(|e| {
+                eprintln!(
+                    "check-routes: a construct-only boot still needs a parseable DATABASE_URL \
+                     (nothing is dialled): {e}"
+                );
+                std::process::exit(2);
+            })
+    };
+
+    let pool = lazy(&cfg.database_url);
+    let service_pool = lazy(&cfg.database_url);
+
+    // The door is built exactly as `main` does it: a bad tool registry must be a construction
+    // failure here too, not a customer's first 401-shaped surprise.
+    let mcp_door = match crate::mcp_door::build(
+        service_pool.clone(),
+        &crate::mcp_door::audit_path_from_env(),
+    ) {
+        Ok(door) => std::sync::Arc::new(door),
+        Err(e) => {
+            eprintln!("check-routes: the MCP door refused to build: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let app_state = state::AppState {
+        pool,
+        config: cfg.clone(),
+        workflowswift_url: std::env::var("WORKFLOWSWIFT_URL")
+            .unwrap_or_else(|_| "http://localhost:8085".into()),
+        coreswift_url: std::env::var("CORESWIFT_URL")
+            .unwrap_or_else(|_| "http://localhost:8084".into()),
+        funnelswift_url: std::env::var("FUNNELSWIFT_URL")
+            .unwrap_or_else(|_| "http://localhost:8080".into()),
+        login_throttle: crate::login_throttle::LoginThrottle::new(),
+    };
+
+    let _graph = routes::create_router(app_state, mcp_door);
+
+    println!("ROUTES-OK");
+    std::process::exit(0);
 }
 
 /// The host-side applier (`missedcallrespondr apply-site-settings`, driven by
