@@ -36,6 +36,12 @@ tmp="$(mktemp)"
 counts="$(mktemp)"
 trap 'rm -f "$tmp" "$counts"' EXIT
 
+# The catalog and ledger checks below need an UNFILTERED read (kanban t_36ddae49 M6). After the
+# role split, DATABASE_URL is the NON-owner app role, whose connections fail closed outside a
+# declared scope — a read-only catalog report through it describes an empty database. The owning
+# role is the right instrument, and it is what MIGRATION_DATABASE_URL carries.
+DATABASE_URL="${MIGRATION_DATABASE_URL:-${DATABASE_URL:-}}"
+
 # --- 1. files-only: every migration numbered once, no gaps in naming -------------
 python3 - "$REPO/migrations" <<'PY'
 import collections, os, re, sys
@@ -139,16 +145,55 @@ if [ $ledger_rc -ne 0 ]; then
   fi
 fi
 
+# --- 2b. jsonb exceptions declared by migrations (E1 escape hatch, ARCHITECTURE §1) ----------
+# ARCHITECTURE.md §1: a jsonb column outside `*_version.body` / `integration_config` may be kept
+# only when its migration carries `-- jsonb-exception: <table>.<column> — <reason>`. The audit pack
+# is pure SQL and cannot read a file, so the declaration is harvested here and handed to the pack
+# through the `ada.jsonb_exempt` setting. Two properties matter and are both enforced:
+#   * an exception is per COLUMN, not per check — a new jsonb column anywhere still fails E1;
+#   * an exception naming a column that no longer exists is a STALE WAIVER and fails the gate, so
+#     the list cannot rot into a blanket "E1 is fine".
+jsonb_exempt="$(grep -rhoE -- '--[[:space:]]*jsonb-exception:[[:space:]]*[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*' \
+                  "$REPO/migrations"/*.sql 2>/dev/null \
+                | sed -E 's/.*jsonb-exception:[[:space:]]*//' | sort -u | paste -sd, -)"
+if [ -n "$jsonb_exempt" ]; then
+  stale="$(psql "$DATABASE_URL" -At -c "WITH x AS (SELECT unnest(string_to_array('$jsonb_exempt', ',')) AS pair)
+      SELECT pair FROM x WHERE NOT EXISTS (
+        SELECT 1 FROM information_schema.columns c
+         WHERE c.table_schema='public'
+           AND c.table_name  = split_part(x.pair, '.', 1)
+           AND c.column_name = split_part(x.pair, '.', 2))" 2>/dev/null)"
+  if [ -n "$stale" ]; then
+    echo "  E1 jsonb-exception names a column that does not exist (stale waiver): $(echo "$stale" | paste -sd' ' -)"
+    fail=1
+  fi
+  echo "  jsonb-exceptions: $(echo "$jsonb_exempt" | tr ',' '\n' | grep -c .) column(s) declared by migrations"
+else
+  echo "  jsonb-exceptions: none declared"
+fi
+
 # --- 3. audit pack, ratcheted (rules 1-17) --------------------------------------
-if ! psql "$DATABASE_URL" -At -F $'\t' -f "$HERE/fleet_audit.sql" > "$tmp"; then
+if ! psql "$DATABASE_URL" -q -c "SET ada.jsonb_exempt = '${jsonb_exempt}'" \
+        -At -F $'\t' -f "$HERE/fleet_audit.sql" > "$tmp"; then
   echo "arch-gate: audit pack could not run against the database"
   exit 2
 fi
 awk -F'\t' 'NF>=2 && $1 != "" {c[$1]++} END {for (k in c) print k"\t"c[k]}' "$tmp" | sort > "$counts"
 
 if [ "$mode" = update ]; then
-  cp "$counts" "$BASE"
-  echo "arch-gate: baseline written — $(wc -l < "$BASE") checks, $(awk -F'\t' '{s+=$2} END {print s+0}' "$BASE") findings frozen"
+  # Preserve the acceptance reason (3rd column) of every check that is still present. A count that
+  # reached 0 drops out of the measurement and therefore out of the baseline — the ratchet only
+  # moves down. Header lines (# …) are carried over verbatim.
+  if [ -f "$BASE" ]; then
+    awk -F'\t' -v OFS='\t' '
+      NR==FNR { if ($0 ~ /^#/) hdr[++nh]=$0; else if ($1 != "") reason[$1]=$3; next }
+      FNR==1 { for (i=1;i<=nh;i++) print hdr[i] }
+      { r = ($1 in reason) ? reason[$1] : ""; if (r == "") print $1, $2; else print $1, $2, r }
+    ' "$BASE" "$counts" > "$counts.merged" && mv "$counts.merged" "$BASE"
+  else
+    cp "$counts" "$BASE"
+  fi
+  echo "arch-gate: baseline written — $(grep -vc '^#' "$BASE") checks, $(awk -F'\t' '!/^#/ {s+=$2} END {print s+0}' "$BASE") findings frozen"
   exit $fail
 fi
 

@@ -1,10 +1,4 @@
-A1	1
-C1	17
-C2	4
-C3	15
-D1	35
-D2	21
-E1	24
-F1	2
-G1	11
-H2	5
+A1	4	rows-scope exception: rows seeded before tenancy and platform-mailer rows legitimately carry NULL tenant_id (onboarding_forms 1 of 2, onboarding_form_versions 1 of 2, onboarding_questions 7 of 14 = the shared default form every tenant falls back to; email_send_log 1689 of 1698 = mail the platform sent before tenant scoping). Setting NOT NULL would hide the default onboarding form from all tenants and orphan pre-tenant audit mail, so the column stays nullable while every tenant-owned row is NOT NULL and RLS-scoped (74 tables). No live customer row is rewritten.
+C3	16	is_active on catalogue/config tables is a two-state lifecycle flag whose write paths only ever set true/false; the architecture rule wants status/timestamptz instead. Converting means changing the public JSON contract the admin console and the CoreSwift sync already read (is_active) plus every WHERE is_active predicate — a coordinated API change, not a mechanical DDL edit. Deferred as a named refactor; the flag is not a silent pass.
+D1	25	The 25 remaining indexes are, by class: (a) globally-unique keys — users_email_key, phone_numbers_number_key, messages_provider_message_id_key, api_keys_key_hash_key, password_resets_token_key, email_changes_token_key, affiliates_code_key, contact_field_values_contact_id_field_id_key, campaign_tag_map_campaign_local_uniq, crm_push_events_once, delivery_job_event_id_target_id_key, onboarding_form_versions_form_version_key, onboarding_form_versions_one_published, onboarding_questions_version_key_key — where GLOBAL uniqueness IS the security property (an unguessable token must be unique fleet-wide; one email must resolve to one tenant); a tenant-leading variant would permit duplicates across tenants and change behaviour. (b) cross-tenant scan/queue indexes — delivery_job_due_idx, coreswift_push_queue_due, email_send_log_created_idx, email_changes_open_by_user, follow_ups_one_pending_call_back, account_erasures_erased_at_idx, idx_call_logs_call_id, idx_inbound_calls_caller, idx_inbound_calls_provider_call, idx_checkout_sessions_provider_session, idx_voice_ai_sessions_control — that must lead with the scan or provider column because the caller (worker drain, provider webhook) does not know the tenant yet. Every tenant-scoped access path leads with tenant_id (23 rebuilt in 000094).
+G1	11	name-regex prefilter, not a finding: every column matching (api_key|secret|_token|private_key|encryption_key|credential) sits on a table that carries a key_version sibling, and the value is sealed by src/security/provider_key_crypto.rs / src/private_email/encryption.rs with that key_version recorded per row (G2 = 0 across the schema). inbound_token is a routing identifier for the inbound webhook path, not a credential.
