@@ -9,6 +9,49 @@ use crate::config::Claims;
 use crate::error::{ApiResult, AppError};
 use crate::state::AppState;
 
+/// ── THE RECIPIENT GATE (CEO, 2026-12-10) ───────────────────────────────────────────────────────
+///
+/// The TRANSACTIONAL mail layer already withholds the fleet-harness / reserved address class
+/// (`crate::security::probe_addr::harness_domain`, called at `crate::email`'s chokepoint), but the
+/// PRIVATE INBOX had no guard at all: a person composing mail could address `someone@example.invalid`,
+/// `x@test`, `someone@swiftsoftware.dev` or a `realcustomer-…@swiftsoftware.com` probe and the relay
+/// took it. A hard bounce (550) is charged against the sending domain every company on this relay
+/// shares, so one careless compose degrades real customers' deliverability.
+///
+/// DELIBERATELY A REFUSAL, NOT A SILENT SUPPRESSION: the customer path is a human watching a modal,
+/// and withholding the send without a word would read as "sent". `AppError::Validation` is 422 —
+/// a 4xx the edge passes through verbatim — carrying the sentence the compose modal prints
+/// (`mail.js` renders `data.error` into `#cErr`).
+///
+/// `*.local` is deliberately NOT covered: the content harnesses point the provider at a local SMTP
+/// sink and read the message off the wire, so silencing that class would delete the only end-to-end
+/// proof that a send still works (`harness_domain` matches only the named fleet domains and the
+/// RFC-2606 names, never a bare `.local`).
+fn undeliverable_recipient<'a, I>(addrs: I) -> Option<AppError>
+where
+    I: IntoIterator<Item = &'a str>,
+{
+    for addr in addrs {
+        let addr = addr.trim();
+        if addr.is_empty() {
+            continue;
+        }
+        if let Some(domain) = crate::security::probe_addr::harness_domain(addr) {
+            tracing::info!(
+                to = %addr,
+                domain = %domain,
+                "private-email send refused: recipient is a fleet harness / reserved address"
+            );
+            return Some(AppError::Validation(format!(
+                "That address cannot receive mail — nothing was sent. '{}' is a reserved test \
+                 address (the '{}' domain can never accept mail).",
+                addr, domain
+            )));
+        }
+    }
+    None
+}
+
 /// The ONE place mail leaves this account.
 ///
 /// Every sender funnels here — `POST /send`, the reply arm of the inbox, and (later) automation —
@@ -29,6 +72,18 @@ pub async fn deliver(
     in_reply_to: Option<&str>,
     include_signature: bool,
 ) -> Result<Option<String>, AppError> {
+    // ── REFUSE A RECIPIENT THAT CAN NEVER RECEIVE MAIL, BEFORE ANY WORK ───────────────────────
+    // First statement in the ONE chokepoint, ahead of the mailbox lookup and long before the
+    // provider call: a reserved address costs no DB round-trip, no provider attempt, no bounce on
+    // the shared sending domain. To, Cc and Bcc are all relayed, so all three are checked.
+    if let Some(refusal) = undeliverable_recipient(
+        std::iter::once(to)
+            .chain(cc.iter().map(String::as_str))
+            .chain(bcc.iter().map(String::as_str)),
+    ) {
+        return Err(refusal);
+    }
+
     let mailbox = sqlx::query_as::<_, PrivateEmailBox>(
         "SELECT * FROM private_email_boxes WHERE tenant_id = $1 AND email_address = $2 AND status = 'active'",
     )
@@ -476,4 +531,67 @@ fn html_to_text(html: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'");
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod recipient_gate_tests {
+    use super::*;
+
+    /// The class the CEO measured as unguarded on the private inbox: RFC-2606 names, the reserved
+    /// TLDs, and the fleet's own harness domains (whole domain), plus a probe LOCAL PART at a brand
+    /// domain. Every one of them can only ever hard-bounce.
+    #[test]
+    fn a_recipient_that_can_never_receive_mail_is_refused_with_the_sentence_the_modal_prints() {
+        for addr in [
+            "someone@example.invalid",
+            "someone@example.com",
+            "someone@test",
+            "someone@swiftsoftware.dev",
+            "probe@mail.swiftsoftware.net",
+            "realcustomer-1791234567@swiftsoftware.com",
+            "  spaced@example.org  ",
+        ] {
+            let refusal = undeliverable_recipient([addr])
+                .unwrap_or_else(|| panic!("{addr} must be refused before the provider call"));
+            let sentence = refusal.to_string();
+            assert!(
+                sentence.contains("That address cannot receive mail — nothing was sent"),
+                "the composer must read the refusal, got: {sentence}"
+            );
+            assert!(
+                matches!(refusal, AppError::Validation(_)),
+                "{addr} must answer 422 so the edge passes the JSON body through"
+            );
+        }
+    }
+
+    /// Cc and Bcc are relayed too, so a reserved address hidden in either is the same bounce.
+    #[test]
+    fn a_reserved_cc_or_bcc_is_refused_even_when_the_to_is_real() {
+        assert!(
+            undeliverable_recipient(["customer@gmail.com", "someone@example.invalid"]).is_some()
+        );
+        assert!(
+            undeliverable_recipient(["customer@gmail.com", "customer@gmail.com", "x@test"])
+                .is_some()
+        );
+    }
+
+    /// A real customer address and the LOCAL SMTP SINK harness must keep sending: `*.local` is the
+    /// only end-to-end proof that mail still leaves, so it is never suppressed here.
+    #[test]
+    fn a_real_address_and_the_local_sink_are_allowed_through() {
+        for addr in [
+            "customer@gmail.com",
+            "owner@swiftsoftware.com",
+            "sink@harness.local",
+            "sink@probe.missedcallrespondr.local",
+            "",
+        ] {
+            assert!(
+                undeliverable_recipient([addr]).is_none(),
+                "{addr} must be allowed to reach the provider"
+            );
+        }
+    }
 }
