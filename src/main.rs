@@ -7,6 +7,7 @@ mod activity;
 mod auth;
 mod billing_instructions;
 mod body_deadline;
+mod booking;
 mod branding;
 mod compliance;
 mod compliance_events;

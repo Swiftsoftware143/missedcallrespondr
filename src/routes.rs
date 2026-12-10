@@ -242,6 +242,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // `auth::route_policy.rs` pins the exact `.route(` literal count of this file; the module
         // declares its own routes and this line names only the prefix.
         .nest("/api/v1/sms", crate::handlers::sms_handler::router())
+        // The booking settings + conversation audit (card t_1c2d2314): the calendar catalogue the
+        // picker renders, the workspace default, the per-campaign calendar, and the conversations
+        // CoreSwift actually booked. Nested for the same reason as the SMS door above — the census
+        // in `auth::route_policy.rs` pins this file's `.route(` literals.
+        .nest(
+            "/api/v1/booking",
+            crate::handlers::booking_handler::router(),
+        )
         // The onboarding questionnaire (card t_62537e2a). Nested for the same reason as the SMS
         // door: the admin edits the QUESTIONS as data and the customer wizard follows, so the
         // routes are their own module and this line names only the prefix (the route_policy census

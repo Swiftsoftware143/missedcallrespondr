@@ -3,7 +3,7 @@
 import { h, render, html, useState, useEffect, S, API, viewState, renderApp, setRenderApp, loadMe, loadFollowUpDue, loadTicketOpen, utcIso, utcDate, utcStamp, plural, creditCell, showUpgradePrompt, PLATFORM_ADMIN_ROLES, TENANT_APP, feedbackToast, openFeedbackModal } from './core.js';
 
 const CoreIntegration = () => {
-  const st = viewState('core', { status: null, lists: [], listsErr: null, campaigns: [], checked: false, keyIn: '', busy: null, msg: null, hubSync: null, syncBusy: false, syncMsg: null });
+  const st = viewState('core', { status: null, lists: [], listsErr: null, campaigns: [], checked: false, keyIn: '', busy: null, msg: null, hubSync: null, syncBusy: false, syncMsg: null, bookCals: [], bookWs: '', bookUpgrade: '', bookErr: null, bookConnected: false, bookCamp: {}, bookBusy: null, bookMsg: null });
   const load = async () => {
     try { const s = await API.get('/integrations/coreswift/status'); st.status = s;
       // The workspace's lead-sync switch (kanban t_92edf064): the same document every capture door
@@ -19,6 +19,25 @@ const CoreIntegration = () => {
     try { const l = await API.get('/integrations/coreswift/lists'); st.lists = (l && l.lists) || (Array.isArray(l) ? l : []); st.listsErr = null; }
     catch(e) { st.lists = []; st.listsErr = (e && e.message) || 'Could not load your CoreSwift lists.'; }
     try { const c = await API.get('/campaigns'); st.campaigns = Array.isArray(c) ? c : []; } catch(e) { console.error(e); }
+    /* The booking calendar (kanban t_1c2d2314): the picker is a DROPDOWN fed by CoreSwift's own
+       catalogue, never a free-text slug — a slug typed by hand is a slot the bot will offer into a
+       calendar that does not exist. The catalogue is also the only place CoreSwift says whether the
+       owner's external calendar is mirrored; when it is not, an opening can be double-booked, so the
+       option says so instead of quietly promising a time. */
+    try {
+      const b = await API.get('/booking/workspace');
+      const cat = (b && b.catalogue) || {};
+      st.bookCals = cat.calendars || []; st.bookConnected = !!cat.connected;
+      st.bookErr = cat.error || null; st.bookUpgrade = cat.upgrade_hint || '';
+      st.bookWs = (b && b.calendar && b.calendar.calendar_id) || '';
+    } catch(e) { st.bookCals = []; st.bookConnected = false; st.bookErr = (e && e.message) || 'Could not load the CoreSwift calendar list.'; }
+    /* Each campaign may target a different service's calendar, so the current choice is read per
+       campaign rather than inferred from the workspace default. */
+    st.bookCamp = {};
+    await Promise.all((st.campaigns || []).slice(0, 100).map(async c => {
+      try { const r = await API.get('/booking/campaigns/' + c.id); st.bookCamp[c.id] = (r && r.calendar && r.calendar.calendar_id) || ''; }
+      catch(e) { st.bookCamp[c.id] = ''; }
+    }));
     st.checked = true; renderApp(); };
   if (!st._loaded) { st._loaded = true; load(); }
   // kanban cron-20261015: this screen told the operator to store the key under "Settings ->
@@ -76,6 +95,26 @@ const CoreIntegration = () => {
     } catch (e) { st.syncMsg = { ok: false, text: 'Could not save: ' + ((e && e.message) || 'unknown error') }; }
     st.syncBusy = false; renderApp();
   };
+  const saveWorkspaceCal = async () => {
+    st.bookBusy = 'ws'; st.bookMsg = null; renderApp();
+    try {
+      const r = await API.put('/booking/workspace', { calendar_id: st.bookWs || '' });
+      const cal = r && r.calendar;
+      st.bookMsg = { ok: true, text: cal ? 'Workspace calendar saved: ' + (cal.calendar_name || cal.calendar_slug) + '. Texts now offer real openings.' : 'No calendar — replies send the booking link only.' };
+      await load();
+    } catch (e) { st.bookMsg = { ok: false, text: 'Could not save: ' + ((e && e.message) || 'unknown error') }; }
+    st.bookBusy = null; renderApp();
+  };
+  const saveCampaignCal = async (id) => {
+    st.bookBusy = 'c' + id; st.bookMsg = null; renderApp();
+    try {
+      await API.put('/booking/campaigns/' + id, { calendar_id: (st.bookCamp || {})[id] || '' });
+      st.bookMsg = { ok: true, text: 'Campaign calendar saved.' };
+      await load();
+    } catch (e) { st.bookMsg = { ok: false, text: 'Could not save: ' + ((e && e.message) || 'unknown error') }; }
+    st.bookBusy = null; renderApp();
+  };
+  const calOptions = () => html`<option value="">No calendar — send the booking link only</option>${(st.bookCals || []).map(c => html`<option value=${c.id}>${(c.name || c.slug) + ' — ' + (c.duration_min || '?') + ' min — ' + (c.timezone || '?') + (c.external_calendar_connected ? '' : ' ⚠ external calendar not mirrored, real times withheld')}</option>`)}`;
   return html`<div>
     <h2 class="text-xl font-bold mb-4">CoreSwift Integration</h2>
     ${!st.checked ? html`<p class="text-gray-500 text-sm">Checking...</p>` : html`
@@ -130,6 +169,32 @@ const CoreIntegration = () => {
         </div>
       </div>
     </div>` : ''}
+    <div class="card mb-4" id="booking-calendar-card">
+      <h3 class="font-semibold mb-2">Booking calendar — real times in the text conversation</h3>
+      <p class="text-sm text-gray-500 mb-3">Choose the calendar the message bot books into. With one chosen, a texted conversation asks <em>what day works best</em> and answers with the openings CoreSwift actually has, then books the one the caller picks. With none chosen, the bot sends your booking link instead — exactly as it does today.</p>
+      ${!st.bookConnected
+        ? html`<p class="text-sm text-amber-700">${st.bookErr || 'CoreSwift is not connected yet.'}</p><p class="text-xs text-gray-500 mt-1">${st.bookUpgrade || 'Connect CoreSwift to offer real times instead of a link.'}</p>`
+        : html`<div class="space-y-3" style="max-width:620px">
+        <div>
+          <label class="text-sm font-medium block mb-1" for="booking-ws-cal">Workspace default calendar</label>
+          <select class="input" id="booking-ws-cal" aria-label="Workspace default booking calendar" value=${st.bookWs || ''} onChange=${e => { st.bookWs = e.target.value; renderApp(); }}>${calOptions()}</select>
+          <p class="text-xs text-gray-400 mt-1">A campaign with no calendar of its own books here.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <button class="btn btn-sm" id="booking-ws-save" disabled=${st.bookBusy === 'ws' || !(st.bookCals || []).length} onClick=${saveWorkspaceCal}>${st.bookBusy === 'ws' ? 'Saving...' : 'Save calendar'}</button>
+          ${(st.bookCals || []).length === 0 ? html`<span class="text-xs text-amber-700">CoreSwift returned no bookable calendars${st.bookErr ? ' (' + st.bookErr + ')' : ''}.</span>` : ''}
+        </div>
+      </div>`}
+      ${st.bookMsg ? html`<p class="text-xs mt-2 ${st.bookMsg.ok ? 'text-green-700' : 'text-amber-700'}">${st.bookMsg.text}</p>` : ''}
+      ${st.bookConnected && (st.campaigns || []).length > 0 ? html`<div class="mt-4">
+        <h4 class="font-semibold text-sm mb-2">Per campaign (a business has one calendar per service)</h4>
+        <table class="table"><thead><tr><th>Campaign</th><th>Calendar</th><th></th></tr></thead><tbody>${st.campaigns.map(c => html`<tr>
+          <td class="font-medium">${c.name || '-'}</td>
+          <td><select class="input" id=${'booking-cam-' + c.id} aria-label=${'Booking calendar for ' + (c.name || 'campaign')} value=${(st.bookCamp || {})[c.id] || ''} onChange=${e => { st.bookCamp[c.id] = e.target.value; renderApp(); }}>${calOptions()}</select></td>
+          <td><button class="btn btn-sm btn-outline" id=${'booking-cam-save-' + c.id} disabled=${st.bookBusy === 'c' + c.id} onClick=${() => saveCampaignCal(c.id)}>${st.bookBusy === 'c' + c.id ? 'Saving...' : 'Save'}</button></td>
+        </tr>`)}</tbody></table>
+      </div>` : ''}
+    </div>
     <div class="card">
       <h3 class="font-semibold mb-2">Campaign → CoreSwift List</h3>
       <p class="text-sm text-gray-500 mb-2">Leads that carry a campaign's linked tag are pushed to that campaign's own list (via CoreSwift contact sync) and appear under the campaign's list view.</p>

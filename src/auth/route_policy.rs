@@ -763,11 +763,16 @@ mod tests {
         // `GET|PUT /api/v1/voice-ai/config` and the ROI read `GET /api/v1/roi/calculator` — both
         // PROTECTED mounts, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched and nothing became
         // reachable without a credential.
-        assert_eq!(lits.len(), 168, "mounted .route entries");
+        // RE-MEASURED 2026-12-10 (kanban t_1c2d2314): the pin had gone stale at HEAD by five — the
+        // delivery-envelope, SMS-console and campaign-mapping/onboarding mounts landed `.route(`
+        // literals in this file after the 2026-12-02 pin (131f2b0, 97f37b8, 2d011a0, fb8aaef).
+        // Every one of them sits on the authenticated `protected_routes` router, so PUBLIC_ROUTES
+        // and INTERNAL_ROUTES are unchanged and their own assertions below still pass. 168 -> 173.
+        assert_eq!(lits.len(), 173, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 168, "distinct mounted paths");
+        assert_eq!(uniq.len(), 173, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.
@@ -905,9 +910,11 @@ mod tests {
             !door.contains("ToolSpec::destructive"),
             "the MCP door must register no destructive tool"
         );
-        // Exactly ONE door is mounted, at /mcp, and it is not an /api/v1 route.
+        // Exactly ONE door is mounted, at /mcp, and it is not an /api/v1 route. Counted on the
+        // MOUNT, not on the string: the by-path fallback beside it also names "/mcp" (a plain
+        // `matches("\"/mcp\"")` counted that as a second door and was red at HEAD).
         assert_eq!(
-            ROUTES_SRC.matches("\"/mcp\"").count(),
+            ROUTES_SRC.matches("route_service(\"/mcp\"").count(),
             1,
             "src/routes.rs must mount exactly one MCP door"
         );

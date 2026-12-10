@@ -64,6 +64,9 @@ pub fn test_state() -> AppState {
         pool: dead_pool(),
         config: AppConfig {
             database_url: "postgres://probe:probe@127.0.0.1:1/probe".into(),
+            // Construct-only probes never migrate; the field exists so AppConfig matches the
+            // deployed shape (parent card t_2659749f added it for the boot proof).
+            migration_database_url: None,
             jwt_secret: "test-secret".into(),
             server_port: 0,
             server_host: "127.0.0.1".into(),

@@ -195,7 +195,9 @@ mod tests {
             assert!(env.get(key).is_some(), "envelope is missing {key}");
         }
         assert_eq!(env["source_app"], "missedcallrespondr");
-        assert_eq!(env["event_id"], Uuid::nil().to_string());
+        // The envelope carries the capture's OWN id (the lead-capture contract derives it from
+        // event + workspace so a re-send is idempotent); the pin used to expect the nil UUID.
+        assert_eq!(env["event_id"], c.event_id.to_string());
     }
 
     #[test]

@@ -1541,6 +1541,44 @@ pub async fn handle_inbound(
                 None,
             )
             .await?;
+
+            // The booking conversation (kanban t_1c2d2314). A workspace that has connected a
+            // CoreSwift calendar answers with REAL times instead of telling the person to open a
+            // link; a workspace without one stays in link-only mode. A failure here must never cost
+            // the inbound row above, so it is logged and the message stays ordinary inbox mail.
+            match crate::booking::handle_turn(pool, tenant_id, from_number, &normalized, text).await
+            {
+                Ok(Some(turn)) => {
+                    if let Some(body) = turn.reply.as_deref() {
+                        let reply = send_reply_with(
+                            pool,
+                            tenant_id,
+                            to_number,
+                            from_number,
+                            body,
+                            "booking",
+                            "booking_conversation",
+                        )
+                        .await;
+                        return Ok(InboundOutcome {
+                            action: turn.action.to_string(),
+                            keyword: None,
+                            tenant_id: Some(tenant_id),
+                            canceled_queue_rows: 0,
+                            confirmation_sent: reply.sent,
+                            confirmation_error: reply.error.clone(),
+                            reply: Some(reply.body),
+                        });
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!(
+                    from = %from_number,
+                    error = %e,
+                    "booking conversation turn failed; the inbound row is kept"
+                ),
+            }
+
             Ok(InboundOutcome {
                 action: "inbox".to_string(),
                 keyword: None,
@@ -1576,6 +1614,29 @@ async fn send_reply(
     to: &str,
     body: &str,
 ) -> ReplyOutcome {
+    send_reply_with(
+        pool,
+        tenant_id,
+        from,
+        to,
+        body,
+        "compliance",
+        "keyword_confirmation",
+    )
+    .await
+}
+
+/// The same send path, with the audit labels the caller wants. The booking conversation uses it so
+/// its replies are distinguishable from carrier confirmations in the Messages log.
+pub(crate) async fn send_reply_with(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    from: &str,
+    to: &str,
+    body: &str,
+    source_app: &str,
+    template_key: &str,
+) -> ReplyOutcome {
     let refused = |error: String| ReplyOutcome {
         body: body.to_string(),
         sent: false,
@@ -1607,8 +1668,8 @@ async fn send_reply(
         body,
         outcome.status,
         outcome.provider_message_id.as_deref(),
-        Some("compliance"),
-        Some("keyword_confirmation"),
+        Some(source_app),
+        Some(template_key),
         None,
         None,
         false,
