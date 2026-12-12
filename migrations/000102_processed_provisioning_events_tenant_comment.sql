@@ -1,0 +1,16 @@
+-- 000102 — document WHY processed_provisioning_events.tenant_id is nullable.
+--
+-- The receiver CLAIMS an event id before it mints the account: the idempotency claim row is
+-- committed first (so two concurrent senders cannot double-mint), which means the claim row
+-- legitimately has no tenant at INSERT time. The tenant is written when the account, or the
+-- existing-account outcome, is known.
+--
+-- Two gates read that fact and both need it to be DURABLE, not just written in a baseline file:
+--   * the app's boot gate refuses any nullable tenant_id whose column has no COMMENT (db.rs,
+--     "nullable tenant_id with no documented reason"), which made the deployed image refuse to
+--     serve until this comment existed;
+--   * the arch gate records it as the A1 row for this table.
+--
+-- Additive and idempotent: COMMENT ON COLUMN rewrites only catalog metadata and can be re-applied
+-- without touching a row. Findable by the from-zero builder, so a fresh database boots.
+COMMENT ON COLUMN processed_provisioning_events.tenant_id IS 'NULL until the account exists: the idempotency claim row is inserted before the account is minted, so an event id is claimed without a tenant (affiliate provisioning receiver; arch A1 finding, kanban t_c42be5e0).';
