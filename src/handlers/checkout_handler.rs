@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::checkout_rails::{self, Offer, Rail};
 use crate::config::Claims;
 use crate::email;
 use crate::error::AppError;
@@ -368,6 +369,110 @@ async fn active_provider_types(pool: &sqlx::PgPool) -> Result<Vec<String>, sqlx:
     .await
 }
 
+/// WHICH RAILS THIS INSTALL CAN ACTUALLY TAKE MONEY ON, right now.
+///
+/// A `payment_providers` row is not enough: the row must also carry a usable credential, because a
+/// rail is "offered" only if pressing its button would reach a processor that can charge. That is
+/// the whole gate behind ARCHITECTURE 4.17's "do not ship a card button that cannot take money" —
+/// and, symmetrically, PayPal is not quoted at list while it is the ONLY rail, because a 5% rise
+/// with no cheaper way to pay is a price rise, not a discount.
+///
+/// The rail is derived from the provider SLOT, never from its brand: every configured processor
+/// that is not the PayPal slot puts card money on the card rail.
+async fn offered_rails(pool: &sqlx::PgPool) -> Result<Offer, sqlx::Error> {
+    let mut offer = Offer::default();
+    for provider_type in active_provider_types(pool).await? {
+        let usable = matches!(
+            get_active_provider(pool, &provider_type).await,
+            Ok(Some(p)) if !p["api_key"].as_str().unwrap_or("").trim().is_empty()
+        );
+        if !usable {
+            continue;
+        }
+        if provider_type == "paypal" {
+            offer.paypal = true;
+        } else {
+            offer.card = true;
+        }
+    }
+    Ok(offer)
+}
+
+/// The processor a CARD sale rides: the plan's own choice when it names one that can charge,
+/// otherwise the single armed card processor. Several armed with nothing to choose between them
+/// answers `None` — the sale refuses rather than guessing which account the money should reach.
+async fn card_provider_for(
+    pool: &sqlx::PgPool,
+    plan_id: Option<Uuid>,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut usable: Vec<String> = Vec::new();
+    for provider_type in active_provider_types(pool).await? {
+        if provider_type == "paypal" {
+            continue;
+        }
+        if matches!(
+            get_active_provider(pool, &provider_type).await,
+            Ok(Some(p)) if !p["api_key"].as_str().unwrap_or("").trim().is_empty()
+        ) {
+            usable.push(provider_type);
+        }
+    }
+    if usable.len() == 1 {
+        return Ok(usable.pop());
+    }
+    if usable.is_empty() {
+        return Ok(None);
+    }
+    if let Some(pid) = plan_id {
+        let named: Option<String> = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT payment_provider FROM plans WHERE id = $1",
+        )
+        .bind(pid)
+        .fetch_optional(pool)
+        .await?
+        .flatten();
+        if let Some(named) = named.filter(|n| usable.contains(n)) {
+            return Ok(Some(named));
+        }
+    }
+    Ok(None)
+}
+
+/// WHICH RAIL THE BUYER CHOSE — or the refusal that says one must be chosen.
+///
+/// No cookie, no remembered preference, no default: on a two-rail till a purchase that does not say
+/// how it is paying is refused in words, before anything is created. On a single-rail install the
+/// one rail is implied (there is nothing to choose), and naming the other one is refused rather
+/// than silently re-routed to a processor that cannot take it.
+fn resolve_rail(req: &Value, offer: Offer) -> Result<Option<Rail>, AppError> {
+    const CHOOSE: &str = "Choose how you are paying — by card, or with PayPal — then try again. \
+                          Nothing was charged.";
+    let raw = req
+        .get("rail")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let named = Rail::parse(raw);
+    if !raw.is_empty() && named.is_none() {
+        // A processor name is not a way to pay, and neither is anything else invented.
+        return Err(AppError::BadRequest(CHOOSE.into()));
+    }
+    if offer.dual() {
+        return named
+            .map(Some)
+            .ok_or_else(|| AppError::BadRequest(CHOOSE.into()));
+    }
+    match named {
+        Some(rail) if offer.offered().contains(&rail) => Ok(Some(rail)),
+        Some(_) => Err(AppError::BadRequest(
+            "That way of paying is not open on this install right now, so nothing was charged. \
+             Use the way of paying shown on the Plans screen."
+                .into(),
+        )),
+        None => Ok(offer.single()),
+    }
+}
+
 /// Get active payment provider configuration
 async fn get_active_provider(
     pool: &sqlx::PgPool,
@@ -604,6 +709,40 @@ pub async fn checkout_status(
         "request"
     };
 
+    // TWO RAILS AT THE TILL (ARCHITECTURE 4.17). Which ways of paying can take money on this install
+    // right now, the pinned customer-facing sentence, and every sellable tier's two prices as
+    // ready-to-print lines. The console prints these strings verbatim, so a page cannot word the
+    // discount differently from the server — and no gateway name appears in any of them.
+    let offer = offered_rails(&state.pool).await.unwrap_or_default();
+    let rail_rows = sqlx::query(
+        "SELECT slug, round(COALESCE(price_monthly, 0) * 100)::bigint AS monthly_cents \
+           FROM plans WHERE is_active = true \
+          ORDER BY price_monthly ASC NULLS LAST, name ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let rail_prices: Vec<Value> = rail_rows
+        .iter()
+        .map(|r| {
+            let monthly = r.try_get::<i64, _>("monthly_cents").unwrap_or(0);
+            let card = checkout_rails::sale(Rail::Card, monthly, offer);
+            let paypal = checkout_rails::sale(Rail::Paypal, monthly, offer);
+            let (card_line, list_line) = checkout_rails::rail_lines(Rail::Card, &card);
+            json!({
+                "slug": r.try_get::<String, _>("slug").unwrap_or_default(),
+                "monthly_cents": monthly,
+                "card_cents": card.charged_cents,
+                "list_cents": card.list_cents,
+                "discount_cents": card.discount_cents,
+                "paypal_cents": paypal.charged_cents,
+                // What the two buttons say, exactly. The page shows these, it does not build them.
+                "card_line": card_line,
+                "list_line": list_line,
+                "paypal_line": checkout_rails::rail_lines(Rail::Paypal, &paypal).0,
+            })
+        })
+        .collect();
+
     Ok(Json(json!({
         "configured": configured,
         "reason": reason,
@@ -614,6 +753,17 @@ pub async fn checkout_status(
         "sellable_links": sellable_links,
         // A sale can complete on either arm `create_checkout_session` implements.
         "can_purchase": can_purchase,
+        // THE TWO RAILS: offered only where the button can actually take money. With one rail the
+        // till quotes a single price (today's) and these lines carry no discount copy.
+        "rails": {
+            "card": offer.card,
+            "paypal": offer.paypal,
+            "dual": offer.dual(),
+            "card_button": checkout_rails::CARD_BUTTON,
+            "paypal_button": checkout_rails::PAYPAL_BUTTON,
+            "discount_copy": if offer.dual() { checkout_rails::CARD_DISCOUNT_COPY } else { "" },
+        },
+        "rail_prices": rail_prices,
         // HOW TO PAY (2026-11-16). With no provider row the till answers `request`, so a press files
         // a plan request — and until this field existed nothing in the product told the buyer where
         // to send the money. The operator's own words, empty when he has written none (feature off).
@@ -742,48 +892,98 @@ pub async fn create_checkout_session(
     // the caller's amount: this route sells nothing else here, and inventing a price for those
     // would be the same mistake in reverse. A tier with NO price is left to the ladder below, which
     // already answers that case in its own words.
+    // ── THE RAIL IS CHOSEN AT THE TILL (ARCHITECTURE 4.17) ──────────────────────────────────────
+    // Nothing is remembered and nothing is defaulted. The rails this install may offer are the ones
+    // that can take money right now; with both armed the buyer picks one on every purchase.
+    let offer = offered_rails(&state.pool).await?;
+    let rail = resolve_rail(&req, offer)?;
+    // What the chosen rail charges, computed below from the catalogue. `None` means the purchase
+    // carries no catalogue price of its own (not a plan), so the caller's amount stands.
+    let mut sale_prices: Option<checkout_rails::Prices> = None;
+
     if purchasable_type == "plan" {
         if let Some(pid) = requested_plan_id {
-            let catalogue: Option<(String, f64, f64)> = sqlx::query_as(
-                "SELECT name, price_monthly::float8, price_yearly::float8 FROM plans WHERE id = $1",
+            // CENTS, straight out of the NUMERIC column, so the plan price never passes through a
+            // binary float on its way to a charge, a list price or a discount.
+            let catalogue: Option<(String, i64, i64)> = sqlx::query_as(
+                "SELECT name, round(COALESCE(price_monthly, 0) * 100)::bigint, \
+                        round(COALESCE(price_yearly, 0) * 100)::bigint \
+                   FROM plans WHERE id = $1",
             )
             .bind(pid)
             .fetch_optional(&state.pool)
             .await?;
-            if let Some((plan_name, monthly, yearly)) = catalogue {
-                let near = |p: f64| p.is_finite() && p > 0.0 && (amount - p).abs() <= 0.005;
+            if let Some((plan_name, monthly_cents, yearly_cents)) = catalogue {
+                // The amounts a catalogue figure can legitimately arrive as at the till: today's
+                // price (what the card rail charges) and — only when both rails are on offer — the
+                // list price (what PayPal charges).
+                let accepted = |cents: i64| -> Vec<i64> {
+                    let p = checkout_rails::sale(rail.unwrap_or(Rail::Card), cents, offer);
+                    if offer.dual() {
+                        vec![p.charged_cents, p.list_cents]
+                    } else {
+                        vec![p.charged_cents]
+                    }
+                };
+                let near_any = |cents: i64| {
+                    accepted(cents)
+                        .iter()
+                        .any(|c| (amount - *c as f64 / 100.0).abs() <= 0.005)
+                };
                 // The TERM decides which catalogue figure the amount is judged against. A yearly ask
                 // is priced from `price_yearly` and refused by name when the tier carries none — the
                 // buyer is never sold a year at the monthly rate, and never at a rate they typed.
-                let (term_price, term_label, other_price, other_label) =
+                let (term_cents, term_label, other_cents, other_label) =
                     if billing_cycle == "yearly" {
-                        (yearly, "a year", monthly, "a month")
+                        (yearly_cents, "a year", monthly_cents, "a month")
                     } else {
-                        (monthly, "a month", yearly, "a year")
+                        (monthly_cents, "a month", yearly_cents, "a year")
                     };
-                if term_price > 0.0 {
-                    if !near(term_price) {
+                if term_cents > 0 {
+                    let prices =
+                        checkout_rails::sale(rail.unwrap_or(Rail::Card), term_cents, offer);
+                    if !near_any(term_cents) {
+                        // The refusal names BOTH prices when both are on offer, so a buyer who sent
+                        // the list price on the wrong button is told which number is which.
+                        let cost = if offer.dual() {
+                            format!(
+                                "costs ${:.2} by card ({} off the ${:.2} list price) or ${:.2} with PayPal",
+                                prices.charged_cents as f64 / 100.0,
+                                checkout_rails::CARD_DISCOUNT_COPY,
+                                prices.list_cents as f64 / 100.0,
+                                prices.list_cents as f64 / 100.0
+                            )
+                        } else {
+                            format!("costs ${:.2}", prices.charged_cents as f64 / 100.0)
+                        };
                         return Err(AppError::BadRequest(format!(
-                            "The {plan_name} plan costs {term_price:.2} for {term_label} — the \
-                             request asked for {amount:.2}. Nothing was charged; please reload the \
-                             Plans screen and try again."
+                            "The {plan_name} plan {cost} for {term_label} — the request asked for \
+                             ${amount:.2}. Nothing was charged; please reload the Plans screen and \
+                             try again."
                         )));
                     }
-                } else if other_price > 0.0 && near(other_price) {
+                    sale_prices = Some(prices);
+                } else if other_cents > 0 && near_any(other_cents) {
                     // No price for the chosen term, but the other term IS priced: say so, instead of
                     // selling a term this tier does not carry.
                     return Err(AppError::BadRequest(format!(
                         "The {plan_name} plan has no {billing_cycle} price — it is sold at \
-                         {other_price:.2} for {other_label}. Nothing was charged; choose that term \
-                         on the Plans screen."
+                         {:.2} for {other_label}. Nothing was charged; choose that term \
+                         on the Plans screen.",
+                        other_cents as f64 / 100.0
                     )));
-                } else if !near(monthly) && !near(yearly) {
-                    let priced = if monthly > 0.0 { monthly } else { yearly };
-                    if priced > 0.0 {
+                } else if !near_any(monthly_cents) && !near_any(yearly_cents) {
+                    let priced_cents = if monthly_cents > 0 {
+                        monthly_cents
+                    } else {
+                        yearly_cents
+                    };
+                    if priced_cents > 0 {
                         return Err(AppError::BadRequest(format!(
-                            "The {plan_name} plan costs {priced:.2} — the request asked for \
+                            "The {plan_name} plan costs {:.2} — the request asked for \
                              {amount:.2}. Nothing was charged; please reload the Plans screen and \
-                             try again."
+                             try again.",
+                            priced_cents as f64 / 100.0
                         )));
                     }
                 }
@@ -791,8 +991,34 @@ pub async fn create_checkout_session(
         }
     }
 
-    // Resolve payment provider: explicit > plan's payment_provider > error
-    let provider_type = if let Some(pt) = req.get("provider_type").and_then(|v| v.as_str()) {
+    // WHAT IS ACTUALLY CHARGED: the number this handler computed from the catalogue and the rail,
+    // never the number the buyer typed. Every arm below — provider line item, session row, refusal
+    // record — reads the amount from here.
+    let amount = match sale_prices {
+        Some(p) => p.charged_cents as f64 / 100.0,
+        None => amount,
+    };
+
+    // Resolve payment provider: THE RAIL DECIDES FIRST, then explicit > plan's payment_provider >
+    // error. A card sale never rides the PayPal slot and a PayPal sale never rides a card processor.
+    let rail_provider: Option<String> = match rail {
+        Some(Rail::Paypal) => Some("paypal".to_string()),
+        Some(Rail::Card) => match card_provider_for(&state.pool, requested_plan_id).await? {
+            Some(p) => Some(p),
+            None => {
+                return Err(AppError::ServiceUnavailable(
+                    "Card payments are not set up on this install right now, so nothing was \
+                     charged. Choose PayPal instead, or ask the platform team to switch card \
+                     payments on."
+                        .into(),
+                ))
+            }
+        },
+        None => None,
+    };
+    let provider_type = if let Some(from_rail) = rail_provider {
+        from_rail
+    } else if let Some(pt) = req.get("provider_type").and_then(|v| v.as_str()) {
         pt.to_string()
     } else if purchasable_type == "plan" {
         if let Some(pid) = requested_plan_id {
@@ -886,6 +1112,22 @@ pub async fn create_checkout_session(
                 return Ok(no_provider_refusal(plan_request).into_response());
             }
         },
+    };
+
+    // ── WHAT THIS SALE CARRIES ──────────────────────────────────────────────────────────────────
+    // The rail, the list price and the discount are decided HERE, once, so the session row and any
+    // refusal row written below can never disagree about what was on offer or what was charged.
+    let charged_cents = (amount * 100.0).round() as i64;
+    let rail_label = rail
+        .map(Rail::as_str)
+        .unwrap_or(if provider_type == "paypal" {
+            Rail::Paypal.as_str()
+        } else {
+            Rail::Card.as_str()
+        });
+    let (list_cents, discount_cents) = match sale_prices {
+        Some(p) => (p.list_cents, p.discount_cents),
+        None => (charged_cents, 0),
     };
 
     // `plans` has no thank_you_url column (checked against the live DB): the request's own
@@ -1015,6 +1257,9 @@ pub async fn create_checkout_session(
                         billing_cycle: &billing_cycle,
                         provider_type: &provider_type,
                         metadata: &metadata,
+                        rail: rail_label,
+                        list_cents,
+                        discount_cents,
                     },
                     &e,
                 )
@@ -1048,6 +1293,9 @@ pub async fn create_checkout_session(
                         billing_cycle: &billing_cycle,
                         provider_type: &provider_type,
                         metadata: &metadata,
+                        rail: rail_label,
+                        list_cents,
+                        discount_cents,
                     },
                     &e,
                 )
@@ -1067,12 +1315,16 @@ pub async fn create_checkout_session(
     let checkout_url = provider_session["url"].as_str().unwrap_or("");
 
     // Store the checkout session in our database
+    // THE SALE RECORD carries the rail and the discount, not just the amount — so a later
+    // reconciliation can answer "what did this PayPal customer pay, and why" from the row itself,
+    // without re-deriving a percentage from a catalogue price that may have moved since.
     let session_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO checkout_sessions
            (id, tenant_id, user_id, provider_type, provider_session_id,
-            purchasable_type, purchasable_id, amount, currency, status, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)"#,
+            purchasable_type, purchasable_id, amount, currency, status, metadata,
+            rail, list_amount, discount_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12, $13)"#,
     )
     .bind(session_id)
     .bind(tenant_id)
@@ -1084,6 +1336,9 @@ pub async fn create_checkout_session(
     .bind(amount)
     .bind(currency)
     .bind(&metadata)
+    .bind(rail_label)
+    .bind(list_cents)
+    .bind(discount_cents)
     .execute(&state.pool)
     .await?;
 
@@ -1092,6 +1347,11 @@ pub async fn create_checkout_session(
         "provider_session_id": provider_session_id,
         "checkout_url": checkout_url,
         "provider_type": provider_type,
+        // The sale's own numbers, in cents, so a client never re-derives the percentage.
+        "rail": rail_label,
+        "amount_cents": charged_cents,
+        "list_cents": list_cents,
+        "discount_cents": discount_cents,
     }))
     .into_response())
 }
@@ -1818,7 +2078,8 @@ pub async fn list_checkout_sessions(
         r#"SELECT id, tenant_id, user_id, provider_type, purchasable_type,
                   purchasable_id::text, amount::text, currency, status,
                   provider_session_id, webhook_event_id, webhook_received_at,
-                  created_at, updated_at
+                  created_at, updated_at,
+                  rail, list_amount::text AS list_amount, discount_amount::text AS discount_amount
            FROM checkout_sessions
            WHERE tenant_id = $1
            ORDER BY created_at DESC
@@ -1837,6 +2098,11 @@ pub async fn list_checkout_sessions(
             "purchasable_type": r.try_get::<&str,_>("purchasable_type").unwrap_or(""),
             "purchasable_id": r.try_get::<Option<&str>,_>("purchasable_id").unwrap_or(None),
             "amount": r.try_get::<&str,_>("amount").unwrap_or("0"),
+            // WHAT WAS CHARGED AND WHY: the rail, the list price quoted and the discount taken.
+            // A refund reads `amount` (what that rail actually charged), never `list_amount`.
+            "rail": r.try_get::<Option<&str>,_>("rail").unwrap_or(None),
+            "list_amount": r.try_get::<Option<&str>,_>("list_amount").unwrap_or(None),
+            "discount_amount": r.try_get::<Option<&str>,_>("discount_amount").unwrap_or(None),
             "currency": r.try_get::<&str,_>("currency").unwrap_or(""),
             "status": r.try_get::<&str,_>("status").unwrap_or(""),
             "provider_session_id": r.try_get::<Option<&str>,_>("provider_session_id").unwrap_or(None),
@@ -2385,6 +2651,8 @@ pub async fn get_checkout_session_public(
     let row = sqlx::query(
         r#"SELECT cs.id, cs.purchasable_type, cs.amount::text AS amount,
                   cs.currency, cs.status, cs.created_at,
+                  cs.rail, cs.list_amount::text AS list_amount,
+                  cs.discount_amount::text AS discount_amount,
                   p.name AS plan_name
            FROM checkout_sessions cs
            LEFT JOIN plans p
@@ -2417,6 +2685,11 @@ pub async fn get_checkout_session_public(
             "plan_name": row.try_get::<Option<String>,_>("plan_name").unwrap_or(None),
             "purchasable_type": row.try_get::<&str,_>("purchasable_type").unwrap_or(""),
             "amount": row.try_get::<&str,_>("amount").unwrap_or("0"),
+            // The rail and the discount ride the receipt too: it is the customer's record of what
+            // was charged and why it was that number.
+            "rail": row.try_get::<Option<&str>,_>("rail").unwrap_or(None),
+            "list_amount": row.try_get::<Option<&str>,_>("list_amount").unwrap_or(None),
+            "discount_amount": row.try_get::<Option<&str>,_>("discount_amount").unwrap_or(None),
             "currency": row.try_get::<&str,_>("currency").unwrap_or("USD"),
             "login_url": "/login.html",
             "created_at": row
@@ -3193,6 +3466,12 @@ struct RefusedCheckout<'a> {
     billing_cycle: &'a str,
     provider_type: &'a str,
     metadata: &'a Value,
+    /// The rail the buyer chose, the list price it was quoted against and the discount it carried:
+    /// a refused branch of the till is still a sale attempt, and its record must say which way the
+    /// buyer tried to pay.
+    rail: &'a str,
+    list_cents: i64,
+    discount_cents: i64,
 }
 
 /// A CONFIGURED PROVIDER THAT REFUSES IS NOT THE BUYER'S ERROR (2026-11-21).
@@ -3257,8 +3536,8 @@ async fn refuse_provider_failure(
     let written = sqlx::query(
         r#"INSERT INTO checkout_sessions
            (id, tenant_id, user_id, provider_type, purchasable_type, purchasable_id,
-            amount, currency, status, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'provider_error', $9)"#,
+            amount, currency, status, metadata, rail, list_amount, discount_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'provider_error', $9, $10, $11, $12)"#,
     )
     .bind(session_id)
     .bind(refused.tenant_id)
@@ -3269,6 +3548,9 @@ async fn refuse_provider_failure(
     .bind(refused.amount)
     .bind(refused.currency)
     .bind(&stored_meta)
+    .bind(refused.rail)
+    .bind(refused.list_cents)
+    .bind(refused.discount_cents)
     .execute(&state.pool)
     .await;
     if let Err(e) = written {

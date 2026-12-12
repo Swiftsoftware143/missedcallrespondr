@@ -134,6 +134,17 @@ const Billing = () => {
   const money = n => '$' + (Number(n) % 1 === 0 ? Number(n).toFixed(0) : Number(n).toFixed(2));
   const termOf = () => 'month';
   const amountOf = p => monthly(p);
+  // TWO RAILS AT THE TILL (ARCHITECTURE 4.17). The two prices and the wording come from the SERVER
+  // (`GET /checkout/status` → `rails` + `rail_prices`), never from arithmetic done here: the page
+  // must not be able to word the discount differently from the till, and a page that computed its
+  // own 5% would drift from the number the payment provider is actually handed. `rail_prices` is
+  // keyed by the plan's slug and carries ready-to-print lines (`$49.00 — 5% off when you pay by
+  // card`, `$51.58`). No gateway name rides any of them.
+  const dualRails = !!(st.till && st.till.rails && st.till.rails.dual);
+  const railFor = slug => {
+    const rows = (st.till && Array.isArray(st.till.rail_prices)) ? st.till.rail_prices : [];
+    return rows.find(r => String(r.slug || '') === String(slug || '')) || null;
+  };
   const termBar = () => html`<div class="card" id="billing-term">
       <h3 class="font-semibold mb-1">How you pay</h3>
       <p class="text-sm text-gray-600" data-billing-term="month-to-month">Every paid plan is <strong>month-to-month</strong>: you are charged each month at the price on the tile, and you can cancel at any time from this screen. There is no annual term and no minimum commitment.</p>
@@ -220,7 +231,7 @@ const Billing = () => {
       if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 0);
   };
-  const buy = async p => {
+  const buy = async (p, rail) => {
     st.busy = true; st.buying = keyOf(p); st.notice = null; st.error = null; st.requestFor = null; renderApp();
     try {
       // The handler REFUSES a plan checkout without `amount` (measured live 2026-10-15:
@@ -236,6 +247,11 @@ const Billing = () => {
         // no annual term, so the field is sent explicitly rather than left to the server's default —
         // a settled payment then records `billing_cycle = monthly` on the seated plan.
         billing_cycle: 'monthly',
+        // THE RAIL IS CHOSEN AT THE TILL (ARCHITECTURE 4.17): it rides THIS one request and is
+        // remembered nowhere — no cookie, no stored preference, and no default. It is sent only when
+        // the buyer pressed one of the two buttons; on an install with a single rail the server
+        // implies the only way there is and refuses a rail that cannot take money.
+        ...(rail ? { rail } : {}),
         success_url: window.location.origin + '/dashboard/',
         cancel_url: window.location.origin + '/dashboard/'
       });
@@ -451,7 +467,22 @@ const Billing = () => {
               ? html`<span class="badge badge-gray">Included</span>`
               : (tillClosed
                 ? html`<button class="btn" id=${'billing-ask-' + keyOf(p)} disabled=${st.busy} onClick=${() => askFor(p)}>${'Request ' + nameOf(p)}</button>`
-                : html`<button class="btn" id=${'billing-buy-' + keyOf(p)} disabled=${st.busy} onClick=${() => buy(p)}>${st.buying === keyOf(p) ? 'Opening checkout\u2026' : 'Upgrade to ' + nameOf(p)}</button>`))}
+                : (dualRails && railFor(p.slug)
+                  // THE TWO RAILS, SIDE BY SIDE, BEFORE ANY MONEY MOVES (ARCHITECTURE 4.17). Both
+                  // numbers are on screen at once and each press names the rail it is buying on.
+                  // This branch exists only when the SERVER says both can take money right now; on
+                  // an install where one is missing the single button below is rendered instead, so
+                  // a card button that cannot charge is never shipped.
+                  ? html`<div id=${'billing-rails-' + keyOf(p)}>
+                      <p class="text-sm font-semibold" data-rail-price="card" style="color:#047857">${railFor(p.slug).card_line}</p>
+                      <p class="text-sm" data-rail-price="paypal">${st.till.rails.paypal_button + ' ' + railFor(p.slug).paypal_line}</p>
+                      <div class="flex gap-2 mt-2" style="flex-wrap:wrap">
+                        <button class="btn" id=${'billing-buy-card-' + keyOf(p)} data-rail="card" disabled=${st.busy} onClick=${() => buy(p, 'card')}>${st.busy && st.buying === keyOf(p) ? 'Opening checkout\u2026' : st.till.rails.card_button}</button>
+                        <button class="btn" id=${'billing-buy-paypal-' + keyOf(p)} data-rail="paypal" disabled=${st.busy} onClick=${() => buy(p, 'paypal')}>${st.busy && st.buying === keyOf(p) ? 'Opening checkout\u2026' : st.till.rails.paypal_button}</button>
+                      </div>
+                      ${st.till.rails.discount_copy ? html`<p class="text-sm text-gray-600 mt-2" data-rail-discount="1">${st.till.rails.discount_copy}</p>` : null}
+                    </div>`
+                  : html`<button class="btn" id=${'billing-buy-' + keyOf(p)} disabled=${st.busy} onClick=${() => buy(p)}>${st.buying === keyOf(p) ? 'Opening checkout\u2026' : 'Upgrade to ' + nameOf(p)}</button>`)))}
         </div>
       </div>`)}
     </div>

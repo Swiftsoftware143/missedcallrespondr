@@ -9,6 +9,11 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState(null);
     const [askErr, setAskErr] = useState(null);
+    // TWO RAILS AT THE TILL (ARCHITECTURE 4.17). `GET /checkout/status` answers which ways of paying
+    // can take money on this install right now, and every tier's two prices ready to print. The
+    // screen renders the server's lines verbatim, so the console and the customer dashboard cannot
+    // word the discount differently, and no gateway name is ever printed here.
+    const [till, setTill] = useState(null);
     // ONE TERM: MONTH-TO-MONTH, CANCEL ANYTIME (David, 2026-12-01). Every plan is sold month-to-month
     // with no annual term and no lock-in, so this table quotes monthly prices only and every press
     // sends `billing_cycle: 'month'`; there is no term to choose.
@@ -20,7 +25,16 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
           setMe(m || null); setErr(null);
         })
         .catch(e => setErr(e));
+      // The till's own answer decides whether one button or two are shown. A failed read leaves the
+      // screen single-button — never an invented second way to pay.
+      API.get('/checkout/status').then(d => setTill(d || null)).catch(() => setTill(null));
     }, []);
+
+    const dualRails = !!(till && till.rails && till.rails.dual);
+    const railFor = (slug) => {
+      const rows = (till && Array.isArray(till.rail_prices)) ? till.rail_prices : [];
+      return rows.find(r => String(r.slug || '') === String(slug || '')) || null;
+    };
 
     const meName = (me && (me.plan_effective_name || me.plan_name)) || (API.user && API.user.plan_name) || '';
     const meSlug = (me && me.plan_slug) || (API.user && API.user.plan_slug) || '';
@@ -40,7 +54,7 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
       return Object.keys(f).map(k => k.replace(/_/g, ' ') + ': ' + f[k]).join(' \u00b7 ');
     };
 
-    const askFor = async (p) => {
+    const askFor = async (p, rail) => {
       if (busy) return;
       // The term decides BOTH figures that travel: `billing_cycle` and the amount. The server prices
       // the sale from the plan row and refuses a mismatched amount by name, so this is the client
@@ -58,6 +72,10 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
             amount: amount,
             billing_cycle: 'month',
             currency: 'USD',
+            // THE RAIL IS CHOSEN AT THE TILL: sent only when the operator pressed one of the two
+            // buttons, remembered nowhere. A single-rail install leaves it out and the server
+            // implies the only way there is.
+            ...(rail ? { rail } : {}),
             description: (p.slug || 'plan') + ' plan (month-to-month)',
             success_url: window.location.origin + '/admin/?checkout=success',
             cancel_url: window.location.origin + '/admin/?checkout=cancelled'
@@ -100,7 +118,17 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
               <td style="text-align:right">${isCurrent(p)
                 ? html`<span class="badge badge-green">Current</span>`
                 : (Number(p.price_monthly) > 0
-                    ? html`<button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-plan-term="month-to-month" data-plan-amount=${fmt(p.price_monthly)} disabled=${busy} onClick=${() => askFor(p)}>Choose ${p.name} ${fmt(p.price_monthly)}/mo</button>`
+                    ? (dualRails && railFor(p.slug)
+                        ? html`<div data-plan-rails=${p.slug || ''}>
+                            <div style="font-size:12px;color:#047857" data-rail-price="card">${railFor(p.slug).card_line}</div>
+                            <div style="font-size:12px" data-rail-price="paypal">${railFor(p.slug).paypal_line}</div>
+                            <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">
+                              <button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-rail="card" disabled=${busy} onClick=${() => askFor(p, 'card')}>${till.rails.card_button}</button>
+                              <button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-rail="paypal" disabled=${busy} onClick=${() => askFor(p, 'paypal')}>${till.rails.paypal_button}</button>
+                            </div>
+                            ${till.rails.discount_copy ? html`<div style="font-size:12px;color:var(--text-secondary);margin-top:2px" data-rail-discount="1">${till.rails.discount_copy}</div>` : null}
+                          </div>`
+                        : html`<button class="btn btn-sm" data-plan-choose=${p.slug || ''} data-plan-term="month-to-month" data-plan-amount=${fmt(p.price_monthly)} disabled=${busy} onClick=${() => askFor(p)}>Choose ${p.name} ${fmt(p.price_monthly)}/mo</button>`)
                     : '')}</td>
             </tr>`)}
             ${plans.length === 0 && !err && html`<tr><td colspan="4" class="text-center text-gray-400 py-8">Loading plans\u2026</td></tr>`}

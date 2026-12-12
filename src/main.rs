@@ -10,6 +10,7 @@ mod billing_instructions;
 mod body_deadline;
 mod booking;
 mod branding;
+mod checkout_rails;
 mod compliance;
 mod compliance_events;
 mod config;
