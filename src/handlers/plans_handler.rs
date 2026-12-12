@@ -1297,13 +1297,32 @@ async fn notify_funnelswift_upgrade(
         "event_id": event_id,
     });
     tokio::spawn(async move {
-        let _ = reqwest::Client::new()
+        // A fire-and-forget send with the result discarded is invisible in the logs: a referral
+        // that never got credited left no trace to grep (kanban t_c3d379c8). One outcome line,
+        // same shape as the status sender's.
+        match reqwest::Client::new()
             .post(&url)
             .header("x-internal-key", key)
             .json(&payload)
             .timeout(std::time::Duration::from_secs(5))
             .send()
-            .await;
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => tracing::info!(
+                event = "affiliate_money_event_sent",
+                status = resp.status().as_u16()
+            ),
+            Ok(resp) => tracing::warn!(
+                event = "affiliate_money_event_refused",
+                status = resp.status().as_u16(),
+                "FunnelSwift refused the affiliate money event"
+            ),
+            Err(e) => tracing::warn!(
+                event = "affiliate_money_event_unreachable",
+                error = ?e,
+                "FunnelSwift could not be reached for the affiliate money event"
+            ),
+        }
     });
 }
 
@@ -1604,16 +1623,27 @@ pub async fn admin_assign_plan(
     // that actually moved (2026-11-12).
     let previous_slug = current_plan_slug(&state.pool, tenant_id).await;
     seat_plan_for_tenant(&state, tenant_id, plan_id, Some(billing_cycle)).await?;
+    // The plan the workspace now sits on, read back from the row rather than assumed from the request.
+    let new_slug = current_plan_slug(&state.pool, tenant_id).await;
 
     // Credit the referring affiliate if this is a paid-plan assignment.
     attribute_plan_upgrade(&state, tenant_id, plan_id).await;
+
+    // THE AFFILIATE'S DASHBOARD BADGE, Free -> Upgraded (kanban t_c3d379c8). The money event above
+    // credits the partner; this is the STATUS half, which travels separately because a dashboard
+    // must not claim an upgrade that has not happened. This console action is the ONLY door an
+    // operator can use on an installation with no payment provider (measured: zero
+    // `payment_providers` rows ever), so without this line the badge could never move for a
+    // MissedCall account however the plan was sold. Best effort by design — the sender logs and
+    // returns, so a flagship that is down never fails the seat that is already committed.
+    if let Some(slug) = new_slug.as_deref() {
+        crate::affiliate_provision::notify_user_upgraded(&state.pool, tenant_id, slug).await;
+    }
 
     // TELL THE CUSTOMER THEY WERE MOVED (2026-11-12). With no payment provider on this install the
     // operator's click IS the purchase, and it used to be silent. Best effort: the plan is written.
     let (notified, notify_reason) =
         notify_plan_change(&state.pool, tenant_id, plan_id, previous_slug.as_deref()).await;
-    // The plan the workspace now sits on, read back from the row rather than assumed from the request.
-    let new_slug = current_plan_slug(&state.pool, tenant_id).await;
 
     Ok(Json(json!({
         "message": "Plan assigned to account",
