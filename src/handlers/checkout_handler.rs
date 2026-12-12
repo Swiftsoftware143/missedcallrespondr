@@ -1353,8 +1353,12 @@ pub async fn create_checkout_session(
     .bind(currency)
     .bind(&metadata)
     .bind(rail_label)
-    .bind(list_cents)
-    .bind(discount_cents)
+    // CENTS OUT OF THE CATALOGUE, DOLLARS INTO THE ROW: `amount` is NUMERIC dollars and
+    // `checkout_sessions_amounts_add_up` holds (list - discount = amount) in that same unit, so
+    // binding the integer cents made every sale row violate the constraint. Converted once here,
+    // exactly as ADASwift binds it.
+    .bind(list_cents as f64 / 100.0)
+    .bind(discount_cents as f64 / 100.0)
     .execute(&state.pool)
     .await?;
 
@@ -3710,8 +3714,11 @@ async fn refuse_provider_failure(
     .bind(refused.currency)
     .bind(&stored_meta)
     .bind(refused.rail)
-    .bind(refused.list_cents)
-    .bind(refused.discount_cents)
+    // Same unit rule as the pending row: `amount` is dollars, so the two catalogue figures go in as
+    // dollars too — otherwise the amounts-add-up CHECK rejects the history row and the attempt is
+    // silently unrecorded.
+    .bind(refused.list_cents as f64 / 100.0)
+    .bind(refused.discount_cents as f64 / 100.0)
     .execute(&state.pool)
     .await;
     if let Err(e) = written {
