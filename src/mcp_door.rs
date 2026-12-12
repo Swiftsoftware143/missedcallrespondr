@@ -280,7 +280,7 @@ fn capture_check<T>(result: Result<T, String>) -> Result<T, ToolError> {
 /// Map the onboarding handler's refusal onto the door's error vocabulary: a refused VALUE is
 /// `Invalid` with the handler's own sentence, a foreign id is `not_found`, and an authority refusal
 /// is `forbidden` — never a generic internal error, which would hide the reason from an agent.
-fn onboarding_error(e: crate::error::AppError) -> ToolError {
+fn app_error(e: crate::error::AppError) -> ToolError {
     use crate::error::AppError;
     match e {
         AppError::NotFound(_) => ToolError::NotFound,
@@ -4248,7 +4248,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let tenant = own_tenant(&ctx)?;
                         crate::handlers::onboarding_handler::mcp_list_questions(&pool, tenant)
                             .await
-                            .map_err(onboarding_error)
+                            .map_err(app_error)
                     })
                 }
             },
@@ -4278,7 +4278,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let tenant = own_tenant(&ctx)?;
                         crate::handlers::onboarding_handler::mcp_get_answers(&pool, tenant)
                             .await
-                            .map_err(onboarding_error)
+                            .map_err(app_error)
                     })
                 }
             },
@@ -4323,7 +4323,7 @@ pub fn registry(pool: PgPool) -> Registry {
                             &pool, tenant, &args,
                         )
                         .await
-                        .map_err(onboarding_error)
+                        .map_err(app_error)
                     })
                 }
             },
@@ -4364,7 +4364,7 @@ pub fn registry(pool: PgPool) -> Registry {
                             &pool, tenant, &args,
                         )
                         .await
-                        .map_err(onboarding_error)
+                        .map_err(app_error)
                     })
                 }
             },
@@ -4399,7 +4399,7 @@ pub fn registry(pool: PgPool) -> Registry {
                             &pool, tenant, &args,
                         )
                         .await
-                        .map_err(onboarding_error)
+                        .map_err(app_error)
                     })
                 }
             },
@@ -4426,7 +4426,175 @@ pub fn registry(pool: PgPool) -> Registry {
                         let tenant = own_tenant(&ctx)?;
                         crate::handlers::onboarding_handler::mcp_publish_form(&pool, tenant)
                             .await
-                            .map_err(onboarding_error)
+                            .map_err(app_error)
+                    })
+                }
+            },
+        )
+        // THE BOOKING SETTINGS DOOR (card t_fe4d0e10). The screen is Core Integration's booking card;
+        // these three tools are the same reader and the same writer that card uses, so a booked
+        // conversation can be read and a calendar set without a human at the console.
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}get_booking_settings"),
+                "The calendar this workspace's text bot books into: the stored workspace default \
+                 (copied from CoreSwift's catalogue when it was chosen, `null` when none is set and \
+                 replies send the booking link only), every campaign that carries its own calendar, \
+                 and the LIVE catalogue those values must come from (`connected` false means \
+                 CoreSwift is not connected here and no change can be validated right now). \
+                 Workspace-scoped, read-only.",
+            )
+            .title("Booking settings")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::booking_handler::mcp_get_settings(&pool, tenant)
+                            .await
+                            .map_err(app_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}list_booked_conversations"),
+                "The booking audit trail: each texted booking conversation with its state \
+                 (awaiting_day, awaiting_slot, booked, closed), the day asked for, the slots offered, \
+                 the CoreSwift booking id once CoreSwift recorded one, the booked start, and the last \
+                 error if a booking failed. Phone numbers leave masked to the last four digits, \
+                 exactly as the console shows them. Workspace-scoped, read-only.",
+            )
+            .title("Booked conversations")
+            .schema(json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "1-200, default 25" }
+                },
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let limit = ctx.limit(args.get("limit"), 25, 200);
+                        Ok(crate::handlers::booking_handler::conversations_page(
+                            &pool, tenant, limit,
+                        )
+                        .await)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "set_booking_settings",
+                "Set the booking calendar",
+                "Set — or clear — the workspace default calendar the text bot books into. `calendar_id` \
+                 must be one of the ids `get_booking_settings` publishes; ANY other value is refused \
+                 in words, because the stored value is copied from CoreSwift's live catalogue and \
+                 never from the argument. An empty or absent `calendar_id` clears it, which puts the \
+                 workspace back in link-only mode (replies send the booking link instead of offering \
+                 real times). Returns the stored default and the catalogue it came from.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "calendar_id": str_prop(
+                            "The CoreSwift calendar id from get_booking_settings. Empty or absent clears it."
+                        )
+                    },
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let calendar_id = args.get("calendar_id").and_then(|v| v.as_str());
+                        crate::handlers::booking_handler::mcp_set_workspace_calendar(
+                            &pool, tenant, calendar_id,
+                        )
+                        .await
+                        .map_err(app_error)
+                    })
+                }
+            },
+        )
+        // THE AFFILIATE DOOR (card t_fe4d0e10). This app owns no affiliate CRUD — the affiliate lives
+        // in FunnelSwift — so the read answers what this side actually holds: the account's
+        // write-once attribution, the provisioning events that landed on it, and whether the STATUS
+        // half is armed.
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}get_affiliate_status"),
+                "The affiliate picture for this workspace: whether the account is ATTRIBUTED to an \
+                 affiliate (`affiliate_id`, `referred_at` — write-once, set by the provisioning \
+                 contract, never editable here), the provisioning events that created or attributed \
+                 it (event id, source app, status), and whether this install's STATUS half is armed \
+                 (`flagship.status_event_armed`, plus the two facts behind it). When \
+                 status_event_armed is false an upgrade can never move the affiliate's badge in \
+                 FunnelSwift, and that is the reason to look here first. Workspace-scoped, \
+                 read-only.",
+            )
+            .title("Affiliate status")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::affiliate_provision::mcp_status(&pool, tenant)
+                            .await
+                            .map_err(app_error)
+                    })
+                }
+            },
+        )
+        // THE CHECKOUT RAILS DOOR (card t_fe4d0e10): what the till can actually take money on.
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}get_checkout_rails"),
+                "The two ways a buyer can pay on this install, right now: `rails.card` / `rails.paypal` \
+                 are true only where pressing that button would reach a processor with a usable \
+                 credential, `rails.dual` says both are offered, `rails.discount_copy` is the pinned \
+                 customer-facing sentence (`5% off when you pay by card`, empty on a single-rail \
+                 install), and `rail_prices` carries every sellable tier's card price, list price, \
+                 discount and PayPal price in cents with the exact button lines. Read-only.",
+            )
+            .title("Checkout rails")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |_ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        crate::handlers::checkout_handler::mcp_rails(&pool)
+                            .await
+                            .map_err(app_error)
                     })
                 }
             },
@@ -4475,7 +4643,7 @@ mod tests {
         registry(pool)
     }
 
-    const READS: [&str; 20] = [
+    const READS: [&str; 25] = [
         "missedcall_list_numbers",
         "missedcall_list_calls",
         "missedcall_list_messages",
@@ -4497,9 +4665,17 @@ mod tests {
         // The onboarding questionnaire's read half (card t_62537e2a).
         "missedcall_list_questions",
         "missedcall_get_answers",
+        // The booking settings door (card t_fe4d0e10).
+        "missedcall_get_booking_settings",
+        "missedcall_list_booked_conversations",
+        // The affiliate + checkout rails doors (card t_fe4d0e10).
+        "missedcall_get_affiliate_status",
+        "missedcall_get_checkout_rails",
+        // The campaign mapper's read half (card t_62537e2a's sibling, inventoried late).
+        "missedcall_get_campaign_mapping",
     ];
 
-    const WRITES: [&str; 48] = [
+    const WRITES: [&str; 50] = [
         "missedcall_create_contact",
         "missedcall_update_contact",
         "missedcall_archive_contact",
@@ -4549,6 +4725,10 @@ mod tests {
         "missedcall_update_question",
         "missedcall_reorder_questions",
         "missedcall_publish_form",
+        // The booking settings writer (card t_fe4d0e10).
+        "missedcall_set_booking_settings",
+        // The campaign mapper's write half (inventoried late, live since the campaigns card).
+        "missedcall_set_campaign_mapping",
     ];
 
     /// Every statement that addresses an existing row must carry the tenant filter as a LITERAL. A
@@ -4689,7 +4869,12 @@ mod tests {
                 "missedcall_create_rule",
                 "missedcall_create_suppression",
                 "missedcall_create_ticket",
+                "missedcall_get_affiliate_status",
                 "missedcall_get_answers",
+                "missedcall_get_booking_settings",
+                "missedcall_get_campaign_mapping",
+                "missedcall_get_checkout_rails",
+                "missedcall_list_booked_conversations",
                 "missedcall_list_calendar_events",
                 "missedcall_list_calls",
                 "missedcall_list_campaigns",
@@ -4714,6 +4899,8 @@ mod tests {
                 "missedcall_reply_ticket",
                 "missedcall_respond_to_call",
                 "missedcall_roi_calculator",
+                "missedcall_set_booking_settings",
+                "missedcall_set_campaign_mapping",
                 "missedcall_update_calendar_event",
                 "missedcall_update_campaign",
                 "missedcall_update_client",
@@ -4827,8 +5014,8 @@ mod tests {
         );
         assert_eq!(
             names_of(Role::Workspace).len(),
-            62,
-            "a workspace key sees all 62 tools"
+            75,
+            "a workspace key sees all 75 tools"
         );
     }
 

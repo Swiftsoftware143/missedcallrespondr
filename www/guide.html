@@ -986,6 +986,29 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     is never lost, and a key CoreSwift refuses keeps retrying hourly until you reconnect it.
   </p>
 
+  <h3 id="booking-calendar">Booking calendar — real times in the reply</h3>
+  <p>
+    On the same <strong>Integrations</strong> screen, the <strong>Booking calendar</strong> card
+    chooses which of CoreSwift's calendars the message bot books into. With one chosen, a texted
+    conversation asks <em>what day works best</em>, offers the openings CoreSwift actually has, books
+    the one the caller picks and replies with the exact time CoreSwift returned. With none chosen,
+    replies send your booking link instead — nothing is guessed and no event is written.
+  </p>
+  <p>
+    The dropdown is fed by CoreSwift itself, so it only ever lists calendars that exist there; a
+    calendar whose external calendar is not mirrored is marked, because an opening on it can be taken
+    twice. Each campaign can carry its own calendar (a business usually has one calendar per
+    service) — a campaign with none of its own books into the workspace default.
+    <strong>Save calendar</strong> writes the choice, and choosing <em>No calendar — send the booking
+    link only</em> is a real answer too: it puts the workspace back to link-only replies.
+  </p>
+  <p>
+    A booking that lands is not a silent event: the caller's conversation is tagged
+    <strong>Booked</strong> in <strong>Leads</strong>, the name and phone the caller gave are carried
+    into CoreSwift, and the owner is notified. A day with nothing open gets an honest answer plus
+    your booking link, so a caller is never left without a way to book.
+  </p>
+
   <!-- Settings -->
   <h2 id="settings">Profile &amp; Account</h2>
   <p>
@@ -1189,6 +1212,14 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     hosted by the payment provider the install is connected to, so no card details are entered on
     this site. A plan already on your account reads <em>Your plan</em>, and the free tier reads
     <em>Included</em>.
+  </p>
+  <p>
+    Where the install takes money both ways, the same tile shows <strong>two ways to pay</strong>:
+    <strong>Pay by card</strong> at the card price — <strong>5% off the list price</strong> — and
+    <strong>Pay with PayPal</strong> at the list price. The pinned line
+    <em>5% off when you pay by card</em> names the saving on every tile, so the number you read is
+    the number you are charged. A rail that is not connected on this install is not offered at all;
+    when only one is live, only that one button is shown.
   </p>
   <p>
     Every paid plan is sold <strong>month-to-month</strong>: you are charged the monthly price on

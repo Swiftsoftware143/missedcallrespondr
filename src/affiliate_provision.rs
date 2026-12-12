@@ -26,7 +26,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::Sha256;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -614,6 +614,83 @@ pub async fn attribution_for_checkout(
         .map(|affiliate| (affiliate.to_string(), APP_SLUG.to_string())))
 }
 
+/// Where the affiliate STATUS event is POSTed. One resolver, so what the status reader reports as
+/// "configured" is exactly the address `notify_user_upgraded` would use.
+fn upgrade_events_url() -> String {
+    std::env::var("FUNNELSWIFT_AFFILIATE_EVENTS_URL")
+        .ok()
+        .or_else(|| {
+            std::env::var("FUNNELSWIFT_URL").ok().map(|u| {
+                format!(
+                    "{}/api/internal/events/user-upgraded",
+                    u.trim_end_matches('/')
+                )
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// WHAT A MACHINE READS (the MCP door's affiliate half, card t_fe4d0e10).
+///
+/// This app has no affiliate CRUD of its own — the affiliate system lives in FunnelSwift and this
+/// app holds only what the provisioning contract gave it: the account's attribution
+/// (`tenants.referred_by_affiliate_id`, write-once) and the provisioning events that landed on it.
+/// So the read answers exactly that, plus whether the two things the STATUS half needs are armed —
+/// without which an upgrade badge in FunnelSwift can never move, which is invisible from this side
+/// unless something asks.
+pub async fn mcp_status(pool: &PgPool, tenant: Uuid) -> Result<Value, AppError> {
+    let account: Option<(Option<Uuid>, Option<chrono::DateTime<chrono::Utc>>)> =
+        sqlx::query_as("SELECT referred_by_affiliate_id, referred_at FROM tenants WHERE id = $1")
+            .bind(tenant)
+            .fetch_optional(pool)
+            .await?;
+    let (affiliate, referred_at) = account.unwrap_or((None, None));
+
+    type EventRow = (
+        String,
+        String,
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+    );
+    let events: Vec<EventRow> = sqlx::query_as(
+        "SELECT event_id, app, status, created_at
+           FROM processed_provisioning_events
+          WHERE tenant_id = $1
+          ORDER BY created_at DESC
+          LIMIT 50",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    let secret_configured = !shared_secret(pool).await.is_empty();
+    let events_url = upgrade_events_url();
+    let events_url_configured = !events_url.trim().is_empty();
+
+    Ok(json!({
+        "attribution": {
+            "attributed": affiliate.is_some(),
+            "affiliate_id": affiliate.map(|a| a.to_string()),
+            "referred_at": referred_at,
+            "app_slug": APP_SLUG,
+        },
+        "provisioning_events": events.into_iter().map(|(event_id, app, status, created_at)| json!({
+            "event_id": event_id,
+            "app": app,
+            "status": status,
+            "created_at": created_at,
+        })).collect::<Vec<_>>(),
+        // The status half's two arms. A FALSE here is the reason an upgrade badge never moves, and
+        // it is reported as a fact about this install, never as a value.
+        "flagship": {
+            "status_event_armed": secret_configured && events_url_configured,
+            "hmac_secret_configured": secret_configured,
+            "events_url_configured": events_url_configured,
+        },
+    }))
+}
+
 /// Tell the flagship an attributed account upgraded, so the affiliate's dashboard badge moves
 /// Free -> Upgraded (kanban t_c5bfbb0a, comment 2026-12-11).
 ///
@@ -660,17 +737,7 @@ pub async fn notify_user_upgraded(pool: &PgPool, tenant_id: Uuid, new_plan_tier:
         return;
     }
 
-    let base = std::env::var("FUNNELSWIFT_AFFILIATE_EVENTS_URL")
-        .ok()
-        .or_else(|| {
-            std::env::var("FUNNELSWIFT_URL").ok().map(|u| {
-                format!(
-                    "{}/api/internal/events/user-upgraded",
-                    u.trim_end_matches('/')
-                )
-            })
-        })
-        .unwrap_or_default();
+    let base = upgrade_events_url();
     if base.trim().is_empty() {
         tracing::warn!(
             event = "affiliate_user_upgraded_skipped",

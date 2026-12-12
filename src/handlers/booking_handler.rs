@@ -242,6 +242,22 @@ pub async fn put_workspace(
 ) -> Result<Json<Value>, AppError> {
     let cat = catalogue(&state.pool, claims.aid).await;
     let chosen = validate(&cat, &input)?;
+    let value = store_workspace_default(&state.pool, claims.aid, &cat, chosen).await?;
+    Ok(Json(
+        json!({ "calendar": value, "catalogue": catalogue_json(&cat) }),
+    ))
+}
+
+/// The ONE writer of the workspace default calendar — the console's PUT and the MCP write tool both
+/// come through here, so a machine cannot store a value the picker would refuse, and the two doors
+/// cannot drift apart. The stored value is COPIED FROM THE CATALOGUE (`chosen`), never from a
+/// request body; `None` clears the row and puts the workspace back in link-only mode.
+async fn store_workspace_default(
+    pool: &PgPool,
+    tenant: Uuid,
+    cat: &Catalogue,
+    chosen: Option<&Cal>,
+) -> Result<Value, AppError> {
     let value = match chosen {
         Some(cal) => json!({
             "calendar_id": cal.id,
@@ -255,24 +271,24 @@ pub async fn put_workspace(
     };
     if value.is_null() {
         sqlx::query("DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2")
-            .bind(claims.aid)
+            .bind(tenant)
             .bind(SETTING_KEY)
-            .execute(&state.pool)
+            .execute(pool)
             .await?;
     } else {
         sqlx::query(
             "INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1,$2,$3)
              ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
         )
-        .bind(claims.aid)
+        .bind(tenant)
         .bind(SETTING_KEY)
         .bind(&value)
-        .execute(&state.pool)
+        .execute(pool)
         .await?;
     }
     crate::activity::log(
-        &state.pool,
-        claims.aid,
+        pool,
+        tenant,
         None,
         "booking.calendar_set",
         "workspace",
@@ -280,9 +296,76 @@ pub async fn put_workspace(
         json!({ "scope": "workspace", "calendar": value }),
     )
     .await;
-    Ok(Json(
-        json!({ "calendar": value, "catalogue": catalogue_json(&cat) }),
-    ))
+    Ok(value)
+}
+
+/// WHAT A MACHINE READS (the MCP door's read half, card t_fe4d0e10). One call answers the whole
+/// booking-settings screen: the stored workspace default, every campaign that carries its own
+/// calendar, and the live catalogue those values must be chosen from. The stored default is what
+/// the bot acts on; the catalogue says whether a change can be validated right now (`connected`).
+pub async fn mcp_get_settings(pool: &PgPool, tenant: Uuid) -> Result<Value, AppError> {
+    let stored: Option<Value> =
+        sqlx::query_scalar("SELECT value FROM tenant_settings WHERE tenant_id = $1 AND key = $2")
+            .bind(tenant)
+            .bind(SETTING_KEY)
+            .fetch_optional(pool)
+            .await?;
+    let cat = catalogue(pool, tenant).await;
+    type CampaignCalRow = (
+        Uuid,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let campaigns: Vec<CampaignCalRow> = sqlx::query_as(
+        "SELECT id, name, coreswift_calendar_slug, coreswift_calendar_name,
+                coreswift_calendar_tz, coreswift_booking_url
+           FROM campaigns
+          WHERE tenant_id = $1 AND COALESCE(btrim(coreswift_calendar_slug), '') <> ''
+          ORDER BY name ASC, id ASC",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    Ok(json!({
+        "workspace_default": stored.unwrap_or(Value::Null),
+        "campaigns": campaigns.into_iter().map(|(id, name, slug, cal_name, tz, url)| json!({
+            "campaign_id": id,
+            "campaign_name": name,
+            "calendar": json!({
+                "slug": slug,
+                "name": cal_name,
+                "timezone": tz,
+                "booking_url": url,
+            }),
+        })).collect::<Vec<_>>(),
+        "catalogue": catalogue_json(&cat),
+    }))
+}
+
+/// WHAT A MACHINE WRITES (card t_fe4d0e10): set — or clear — the workspace default calendar.
+/// An empty/absent `calendar_id` clears it (link-only). Anything that is not one of the live
+/// catalogue's calendars is REFUSED in the console's own words, because the writer above copies
+/// from the catalogue and never from the argument.
+pub async fn mcp_set_workspace_calendar(
+    pool: &PgPool,
+    tenant: Uuid,
+    calendar_id: Option<&str>,
+) -> Result<Value, AppError> {
+    let cat = catalogue(pool, tenant).await;
+    let input = CalendarInput {
+        calendar_id: calendar_id.map(|s| s.trim().to_string()),
+        clear: None,
+    };
+    let chosen = validate(&cat, &input)?;
+    let value = store_workspace_default(pool, tenant, &cat, chosen).await?;
+    Ok(json!({
+        "workspace_default": value,
+        "catalogue": catalogue_json(&cat),
+    }))
 }
 
 /// The five calendar columns one campaign row carries.
@@ -397,6 +480,13 @@ pub async fn list_conversations(
     Extension(claims): Extension<Claims>,
     State(state): State<AppState>,
 ) -> Result<Json<Value>, AppError> {
+    Ok(Json(conversations_page(&state.pool, claims.aid, 100).await))
+}
+
+/// The booked-conversation audit trail, read by BOTH doors (the console's
+/// `GET /api/v1/booking/conversations` and the MCP tool) so a machine reads exactly what the screen
+/// reads, phone masking included.
+pub async fn conversations_page(pool: &PgPool, tenant: Uuid, limit: i64) -> Value {
     type Row = (
         Uuid,
         String,
@@ -411,6 +501,7 @@ pub async fn list_conversations(
         Option<String>,
         chrono::DateTime<chrono::Utc>,
     );
+    let limit = limit.clamp(1, 200);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, phone_normalized, state, calendar_slug, requested_date, offered_slots,
                 offered_labels, coreswift_booking_id, coreswift_order_id, booked_start,
@@ -418,13 +509,14 @@ pub async fn list_conversations(
            FROM booking_conversations
           WHERE tenant_id = $1
           ORDER BY updated_at DESC
-          LIMIT 100",
+          LIMIT $2",
     )
-    .bind(claims.aid)
-    .fetch_all(&state.pool)
+    .bind(tenant)
+    .bind(limit)
+    .fetch_all(pool)
     .await
     .unwrap_or_default();
-    Ok(Json(json!({
+    json!({
         "count": rows.len(),
         "conversations": rows.into_iter().map(|r| json!({
             "id": r.0,
@@ -440,7 +532,7 @@ pub async fn list_conversations(
             "last_error": r.10,
             "updated_at": r.11,
         })).collect::<Vec<_>>(),
-    })))
+    })
 }
 
 /// The console never needs the full number to recognise a thread.

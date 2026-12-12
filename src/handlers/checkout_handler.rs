@@ -627,20 +627,66 @@ async fn paypal_verify_config(state: &AppState) -> Result<Option<PaypalVerifyCon
 /// opens and offers the ask-our-team path (the same `plan_request` ticket the refusal arms file)
 /// instead of a purchase that cannot be completed.
 ///
-/// Two arms can complete a sale, and NEITHER is assumed:
-///
-/// - a provider ARMED with a usable key. Its type is resolved exactly as the sale resolves it for
-///   the tier a buyer presses: the first ACTIVE PAID plan's own `payment_provider`, else the
-///   install's single active provider. The row itself is read through [`get_active_provider`] —
-///   this app's one provider read — so the screen and the till cannot disagree about which
-///   credential a purchase would use.
-/// - a plan carrying its OWN hosted payment page. COUNTED through [`is_hosted_payment_url`], the
-///   till's own predicate, so this can never promise a hand-off the sale would refuse.
-///   MissedCall's catalogue is the `plans` table (this app has no `plan_tiers`), and only ACTIVE
-///   rows count.
-///
-/// Fails CLOSED and quietly: an unreadable credential must not 500 the screen it informs, so that
-/// arm answers `can_purchase: false` under its own reason.
+/// THE TILL'S TWO RAILS AS DATA — which rails can take money on this install RIGHT NOW, what each
+/// button says, the pinned discount sentence, and every sellable tier's two prices as ready-to-print
+/// lines. Read by `checkout_status` below AND by the MCP tool (card t_fe4d0e10), so a machine reads
+/// exactly what the screen prints and the two doors cannot drift.
+pub(crate) async fn rails_summary(pool: &sqlx::PgPool) -> Result<(Value, Vec<Value>), AppError> {
+    let offer = offered_rails(pool).await.unwrap_or_default();
+    let rail_rows = sqlx::query(
+        "SELECT slug, round(COALESCE(price_monthly, 0) * 100)::bigint AS monthly_cents \
+           FROM plans WHERE is_active = true \
+          ORDER BY price_monthly ASC NULLS LAST, name ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+    let rail_prices: Vec<Value> = rail_rows
+        .iter()
+        .map(|r| {
+            let monthly = r.try_get::<i64, _>("monthly_cents").unwrap_or(0);
+            let card = checkout_rails::sale(Rail::Card, monthly, offer);
+            let paypal = checkout_rails::sale(Rail::Paypal, monthly, offer);
+            let (card_line, list_line) = checkout_rails::rail_lines(Rail::Card, &card);
+            json!({
+                "slug": r.try_get::<String, _>("slug").unwrap_or_default(),
+                "monthly_cents": monthly,
+                "card_cents": card.charged_cents,
+                "list_cents": card.list_cents,
+                "discount_cents": card.discount_cents,
+                "paypal_cents": paypal.charged_cents,
+                // What the two buttons say, exactly. The page shows these, it does not build them.
+                "card_line": card_line,
+                "list_line": list_line,
+                "paypal_line": checkout_rails::rail_lines(Rail::Paypal, &paypal).0,
+            })
+        })
+        .collect();
+    let rails = json!({
+        "card": offer.card,
+        "paypal": offer.paypal,
+        "dual": offer.dual(),
+        "card_button": checkout_rails::CARD_BUTTON,
+        "paypal_button": checkout_rails::PAYPAL_BUTTON,
+        "discount_copy": if offer.dual() { checkout_rails::CARD_DISCOUNT_COPY } else { "" },
+    });
+    Ok((rails, rail_prices))
+}
+
+/// WHAT A MACHINE READS (the MCP door's rails half, card t_fe4d0e10): the same two rails the till
+/// offers, and the two prices per sellable tier. A rail reads `false` when pressing it could not
+/// take money — never `true` because a provider row merely exists.
+pub async fn mcp_rails(pool: &sqlx::PgPool) -> Result<Value, AppError> {
+    let (rails, rail_prices) = rails_summary(pool).await?;
+    Ok(json!({
+        "rails": rails,
+        "rail_prices": rail_prices,
+    }))
+}
+
+/// Two arms can complete a sale, and NEITHER is assumed: a provider ARMED with a usable key (read
+/// through [`get_active_provider`], so the screen and the till cannot disagree), or a plan carrying
+/// its OWN hosted payment page (COUNTED through [`is_hosted_payment_url`]). It fails CLOSED and
+/// quietly: an unreadable credential answers `can_purchase: false` rather than 500ing the screen.
 pub async fn checkout_status(
     State(state): State<AppState>,
     Extension(_claims): Extension<Claims>,
@@ -713,35 +759,8 @@ pub async fn checkout_status(
     // right now, the pinned customer-facing sentence, and every sellable tier's two prices as
     // ready-to-print lines. The console prints these strings verbatim, so a page cannot word the
     // discount differently from the server — and no gateway name appears in any of them.
-    let offer = offered_rails(&state.pool).await.unwrap_or_default();
-    let rail_rows = sqlx::query(
-        "SELECT slug, round(COALESCE(price_monthly, 0) * 100)::bigint AS monthly_cents \
-           FROM plans WHERE is_active = true \
-          ORDER BY price_monthly ASC NULLS LAST, name ASC",
-    )
-    .fetch_all(&state.pool)
-    .await?;
-    let rail_prices: Vec<Value> = rail_rows
-        .iter()
-        .map(|r| {
-            let monthly = r.try_get::<i64, _>("monthly_cents").unwrap_or(0);
-            let card = checkout_rails::sale(Rail::Card, monthly, offer);
-            let paypal = checkout_rails::sale(Rail::Paypal, monthly, offer);
-            let (card_line, list_line) = checkout_rails::rail_lines(Rail::Card, &card);
-            json!({
-                "slug": r.try_get::<String, _>("slug").unwrap_or_default(),
-                "monthly_cents": monthly,
-                "card_cents": card.charged_cents,
-                "list_cents": card.list_cents,
-                "discount_cents": card.discount_cents,
-                "paypal_cents": paypal.charged_cents,
-                // What the two buttons say, exactly. The page shows these, it does not build them.
-                "card_line": card_line,
-                "list_line": list_line,
-                "paypal_line": checkout_rails::rail_lines(Rail::Paypal, &paypal).0,
-            })
-        })
-        .collect();
+    // Read through `rails_summary`, the same function the MCP tool answers with (card t_fe4d0e10).
+    let (rails, rail_prices) = rails_summary(&state.pool).await?;
 
     Ok(Json(json!({
         "configured": configured,
@@ -755,14 +774,7 @@ pub async fn checkout_status(
         "can_purchase": can_purchase,
         // THE TWO RAILS: offered only where the button can actually take money. With one rail the
         // till quotes a single price (today's) and these lines carry no discount copy.
-        "rails": {
-            "card": offer.card,
-            "paypal": offer.paypal,
-            "dual": offer.dual(),
-            "card_button": checkout_rails::CARD_BUTTON,
-            "paypal_button": checkout_rails::PAYPAL_BUTTON,
-            "discount_copy": if offer.dual() { checkout_rails::CARD_DISCOUNT_COPY } else { "" },
-        },
+        "rails": rails,
         "rail_prices": rail_prices,
         // HOW TO PAY (2026-11-16). With no provider row the till answers `request`, so a press files
         // a plan request — and until this field existed nothing in the product told the buyer where
