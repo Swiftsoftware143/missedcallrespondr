@@ -134,6 +134,16 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/internal/provision-free-account",
             post(crate::handlers::provision_handler::provision_free_account),
         )
+        // AFFILIATE PROVISIONING RECEIVER (kanban t_c5bfbb0a). `POST /api/internal/provision` —
+        // deliberately OUTSIDE the `/api/v1` tree, so the one credential boundary never sees it:
+        // this door's credential is the HMAC over `timestamp.body` in `X-Signature`, verified in the
+        // handler on the RAW bytes before they are parsed, and it fails closed when no
+        // `AFFILIATE_HMAC_SECRET` (env or `admin_settings.affiliate_hmac_secret`) is configured.
+        // Contract: /opt/swift/docs/affiliate-target-side-contract-20261211.md
+        .route(
+            "/api/internal/provision",
+            post(crate::affiliate_provision::handle_provision),
+        )
         .route(
             "/api/v1/available-providers",
             get(provider_keys_handler::list_available_providers),
@@ -1236,7 +1246,14 @@ async fn db_scope_middleware(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let path = req.uri().path();
-    if path == "/mcp"
+    // `POST /api/internal/provision` — the affiliate provisioning receiver (kanban t_c5bfbb0a).
+    // Named EXPLICITLY because it is deliberately outside `/api/v1` (so the credential boundary
+    // never sees it; its HMAC is the credential) and is in neither catalogue: without this arm the
+    // request ran with no DB scope at all and RLS refused the tenants row (42501 on the
+    // default-workspace trigger — the same failure ADASwift measured on 2026-12-11). A provisioning
+    // call is cross-tenant system work by definition, like every other machine door here.
+    if path == "/api/internal/provision"
+        || path == "/mcp"
         || crate::auth::route_policy::is_public_route(path)
         || crate::auth::route_policy::is_internal_route(path)
     {

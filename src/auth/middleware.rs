@@ -127,6 +127,65 @@ pub fn admin_surface_denied_for(path: &str, role: &str, impersonating: bool) -> 
     admin_surface_denied(path, role)
 }
 
+/// NO MACHINE CREDENTIAL TOUCHES MONEY (David, 2026-12-11, fleet rule ARCHITECTURE 4.14).
+///
+/// An API key is a long-lived string that lives in someone's script, CI job or Zap, with nobody
+/// watching it. The routes below move real money — affiliate commissions, payouts, invoices,
+/// checkout, billing settings, prepaid credits and the payment-provider credentials — so a durable
+/// key is refused them outright, an ADMIN key included, and they stay reachable only by a person
+/// signed in to the console. A PLAN is configuration rather than money leaving the account, so
+/// creating, editing or assigning one stays open to a key.
+///
+/// Provider callbacks (`/api/v1/webhooks/stripe`) are deliberately NOT here: they authenticate
+/// with the provider's signature, never with an API key, and they are mounted outside this
+/// middleware. `/api/v1/payment-providers-public` is a public read for the checkout page, which is
+/// why the match below is by path SEGMENT and not by bare string prefix.
+const FINANCE_PREFIXES: &[&str] = &[
+    "/api/v1/affiliate",
+    "/api/v1/admin/affiliate",
+    "/api/v1/commissions",
+    "/api/v1/admin/commissions",
+    "/api/v1/payouts",
+    "/api/v1/admin/payouts",
+    "/api/v1/billing",
+    "/api/v1/admin/billing",
+    // hyphenated, so the segment test below does not reach it (`-settings` is not `/...`) —
+    // named explicitly rather than loosening the matcher that keeps `payment-providers-public`
+    // open.
+    "/api/v1/admin/billing-settings",
+    "/api/v1/checkout",
+    "/api/v1/subscriptions",
+    "/api/v1/invoices",
+    "/api/v1/admin/invoices",
+    "/api/v1/admin/payments",
+    "/api/v1/payment-providers",
+    "/api/v1/payment-processors",
+    // The provider CREDENTIAL itself: `POST /api/v1/provider-keys/stripe/test` reaches Stripe with
+    // the workspace's key. It moves no money, but it hands a machine a live payment credential's
+    // verdict, which is the same door by another hinge.
+    "/api/v1/provider-keys",
+];
+
+/// A prepaid CREDIT BALANCE is money in another form (kanban t_441b8fc1).
+///
+/// `POST /api/v1/admin/tenants/:id/credits` increments `tenant_plans.credit_balance` — the units
+/// this workspace has already paid for and will spend on real SMS/voice. Topping it up is a money
+/// movement, so a key may not do it; an operator still can, signed in. Matched on the tail segment
+/// because the id in the middle is a uuid, and the id is the one thing that must not matter.
+fn is_credit_balance_path(path: &str) -> bool {
+    path.strip_prefix("/api/v1/admin/tenants/")
+        .is_some_and(|rest| rest.ends_with("/credits") && rest.len() > "/credits".len())
+}
+
+/// True when `path` is a route that moves money, and therefore may never be called with an API key.
+pub fn is_finance_path(path: &str) -> bool {
+    is_credit_balance_path(path)
+        || FINANCE_PREFIXES.iter().any(|base| {
+            path.strip_prefix(base)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+}
+
 pub async fn auth_middleware(
     State(state): State<AppState>,
     mut req: Request,
@@ -176,6 +235,28 @@ pub async fn auth_middleware(
             }
         }
     };
+
+    // ── NO MACHINE CREDENTIAL TOUCHES MONEY (David, 2026-12-11, ARCHITECTURE 4.14) ─────────────
+    // A durable API key is a string sitting in a script with nobody watching it, so it may not
+    // call a route that moves money — an ADMIN key included, which is why this sits BEFORE the
+    // admin class gate and not behind it. `via_api_key` is set on exactly one path in this app
+    // (`api_key_handler::resolve_api_key`), so this single test covers both arms of the match
+    // above: a session token is a person at the console and passes, a key is refused here, before
+    // any handler runs.
+    if claims.via_api_key && is_finance_path(req.uri().path()) {
+        tracing::warn!(
+            path = %req.uri().path(),
+            "refused a finance route for an API key — money routes need a signed-in person"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": true,
+                "message": "This route moves money, so it cannot be called with an API key. Sign in to the console and use the screen instead.",
+                "status": 403
+            })),
+        ));
+    }
 
     // The class gate (kanban t_92ec2f21): authenticated is not authorised. Everything under
     // `/api/v1/admin/*` (and the payment-provider config) is platform-admin only, decided HERE —
@@ -402,9 +483,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::{
-        admin_surface_denied, admin_surface_denied_for, is_impersonated_session, is_platform_admin,
-        is_stop_impersonation, platform_admin_claim_outranks_row, session_predates_password_change,
-        SESSION_REVOKED,
+        admin_surface_denied, admin_surface_denied_for, is_finance_path, is_impersonated_session,
+        is_platform_admin, is_stop_impersonation, platform_admin_claim_outranks_row,
+        session_predates_password_change, SESSION_REVOKED,
     };
 
     /// The reported defect (kanban t_28184826): the boundary proved the row existed, but the admin
@@ -624,5 +705,70 @@ mod tests {
         // A session that cannot prove it is newer is refused rather than trusted.
         assert!(session_predates_password_change(None, Some(2_000)));
         assert!(!session_predates_password_change(None, None));
+    }
+
+    /// David's rule (ARCHITECTURE 4.14): a machine credential never touches money. Both directions
+    /// are pinned — the routes that move it are refused to a key, and the product surface a key
+    /// legitimately automates stays open — plus the lookalikes, so a future widening has to change
+    /// this test too.
+    #[test]
+    fn money_routes_are_closed_to_keys_and_the_product_stays_open() {
+        for path in [
+            "/api/v1/checkout/create",
+            "/api/v1/checkout/status",
+            "/api/v1/checkout/sessions",
+            "/api/v1/checkout/session/7b0f",
+            "/api/v1/payment-providers",
+            "/api/v1/payment-providers/stripe",
+            "/api/v1/payment-providers/stripe/test",
+            "/api/v1/provider-keys/stripe/test",
+            "/api/v1/admin/billing-settings",
+            "/api/v1/admin/invoices",
+            "/api/v1/invoices",
+            "/api/v1/billing/plan",
+            "/api/v1/subscriptions",
+            "/api/v1/affiliate/payouts",
+            "/api/v1/commissions",
+            "/api/v1/payouts",
+            // prepaid money in another form: topping up a workspace's credit balance
+            "/api/v1/admin/tenants/7b0f/credits",
+            "/api/v1/admin/tenants/0d1e2f3a-1111-2222-3333-444455556666/credits",
+        ] {
+            assert!(
+                is_finance_path(path),
+                "{path} moves money and must be refused to a key"
+            );
+        }
+
+        for path in [
+            // a PLAN is configuration, not money leaving the account
+            "/api/v1/plans",
+            "/api/v1/public/plans",
+            "/api/v1/admin/plans",
+            "/api/v1/admin/plans/7b0f",
+            "/api/v1/admin/plans/7b0f/features",
+            "/api/v1/admin/plans/assign",
+            "/api/v1/admin/plans/entitlement",
+            "/api/v1/admin/plans/grant-top-tier",
+            "/api/v1/admin/plan-registry",
+            // ordinary product surface a key may automate
+            "/api/v1/leads",
+            "/api/v1/clients",
+            "/api/v1/calls",
+            "/api/v1/admin/tenants",
+            "/api/v1/admin/tenants/7b0f",
+            "/api/v1/admin/tenants/7b0f/resend-credentials",
+            // provider callback: signature-authenticated, outside this middleware
+            "/api/v1/webhooks/stripe",
+            // lookalikes that must NOT ride in on a segment match
+            "/api/v1/payment-providers-public",
+            "/api/v1/administrators",
+            "/api/v1/credits",
+        ] {
+            assert!(
+                !is_finance_path(path),
+                "{path} is configuration or product surface and must stay open to a key"
+            );
+        }
     }
 }

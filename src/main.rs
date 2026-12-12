@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 mod activity;
+mod affiliate_provision;
 mod auth;
 mod billing_instructions;
 mod body_deadline;

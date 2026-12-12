@@ -290,6 +290,7 @@ fn get_default_subject(template_type: &str, app_name: &str) -> String {
         // `welcome_credentials` is the welcome mail for flows that GENERATE the password (checkout):
         // same wording, but its row carries the credentials block (card t_46d8d40e).
         "welcome" | "welcome_credentials" => format!("Welcome to {}!", app_name),
+        "account_claim" => format!("Your {app_name} account is ready — choose your password"),
         "purchase_confirmed" => "Payment Received — Thank You!".to_string(),
         "password_reset" => "Password Reset Request".to_string(),
         // The sign-in address change (kanban t_0d1aa081). Named for what the recipient must DO,
@@ -355,6 +356,25 @@ async fn send_inline(
                 template_type,
                 to,
                 &format!("Welcome to {}!", app_name),
+                &body,
+                "",
+            )
+            .await
+        }
+        // The ONE mail an affiliate-provisioned account gets (kanban t_c5bfbb0a). It carries NO
+        // password: the token in the link is the only credential that travels, and the page it
+        // opens is the app's existing /reset-password.html form.
+        "account_claim" => {
+            let body = format!(
+                "Hi {},\n\nAn {} account has been created for this address. There is no password yet - choose one at the link below and the account is yours.\n\nOpen {}/reset-password.html?token={} to choose your password. The code is filled in for you.\n\nThis link works once and expires in 7 days.\n\nIf you were not expecting this, you can ignore this email and nothing happens.\n\n- The {} Team",
+                name, app_name, app_url, token, app_name
+            );
+            send_email_request(
+                pool,
+                tenant_id,
+                template_type,
+                to,
+                &format!("Your {} account is ready — choose your password", app_name),
                 &body,
                 "",
             )
@@ -728,6 +748,28 @@ pub async fn send_plan_changed_email(
         "app_url": "https://app.missedcallrespondr.com",
     });
     send_template_email(pool, tenant_id, to, "plan_changed", &vars).await
+}
+
+/// The ONE mail an affiliate-provisioned account receives (kanban t_c5bfbb0a).
+///
+/// Sent by `POST /api/internal/provision` after the account and its single-use token are committed.
+/// It deliberately carries NO password: the token in the link is the only credential that travels.
+/// A failure is logged, never returned — the account exists and its token is live, so a missing
+/// mail must never make the caller mint a second one.
+pub async fn send_claim_email(pool: &PgPool, tenant_id: Uuid, to: &str, name: &str, token: &str) {
+    let vars = json!({
+        "name": name,
+        "token": token,
+        "email": to,
+        "app_url": "https://app.missedcallrespondr.com",
+    });
+    if let Err(e) = send_template_email(pool, tenant_id, to, "account_claim", &vars).await {
+        tracing::warn!(
+            event = "affiliate_provision_claim_mail_failed",
+            error = %e,
+            "the account exists and its setup token is live, but the claim mail was not queued"
+        );
+    }
 }
 
 /// Convenience wrapper — now uses DB template system

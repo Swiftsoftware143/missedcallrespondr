@@ -1505,6 +1505,13 @@ pub async fn reset_password(
     let new_hash =
         hash_password(&req.new_password).map_err(|e| AppError::Internal(e.to_string()))?;
 
+    // ONE TRANSACTION (kanban t_c5bfbb0a, contract §6): the password hash and the token's
+    // consumption commit together, and the consume is GUARDED (`WHERE used = false`), so the link
+    // is genuinely single-use. Before this, two clicks racing on the same link could both pass the
+    // `used = false` SELECT above and both write a password; and a failure after the first UPDATE
+    // left the account with a new password and the token still live.
+    let mut tx = state.pool.begin().await?;
+
     // SESSION REVOCATION (kanban t_80787a0f): a password change/reset also ends every JWT
     // minted BEFORE it (`users.sessions_valid_from`), refused at the boundary read.
     sqlx::query(
@@ -1514,13 +1521,26 @@ pub async fn reset_password(
     )
     .bind(&new_hash)
     .bind(user_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
 
-    sqlx::query("UPDATE password_resets SET used = true WHERE id = $1")
-        .bind(reset_id)
-        .execute(&state.pool)
-        .await?;
+    let consumed = sqlx::query(
+        "UPDATE password_resets SET used = true, used_at = NOW() \
+          WHERE id = $1 AND used = false",
+    )
+    .bind(reset_id)
+    .execute(&mut *tx)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        // Another request consumed this token between our SELECT and this UPDATE. Nothing is
+        // written: the whole transaction rolls back, so a second click cannot set a password.
+        tx.rollback().await?;
+        return Err(AppError::BadRequest(
+            "This reset link has already been used. Request a new one.".into(),
+        ));
+    }
+
+    tx.commit().await?;
 
     // A COMPLETED RESET IS THE OTHER WAY OUT OF THE LOCK (standard #5, kanban t_11498084): the
     // customer has just proved control of the mailbox and chosen a new password, so the sign-in
