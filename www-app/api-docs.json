@@ -127,7 +127,7 @@
       "get": {
         "summary": "GET /api/v1/account/export",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -333,7 +333,7 @@
       "post": {
         "summary": "POST /api/v1/auth/email-change",
         "tags": [
-          "Email"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -354,7 +354,7 @@
       "post": {
         "summary": "POST /api/v1/auth/email-change/confirm",
         "tags": [
-          "Email"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -459,7 +459,7 @@
       "post": {
         "summary": "POST /api/v1/auth/logout-all",
         "tags": [
-          "Domains & branding"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -585,7 +585,7 @@
       "get": {
         "summary": "GET /api/v1/available-providers",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -606,7 +606,7 @@
       "get": {
         "summary": "GET /api/v1/booking/calendars",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -627,7 +627,7 @@
       "get": {
         "summary": "GET /api/v1/booking/campaigns/{id}",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -646,7 +646,7 @@
       "put": {
         "summary": "PUT /api/v1/booking/campaigns/{id}",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -667,7 +667,7 @@
       "get": {
         "summary": "GET /api/v1/booking/conversations",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -688,7 +688,7 @@
       "get": {
         "summary": "GET /api/v1/booking/workspace",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -707,7 +707,7 @@
       "put": {
         "summary": "PUT /api/v1/booking/workspace",
         "tags": [
-          "Other"
+          "Bookings & calendars"
         ],
         "responses": {
           "200": {
@@ -1010,7 +1010,7 @@
       "get": {
         "summary": "GET /api/v1/campaigns",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1029,7 +1029,7 @@
       "post": {
         "summary": "POST /api/v1/campaigns",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1050,7 +1050,7 @@
       "get": {
         "summary": "GET /api/v1/campaigns/usage",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1071,7 +1071,7 @@
       "delete": {
         "summary": "DELETE /api/v1/campaigns/{id}",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1090,7 +1090,7 @@
       "get": {
         "summary": "GET /api/v1/campaigns/{id}",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1109,7 +1109,7 @@
       "put": {
         "summary": "PUT /api/v1/campaigns/{id}",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1130,7 +1130,7 @@
       "post": {
         "summary": "POST /api/v1/campaigns/{id}/activate",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1151,7 +1151,7 @@
       "get": {
         "summary": "GET /api/v1/campaigns/{id}/mapping",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1170,7 +1170,7 @@
       "put": {
         "summary": "PUT /api/v1/campaigns/{id}/mapping",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1191,7 +1191,7 @@
       "post": {
         "summary": "POST /api/v1/campaigns/{id}/pause",
         "tags": [
-          "Other"
+          "Campaigns & sequences"
         ],
         "responses": {
           "200": {
@@ -1311,7 +1311,7 @@
       "get": {
         "summary": "GET /api/v1/contacts",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1330,7 +1330,7 @@
       "post": {
         "summary": "POST /api/v1/contacts",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1351,7 +1351,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/custom-fields",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1370,7 +1370,7 @@
       "post": {
         "summary": "POST /api/v1/contacts/custom-fields",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1391,7 +1391,7 @@
       "delete": {
         "summary": "DELETE /api/v1/contacts/custom-fields/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1410,7 +1410,7 @@
       "put": {
         "summary": "PUT /api/v1/contacts/custom-fields/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1431,7 +1431,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/export",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1452,7 +1452,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/search",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1473,7 +1473,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/with-fields",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1494,7 +1494,7 @@
       "put": {
         "summary": "PUT /api/v1/contacts/{contact_id}/fields/{field_id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1515,7 +1515,7 @@
       "delete": {
         "summary": "DELETE /api/v1/contacts/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1534,7 +1534,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1553,7 +1553,7 @@
       "put": {
         "summary": "PUT /api/v1/contacts/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1574,7 +1574,7 @@
       "get": {
         "summary": "GET /api/v1/contacts/{id}/fields",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -1595,7 +1595,7 @@
       "get": {
         "summary": "GET /api/v1/dashboard/activity",
         "tags": [
-          "Other"
+          "Analytics"
         ],
         "responses": {
           "200": {
@@ -1637,7 +1637,7 @@
       "get": {
         "summary": "GET /api/v1/deals",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1656,7 +1656,7 @@
       "post": {
         "summary": "POST /api/v1/deals",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1677,7 +1677,7 @@
       "delete": {
         "summary": "DELETE /api/v1/deals/{id}",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1696,7 +1696,7 @@
       "get": {
         "summary": "GET /api/v1/deals/{id}",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1715,7 +1715,7 @@
       "put": {
         "summary": "PUT /api/v1/deals/{id}",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1736,7 +1736,7 @@
       "post": {
         "summary": "POST /api/v1/deals/{id}/move",
         "tags": [
-          "Other"
+          "Deals & pipelines"
         ],
         "responses": {
           "200": {
@@ -1757,7 +1757,7 @@
       "get": {
         "summary": "GET /api/v1/email-templates",
         "tags": [
-          "Cards & pages"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -1776,7 +1776,7 @@
       "post": {
         "summary": "POST /api/v1/email-templates",
         "tags": [
-          "Cards & pages"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -1797,7 +1797,7 @@
       "delete": {
         "summary": "DELETE /api/v1/email-templates/{id}",
         "tags": [
-          "Cards & pages"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -1816,7 +1816,7 @@
       "get": {
         "summary": "GET /api/v1/email-templates/{id}",
         "tags": [
-          "Cards & pages"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -1835,7 +1835,7 @@
       "put": {
         "summary": "PUT /api/v1/email-templates/{id}",
         "tags": [
-          "Cards & pages"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -1955,7 +1955,7 @@
       "get": {
         "summary": "GET /api/v1/feedback",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -1974,7 +1974,7 @@
       "post": {
         "summary": "POST /api/v1/feedback",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -2075,7 +2075,7 @@
       "get": {
         "summary": "GET /api/v1/health",
         "tags": [
-          "Other"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -2619,7 +2619,7 @@
       "get": {
         "summary": "GET /api/v1/lists",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2638,7 +2638,7 @@
       "post": {
         "summary": "POST /api/v1/lists",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2659,7 +2659,7 @@
       "delete": {
         "summary": "DELETE /api/v1/lists/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2678,7 +2678,7 @@
       "put": {
         "summary": "PUT /api/v1/lists/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2699,7 +2699,7 @@
       "get": {
         "summary": "GET /api/v1/lists/{id}/leads",
         "tags": [
-          "Leads"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2718,7 +2718,7 @@
       "post": {
         "summary": "POST /api/v1/lists/{id}/leads",
         "tags": [
-          "Leads"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -2739,7 +2739,7 @@
       "delete": {
         "summary": "DELETE /api/v1/lists/{id}/leads/{lead_id}",
         "tags": [
-          "Leads"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -3087,88 +3087,6 @@
         "summary": "GET /api/v1/onboarding/wizard",
         "tags": [
           "Other"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/payment-providers": {
-      "get": {
-        "summary": "GET /api/v1/payment-providers",
-        "tags": [
-          "Billing & plans"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "post": {
-        "summary": "POST /api/v1/payment-providers",
-        "tags": [
-          "Billing & plans"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/payment-providers/{provider_type}": {
-      "delete": {
-        "summary": "DELETE /api/v1/payment-providers/{provider_type}",
-        "tags": [
-          "Billing & plans"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/payment-providers/{provider_type}/test": {
-      "post": {
-        "summary": "POST /api/v1/payment-providers/{provider_type}/test",
-        "tags": [
-          "Billing & plans"
         ],
         "responses": {
           "200": {
@@ -4035,93 +3953,11 @@
         ]
       }
     },
-    "/api/v1/provider-keys": {
-      "get": {
-        "summary": "GET /api/v1/provider-keys",
-        "tags": [
-          "Team & keys"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "post": {
-        "summary": "POST /api/v1/provider-keys",
-        "tags": [
-          "Team & keys"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/provider-keys/{provider}": {
-      "delete": {
-        "summary": "DELETE /api/v1/provider-keys/{provider}",
-        "tags": [
-          "Team & keys"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/provider-keys/{provider}/test": {
-      "post": {
-        "summary": "POST /api/v1/provider-keys/{provider}/test",
-        "tags": [
-          "Team & keys"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "description": "Missing or invalid API key"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
     "/api/v1/public/plans": {
       "get": {
         "summary": "GET /api/v1/public/plans",
         "tags": [
-          "Billing & plans"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -4138,7 +3974,7 @@
       "post": {
         "summary": "POST /api/v1/public/support-answer",
         "tags": [
-          "Other"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -4155,7 +3991,7 @@
       "post": {
         "summary": "POST /api/v1/public/support-request",
         "tags": [
-          "Other"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -4172,7 +4008,7 @@
       "get": {
         "summary": "GET /api/v1/public/unsubscribe/{token}",
         "tags": [
-          "Other"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -4187,7 +4023,7 @@
       "post": {
         "summary": "POST /api/v1/public/unsubscribe/{token}",
         "tags": [
-          "Other"
+          "Public & system"
         ],
         "responses": {
           "200": {
@@ -4877,7 +4713,7 @@
       "get": {
         "summary": "GET /api/v1/tags",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -4896,7 +4732,7 @@
       "post": {
         "summary": "POST /api/v1/tags",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -4917,7 +4753,7 @@
       "delete": {
         "summary": "DELETE /api/v1/tags/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -4936,7 +4772,7 @@
       "get": {
         "summary": "GET /api/v1/tags/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -4955,7 +4791,7 @@
       "put": {
         "summary": "PUT /api/v1/tags/{id}",
         "tags": [
-          "Other"
+          "Contacts & companies"
         ],
         "responses": {
           "200": {
@@ -5060,7 +4896,7 @@
       "get": {
         "summary": "GET /api/v1/telnyx/numbers",
         "tags": [
-          "Other"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -5079,7 +4915,7 @@
       "post": {
         "summary": "POST /api/v1/telnyx/numbers",
         "tags": [
-          "Other"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -5100,7 +4936,7 @@
       "delete": {
         "summary": "DELETE /api/v1/telnyx/numbers/{id}",
         "tags": [
-          "Other"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -5121,7 +4957,7 @@
       "post": {
         "summary": "POST /api/v1/telnyx/webhook",
         "tags": [
-          "Webhooks & integrations"
+          "Email"
         ],
         "responses": {
           "200": {
@@ -5142,7 +4978,7 @@
       "get": {
         "summary": "GET /api/v1/tickets",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5161,7 +4997,7 @@
       "post": {
         "summary": "POST /api/v1/tickets",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5182,7 +5018,7 @@
       "get": {
         "summary": "GET /api/v1/tickets/stats",
         "tags": [
-          "Analytics"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5203,7 +5039,7 @@
       "delete": {
         "summary": "DELETE /api/v1/tickets/{id}",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5222,7 +5058,7 @@
       "get": {
         "summary": "GET /api/v1/tickets/{id}",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5241,7 +5077,7 @@
       "put": {
         "summary": "PUT /api/v1/tickets/{id}",
         "tags": [
-          "Other"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5262,7 +5098,7 @@
       "post": {
         "summary": "POST /api/v1/tickets/{id}/messages",
         "tags": [
-          "Email"
+          "Helpdesk & support"
         ],
         "responses": {
           "200": {
@@ -5603,7 +5439,7 @@
       "post": {
         "summary": "POST /api/v1/webhooks/mailgun/events/{token}",
         "tags": [
-          "Email"
+          "Webhooks & integrations"
         ],
         "responses": {
           "200": {
@@ -5620,7 +5456,7 @@
       "post": {
         "summary": "POST /api/v1/webhooks/mailgun/inbound",
         "tags": [
-          "Email"
+          "Webhooks & integrations"
         ],
         "responses": {
           "200": {
@@ -5688,7 +5524,7 @@
       "get": {
         "summary": "GET /api/v1/workspaces",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -5707,7 +5543,7 @@
       "post": {
         "summary": "POST /api/v1/workspaces",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -5728,7 +5564,7 @@
       "delete": {
         "summary": "DELETE /api/v1/workspaces/{id}",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -5747,7 +5583,7 @@
       "patch": {
         "summary": "PATCH /api/v1/workspaces/{id}",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -5768,7 +5604,7 @@
       "post": {
         "summary": "POST /api/v1/workspaces/{id}/default",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
@@ -5789,7 +5625,7 @@
       "post": {
         "summary": "POST /api/v1/workspaces/{id}/switch",
         "tags": [
-          "Other"
+          "Team & keys"
         ],
         "responses": {
           "200": {
