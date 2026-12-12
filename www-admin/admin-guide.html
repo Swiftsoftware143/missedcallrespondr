@@ -81,7 +81,7 @@ html[data-theme="dark"] code{color:#fda4af}
       border-left: 4px solid; font-size: .92rem;
     }
     .callout.info    { background: #ecfdf5; border-color: #10b981; }
-    .callout.warning { background: var(--surface-2)beb; border-color: #f59e0b; }
+    .callout.warning { background: #fffbeb; border-color: #f59e0b; }
     .callout.tip     { background: #eff6ff; border-color: #3b82f6; }
     .callout.danger  { background: #fef2f2; border-color: #e11d48; }
     .callout strong:first-child { display: block; margin-bottom: .25rem; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; }
@@ -139,8 +139,8 @@ html[data-theme="dark"] code{color:#fda4af}
     }
   
 /* Phone: nothing on this page may widen the document (measured 2026-10-22, real Chromium at 390 px).
-   A route/merge-field table laid out wider than the column, and one long migration filename in
-   inline <code>, each pushed the whole guide sideways (measured 420-917 px of document width).
+   A merge-field table laid out wider than the column, and one long address in inline <code>, each
+   pushed the whole guide sideways (measured 420-917 px of document width).
    The table now scrolls inside its own box and a long token wraps, so the page itself stays 100%. */
 @media (max-width: 768px) {
   body, .main-content, .content-area, main { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
@@ -174,570 +174,439 @@ html[data-theme="dark"] code{color:#fda4af}
 <!-- ─── Sidebar ─── -->
 <nav class="sidebar">
   <ul>
-    <li><a href="#system-overview">System Overview</a></li>
-    <li><a href="#quick-reference">Quick Reference</a></li>
-    <li><a href="#email-templates">Email Templates</a></li>
-    <li><a href="#email-provider-system-mail">Email Provider (system mail)</a></li>
-    <li><a href="#provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning: a FunnelSwift tag can create a free account here</a></li>
-    <li><a href="#plans-tiers-and-the-plan-feature-registry">Plans, tiers and the plan feature registry</a></li>
-    <li><a href="#module-handlers">Module Handlers</a></li>
-    <li><a href="#the-served-user-guide-and-the-console-it-must-match">The served user guide (and the console it must match)</a></li>
-    <li><a href="#the-marketing-homepage-www-index-html-half-a-generated-file">The marketing homepage (www/index.html) — half a generated file</a></li>
-    <li><a href="#outbound-sms-the-send-path">Outbound SMS (the send path)</a></li>
-    <li><a href="#sms-compliance-and-10dlc-the-fleets-one-gateway">SMS Compliance and 10DLC (the fleet's one gateway)</a></li>
-    <li><a href="#response-rules-the-call-path-evaluator">Response Rules (the call-path evaluator)</a></li>
-    <li><a href="#monitoring">Monitoring</a></li>
-    <li><a href="#deals-campaigns-and-clients">Deals, Campaigns and Clients</a></li>
-    <li><a href="#payments-and-the-paypal-webhook-receiver">Payments and the PayPal webhook receiver</a></li>
-    <li><a href="#your-team">Your Team (who can sign in)</a></li>
-    <li><a href="#workspaces-the-top-bar-switcher">Workspaces (the top-bar switcher)</a></li>
-    <li><a href="#deployment">Deployment</a></li>
-    <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows (dry run first)</a></li>
+    <li><a href="#system-overview">How this guide works</a></li>
+    <li><a href="#signing-in">Signing in, and who may do what</a></li>
+    <li><a href="#dashboard">The dashboard</a></li>
+    <li><a href="#quick-reference">The screens at a glance</a></li>
+    <li><a href="#response-rules">Response rules &mdash; what happens when a call is missed</a></li>
+    <li><a href="#phone-numbers">Phone numbers</a></li>
+    <li><a href="#outbound-sms">Sending texts</a></li>
+    <li><a href="#sms-compliance">SMS compliance and registration</a></li>
+    <li><a href="#contact-custom-fields">Contacts and their own fields</a></li>
+    <li><a href="#deals-campaigns-and-clients">Deals, campaigns and the company's own clients</a></li>
+    <li><a href="#email-templates">Email templates</a></li>
+    <li><a href="#email-provider-system-mail">Email provider</a></li>
+    <li><a href="#email-branding">Email branding</a></li>
+    <li><a href="#your-team">Your team &mdash; who can sign in</a></li>
+    <li><a href="#workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</a></li>
+    <li><a href="#my-account-the-console-operator-profile">My Account</a></li>
+    <li><a href="#the-tenants-panel-operator">Tenants (operator)</a></li>
+    <li><a href="#impersonate-a-tenant-operator-console">Entering a company's console (operator)</a></li>
+    <li><a href="#provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</a></li>
+    <li><a href="#plans-and-features">Plans and features</a></li>
+    <li><a href="#plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (a company's own screen)</a></li>
+    <li><a href="#plan-requests-the-operator-queue">Plan requests (operator)</a></li>
+    <li><a href="#payments">Payments</a></li>
+    <li><a href="#do-not-mail">Do not mail</a></li>
+    <li><a href="#monitoring">Monitoring &mdash; is it working?</a></li>
+    <li><a href="#site-config-the-console-screen">Site Config</a></li>
+    <li><a href="#a-company-can-close-its-own-account">A company closing its own account</a></li>
+    <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</a></li>
+    <li><a href="#mcp-connect-your-ai-tools">AI tools (MCP)</a></li>
   </ul>
 </nav>
 
 <!-- ─── Content ─── -->
 <main class="content">
 
-  <h2 id="system-overview">System Overview</h2>
-  <p>MissedCallRespondr (MCR) handles call tracking, SMS messaging, the response rules that answer a missed call, and the call-back follow-ups those rules queue. All transactional emails use the database-backed template system.</p>
-  <p>There is NO voicemail capability, and as of kanban t_1d4fc956 there is no voicemail SURFACE either: see the Voicemail row of <a href="#module-handlers">Module Handlers</a>. Nothing in the product records, stores, transcribes or plays a voicemail, and no console screen and no guide may claim one.</p>
-  <h2 id="quick-reference">Quick Reference</h2>
+  <h2 id="system-overview">How this guide works</h2>
+  <p>MissedCall Respondr answers the calls a company misses. When a call rings out, the product texts the
+  caller back, queues the follow-up, and keeps the call, the contact and the outcome in one place. This
+  guide is the operator's manual: what each screen is for, which button does the job, what happens
+  next, and what to do when something looks wrong. There is no technical appendix.</p>
+  <p>Two words mean the same thing everywhere on the console and in this guide:</p>
   <ul>
-    <li><strong>Backend:</strong> Rust (Axum) @ port 8088, Docker container <code>missedcallrespondr</code></li>
-    <li><strong>Database:</strong> PostgreSQL — <code>missedcallrespondr</code></li>
-    <li><strong>Admin Web App:</strong> served by nginx on <code>admin.missedcallrespondr.com</code></li>
-    <li><strong>Repo:</strong> the MissedCall Respondr source tree</li>
+    <li><strong>Company</strong> &mdash; the business that buys MissedCall Respondr. Its numbers, calls,
+      contacts, rules, plan and people all belong to the company (the console calls it a workspace).</li>
+    <li><strong>Client</strong> &mdash; a company's <em>own</em> client: the person or business that
+      calls it. A client is a row on the company's Contacts screen, not an account here.</li>
   </ul>
-  <h2 id="email-templates">Email Templates</h2>
-  <p>All transactional emails use the <code>email_templates</code> table with <code>{{variable}}</code> placeholder support.</p>
-  <h3>Editing the wording</h3>
-  <p>Open <strong>Email Templates</strong> in the admin console: the screen lists every template with its type, its subject and whether it is the default for that type, and a row can be created, edited or deleted there without touching the database. The same family is available over the API below.</p>
+  <p>Three kinds of people sign in:</p>
   <ul>
-    <li><strong>Placeholders</strong> are written either as <code>{name}</code> or as <code>{{name}}</code> — the renderer accepts both, and only keys it actually knows are substituted, so anything else is sent exactly as typed.</li>
-    <li><strong>A row with no type is never sent.</strong> The sender looks a template up by <code>template_type</code>, so a template that is not linked to a type is decoration.</li>
-    <li><strong>One default per type.</strong> The default row is the one used for a mail of that type when a workspace has no template of its own; saving a second default for the same type is refused with a message that names the field.</li>
-    <li><strong>Operator only.</strong> These rows are the platform's own mail wording (every row is written with no account attached), so the screen and the API family are limited to platform-admin sessions — a workspace's own login is refused.</li>
+    <li><strong>Operator</strong> (you) &mdash; every company, plus the operator-only screens: Tenants,
+      Plans &amp; Features, Provisioning, Payment Providers, Email Templates, Email Provider, Site
+      Config, Feedback.</li>
+    <li><strong>Owner</strong> &mdash; one company's account. Its dashboard, numbers, rules, contacts,
+      team, plan and invoices.</li>
+    <li><strong>Member</strong> &mdash; a colleague the owner invited. Does the work but cannot add
+      people or close the account.</li>
   </ul>
-  <h3>Template Types</h3>
-  <table>
-    <thead><tr><th>Type</th><th>When Sent</th><th>Merge Fields</th></tr></thead>
-    <tbody>
-      <tr><td><code>welcome</code></td><td>New account created</td><td><code>{{name}}</code>, <code>{{email}}</code>, <code>{{password}}</code>, <code>{{app_url}}</code></td></tr>
-      <tr><td><code>purchase_confirmed</code></td><td>Successful payment</td><td><code>{{name}}</code>, <code>{{plan_name}}</code>, <code>{{app_url}}</code></td></tr>
-      <tr><td><code>password_reset</code></td><td>Password reset request</td><td><code>{{name}}</code>, <code>{{token}}</code>, <code>{{app_url}}</code></td></tr>
-      <tr><td><code>welcome_credentials</code></td><td>Signup/checkout that GENERATED the first password</td><td><code>{{name}}</code>, <code>{{email}}</code>, <code>{{password}}</code>, <code>{{app_url}}</code></td></tr>
-      <tr><td><code>email_change</code></td><td>Customer asked to change their sign-in address</td><td><code>{{name}}</code>, <code>{{new_email}}</code>, <code>{{link}}</code>, <code>{{token}}</code>, <code>{{app_url}}</code></td></tr>
-      <tr><td><code>ticket_reply</code></td><td>Operator answered a ticket filed from inside a workspace</td><td><code>{{name}}</code>, <code>{{ticket_subject}}</code>, <code>{{reply_body}}</code>, <code>{{dashboard_url}}</code></td></tr>
-      <tr><td><code>support_reply</code></td><td>Operator answered a ticket filed from the PUBLIC contact page (no workspace)</td><td><code>{{name}}</code>, <code>{{ticket_subject}}</code>, <code>{{reply_body}}</code>, <code>{{dashboard_url}}</code></td></tr>
-      <tr><td><code>billing_request_receipt</code></td><td>Customer filed a plan request (the buying path when no payment provider is configured)</td><td><code>{{name}}</code>, <code>{{request_subject}}</code>, <code>{{dashboard_url}}</code></td></tr>
-      <tr><td><code>plan_changed</code></td><td>An operator moved the workspace onto a plan by hand</td><td><code>{{name}}</code>, <code>{{plan_name}}</code></td></tr>
-      <tr><td><code>branding_preview</code></td><td>Operator sent themselves a sample of their email branding</td><td><code>{{name}}</code>, <code>{{email}}</code></td></tr>
-      <tr><td><code>storage_warning</code></td><td>Mailbox crossed 50% / 75% / 99% of its allowance (at most one per level per month)</td><td><code>{{name}}</code>, <code>{{email}}</code>, <code>{{threshold}}</code>, <code>{{percent}}</code>, <code>{{used}}</code>, <code>{{quota}}</code>, <code>{{mail_used}}</code>, <code>{{files_used}}</code>, <code>{{inbox_url}}</code>, <code>{{plans_url}}</code>, <code>{{retention}}</code>, <code>{{retention_days}}</code></td></tr>
-    </tbody>
-  </table>
-  <h3>API Endpoints</h3>
-  <table>
-    <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td>GET</td><td><code>/api/email-templates</code></td><td>List all templates (platform admin only)</td></tr>
-      <tr><td>POST</td><td><code>/api/email-templates</code></td><td>Create a template</td></tr>
-      <tr><td>GET</td><td><code>/api/email-templates/:id</code></td><td>Get a template</td></tr>
-      <tr><td>PUT</td><td><code>/api/email-templates/:id</code></td><td>Update a template</td></tr>
-      <tr><td>DELETE</td><td><code>/api/email-templates/:id</code></td><td>Delete a template</td></tr>
-    </tbody>
-  </table>
-  <h3>Template Fields</h3>
-  <ul>
-    <li><strong>name</strong> — display label</li>
-    <li><strong>template_type</strong> — <code>welcome</code> / <code>welcome_credentials</code> / <code>password_reset</code> / <code>email_change</code> / <code>purchase_confirmed</code> / <code>branding_preview</code> / <code>ticket_reply</code> / <code>support_reply</code> / <code>billing_request_receipt</code> — this is the whole list the app's senders look up, and the form prints the fields each one fills as you pick it
-      <ul>
-        <li><code>welcome</code> is the self-serve signup mail: the account owner just chose the password, so this template gets no <code>password</code> value and its default row carries no <code>{password}</code> placeholder.</li>
-        <li><code>welcome_credentials</code> is the welcome mail for flows that GENERATE the password (checkout, where the email is the only place the customer can learn it). This is the one welcome type whose default row contains the <code>{password}</code> block.</li>
-      </ul>
-    </li>
-    <li><strong>subject</strong> — email subject (placeholders are written <code>{variable}</code>, e.g. <code>{app_name}</code>)</li>
-    <li><strong>body</strong> — plain text body</li>
-    <li><strong>html_body</strong> — HTML body</li>
-    <li><strong>is_html</strong> — HTML or plain text delivery</li>
-    <li><strong>is_default</strong> — fallback for this template type</li>
-  </ul>
-  <h3>Delivery Flow</h3>
+  <p>There is no voicemail anywhere in this product: nothing is recorded, stored or played back. A
+  missed call is answered with a text and a follow-up, and if a client asks for voicemail the honest
+  answer is that we do not do it.</p>
+
+  <h2 id="signing-in">Signing in, and who may do what</h2>
+  <p>Operators sign in on the admin console; a company signs in on the app console. One email address and
+  one password each, and the console each person lands on is decided by their role, not by a separate
+  permissions screen.</p>
   <ol>
-    <li>Triggering event (account created, payment received, reset requested)</li>
-    <li><code>send_template_email()</code> called with template type + variable map</li>
-    <li>DB lookup by type (tenant-scoped → default)</li>
-    <li><code>{variable}</code> placeholders rendered from map</li>
-    <li>Fallback to hardcoded inline if no DB template exists</li>
-    <li>Delivery through the configured provider (see <strong>Email Provider</strong>), which returns the provider's own receipt; a failure is logged at ERROR and recorded on the admin surface</li>
+    <li>Open the console address and enter the email address and password, then press <strong>Sign
+      in</strong>.</li>
+    <li>Wrong password: the form says so and stays put &mdash; nothing is locked by a mistake.</li>
+    <li>Forgotten password: press <strong>Forgot password</strong>, enter the address and open the link
+      that arrives. The link is single-use and expires; asking again sends a fresh one.</li>
   </ol>
-  <h3>Default Seeds</h3>
-  <p>Three templates seeded: Welcome Email, Purchase Confirmation, Password Reset.</p>
-  <h2 id="email-provider-system-mail">Email Provider (system mail)</h2>
-  <p>Every transactional email leaves the box through ONE provider config, editable in the admin panel (<strong>Operator Console → 13. Email Provider (system mail)</strong>, <code>admin.missedcallrespondr.com</code>) so it is manageable from a phone.</p>
-  <p><strong>Resolution order:</strong> <code>admin_settings.email</code> (the panel row, key <code>email</code>) <strong>first</strong>, then the <code>EMAIL_API_URL</code> / <code>EMAIL_API_KEY</code> / <code>EMAIL_FROM</code> environment variables (a stopgap; the panel row is the standard). The row's <code>api_key</code> is sealed at rest (<code>enc:v1:</code>), and a masked key returned by GET can be saved back without clobbering the stored credential.</p>
-  <p><strong>At-rest posture is shown, not asserted.</strong> A key saved from the panel is encrypted before it is written, but a row can arrive another way — a database restored from a backup, a manual write, or a key-rotation tool that updates the row directly. The panel therefore prints the <em>measured</em> state of the saved credential beside the configured badge: a green <strong>🔒 credential encrypted at rest</strong>, or a red <strong>⚠ credential stored in the clear</strong> with a line explaining that the app's next start seals it. The row's answer comes from <code>GET /api/v1/admin/email-config</code> (<code>credential_present</code>, <code>sealed</code>), computed with the same predicate the storage layer uses, so the screen cannot disagree with the database; a boot backfill (<code>seal_legacy_config_secrets</code>, idempotent) converges any plaintext row it finds.</p>
-  <p><strong>Where plan-request alerts go.</strong> The same card carries one non-secret field, <strong>Where plan-request alerts go</strong>. When a customer asks to buy a plan and no payment provider can charge them — the pricing-page pick at signup, the Plan screen's Upgrade, or the Tickets door — the ask becomes a ticket in the operator's queue <em>and</em> one email goes to this address, naming the workspace, the plan and who asked. It is sent through the <em>system</em> mail config, never the asking workspace's, so it arrives even when that workspace's own mail is broken. Blank (the shipped default) sends no alerts; leave the field out of a save and the stored address is kept, while an explicit empty value clears it. Every attempt is recorded in <strong>Recent sends</strong> as <code>plan_request_operator_alert</code> — a reserved test address reads as <em>withheld</em>, because nothing was attempted.</p>
-  <p><strong>Body shape is per provider</strong> — this is not cosmetic: Mailgun takes <code>application/x-www-form-urlencoded</code> (with <code>Authorization: Basic api:&lt;key&gt;</code>), while SendGrid takes JSON <code>{&quot;from&quot;:{&quot;email&quot;:…}}</code> with a Bearer token. Sending JSON to Mailgun authenticates fine and then answers <code>400 {&quot;message&quot;:&quot;from parameter is missing&quot;}</code>; that defect (kanban t_6d575da6) is why the welcome/credentials mail could never be sent. Values are parameter-encoded, so a From or Subject carrying <code>&amp;</code> or <code>=</code> arrives intact.</p>
-  <table>
-    <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td>GET</td><td><code>/api/v1/admin/email-config</code></td><td>current config (secrets masked), live <code>source</code>, supported providers, last send</td></tr>
-      <tr><td>PUT</td><td><code>/api/v1/admin/email-config</code></td><td>save — <strong>merges</strong> into the stored row, so a blank field is left alone (<code>&quot;&quot;</code> clears it)</td></tr>
-      <tr><td>POST</td><td><code>/api/v1/admin/email-config/test</code></td><td>send a real message to the calling admin's address; returns the provider's true answer</td></tr>
-    </tbody>
-  </table>
-  <p>Providers offered: <code>mailgun</code>, <code>sendgrid</code>, <code>sendiio</code> — exactly the arms the app can deliver through; a save of any other value is rejected rather than stored as a dead setting.</p>
-  <p><code>admin_settings.email_last_send</code> records the outcome of the last <strong>system-mail</strong> send (kind, recipient, provider, receipt) and is shown by the GET above, so "the customer never got the mail" is answerable without reading container logs. A deliberate <em>test</em> send reports its result inline and does not overwrite that row. A failed credential mail is never fatal to account creation — the loud <code>account created but the WELCOME/CREDENTIALS EMAIL FAILED</code> line plus <code>email_last_send</code> are the signal.</p>
-  <p><strong>Recent sends is real sends only.</strong> The list under the Email Provider card
-  (<code>GET /api/v1/admin/email-log</code>) keeps the last 50 <em>attempts</em> and says how many
-  reserved test recipients were <em>withheld</em> in the last 7 days (<code>withheld_7d</code> in the
-  same answer). A reserved address (the fleet probes end in <code>.invalid</code>) is never attempted,
-  so it is not listed as a send; it is counted once, beside the table. Before 2026-10-23 those probe
-  rows filled the window and pushed real customer mail out of it, which is exactly the question the
-  history exists to answer: "did this customer get their password?".</p>
-  <p><strong>Send reset</strong> is the action beside each of those rows (added 2026-10-31). When a
-  customer says they never got in, telling them to use "forgot password" cannot work if they receive no
-  mail from us at all — so the operator issues the reset from the console instead
-  (<code>POST /api/v1/admin/email-log/send-reset</code> with <code>{"email":"&lt;address&gt;"}</code>).
-  It retires any link that account still holds, issues a fresh 24-hour token — the same lifetime the
-  public flow uses — and sends this app's own <code>password_reset</code> template through the normal
-  sender, so the tenant's branding, template overrides and the reserved-address withhold all apply
-  exactly as they do for a customer-requested reset. The button reports the server's own sentence: no
-  account on that address, reserved test address so nothing was sent (the link is still issued), the
-  link is on its way, or the provider's refusal.</p>
-  <h2 id="email-branding">Email Branding (per account)</h2>
-  <p>Each tenant can put its own logo, display name and colour at the top of the transactional mail this app sends for it (kanban t_feab8aff). The tenant sets it in the <strong>🎨 Email Branding</strong> tab of their console (the same account also has the screen in the app dashboard).</p>
-  <ul>
-    <li><strong>Where it lives:</strong> <code>brand_name</code> / <code>brand_color</code> sit in the tenant's settings document under key <code>email_branding</code>; the logo BYTES are stored per tenant and streamed back by the <strong>public</strong> <code>GET /api/v1/branding/logo/{tenant_id}</code> (a mail client renders the <code>&lt;img&gt;</code> with no credential, so that read is deliberately anonymous and narrow).</li>
-    <li><strong>Endpoints:</strong> <code>GET|PUT /api/v1/settings/branding</code> (name + colour; <code>PUT</code> preserves a stored <code>logo_url</code> when the panel echoes name/colour) and <code>POST|DELETE /api/v1/settings/branding/logo</code> (the image as <code>multipart/form-data</code>, field <code>file</code> — the fleet-wide upload convention; PNG/JPEG/WebP/GIF up to 2 MB).</li>
-    <li><strong>Send me a preview email:</strong> the <strong>&#127912; Email Branding</strong> tab has a button that calls <code>POST /api/v1/settings/branding/preview</code>. It mails a sample of the branded transactional mail to <em>the caller's own address</em> — the request carries no recipient field, so it can never be used as a relay — and the answer says plainly whether it went: <code>sent: true</code> with the address, or <code>sent: false</code> and the reason (an address on a reserved test domain, or no mail provider configured). A reserved test address is never reported as sent.</li>
-    <li><strong>Show the exact email:</strong> the same tab has a second button that calls <code>GET /api/v1/settings/branding/preview-body</code>. It renders the <em>same</em> sample through the same path the sender uses — one shared preview body, the same template lookup, the same header — and returns it as <code>{subject, html, text, branded, logo_is_own}</code> with <code>sent: false</code>. Nothing is mailed, so an operator (or a support call) can see that their own uploaded logo really is in the message without waiting for an inbox. This is also the only way to check the rendered body on this app: its send log records the send without the body.</li>
-    <li><strong>Workspace signature:</strong> the same tab carries a <strong>Workspace signature</strong> card that reads and writes <code>GET|PUT /api/v1/private-email/signature/workspace</code> — the ONLY writer of <code>tenant_email_signatures</code>, the default name / title / company / phone / one-line block printed under the logo on every message this workspace sends. It sits inside the account's own credential boundary, so a caller can only read and write its own workspace's row; an individual address can override it, or turn it off, in the mail client. A field left blank stays blank in the message — nothing is invented. Until this card the route existed and the mail client told customers to set the block &ldquo;in Email Branding&rdquo;, where there was no such control: a dead-end instruction.</li>
-    <li><strong>Where it renders:</strong> the ONE send funnel in <code>src/email.rs</code> (<code>send_template_email</code>) prepends the brand header, so every template send for that tenant — <code>welcome</code>, <code>welcome_credentials</code>, <code>purchase_confirmed</code>, <code>password_reset</code> — carries it.</li>
-    <li><strong>Additive by construction:</strong> a tenant with no name and no logo gets byte-identical mail to before the feature existed — nothing is added until branding is actually set, so this is safe for every existing account.</li>
-  </ul>
-  <p><strong>Searching the list.</strong> The customer's console Inbox screen lists the newest mail and carries a search box (<strong>Search subject, sender or text</strong>) above <strong>Recent mail</strong>. It queries the same list route with <code>q</code>, which matches the subject, the sender and the opening text case-insensitively, and a search that finds nothing says &ldquo;No mail matches &hellip;&rdquo; rather than &ldquo;nothing has arrived&rdquo;, so a customer can tell a filtered list from an empty one. The mail client's own search sends the same parameter.</p>
+  <h3>When somebody cannot get in</h3>
+  <ol>
+    <li>Check the address on the company's <strong>Your Team</strong> screen &mdash; an invitation sent to a
+      misspelt address never arrives and cannot sign in.</li>
+    <li>If the address is right, have them use <strong>Forgot password</strong> from the sign-in page.</li>
+    <li>If the company's account has been closed, sign-in is refused on purpose. Reopen the company
+      first, then reset the password.</li>
+  </ol>
 
-  <h2 id="your-team">Your Team (who can sign in)</h2>
-  <p>The <strong>&#128101; Your Team</strong> tab lists everyone who can sign in to this workspace, and it is where the owner gives a colleague their own login. Until this screen the backend was complete and unreachable: <code>GET|POST /api/v1/team/*</code> shipped on 2026-10-31 and no console called any of it, so a customer who wanted a receptionist on the queue had to ask the platform operator to create the login by hand. A backend route with no UI is a defect.</p>
+  <h2 id="dashboard">The dashboard</h2>
+  <p>The first screen answers one question: what needs attention today?</p>
   <ul>
-    <li><strong>The seat line comes from the gate that enforces it:</strong> <code>GET /api/v1/team/members</code> answers <code>{members, seats:{used, limit}, can_manage}</code>, and <code>limit: null</code> is the app&#8217;s own absence rule &#8212; the plan declares no seat allowance, so the screen says <em>your plan sets no seat limit</em> instead of inventing a number. When a plan does declare one, the same sentence reads <em>2 of 3 seats used</em>, and the invite refuses before the row is written rather than leaving a login the plan does not allow.</li>
-    <li><strong>Add a teammate:</strong> <code>POST /api/v1/team/invite</code> with <code>{name?, email}</code>. The server mints a <code>business_user</code> login (never a platform role), mails the address its first password, and answers <code>credentials_emailed</code> plus a <code>detail</code> sentence. That sentence is what the screen prints: a reserved test address is reported as <em>no password email could be sent to it</em> rather than as a send. The password never comes back in the response.</li>
-    <li><strong>Remove someone:</strong> <code>DELETE /api/v1/team/members/&lt;id&gt;</code>. Deletion is the revocation &#8212; the row goes, so the token that person holds stops resolving a user on its next request. The workspace owner&#8217;s own row and your own login are refused; a row in another workspace answers 404, never a confirmation that it exists.</li>
-    <li><strong>Who may use it:</strong> the workspace <code>account_owner</code> or a <code>company_admin</code> &#8212; the server&#8217;s own check, published as <code>can_manage</code>. Everyone else sees the people and is told who can change them; the buttons are not drawn rather than drawn and refused.</li>
-    <li><strong>Proven live (2026-11-07):</strong> a probe workspace added a teammate through this screen and removed them again in a real browser against <code>admin.missedcallrespondr.com</code>; the row appeared and disappeared, the seat line moved 1 &#8594; 2 &#8594; 1, and no page error was raised. The probe workspace was deleted afterwards.</li>
+    <li><strong>Summary cards</strong> &mdash; how many calls came in, how many were answered by a rule,
+      how many follow-ups are open, and how many contacts the account holds. They are totals of the rows
+      on the matching screens, not a traffic graph, and there is no date-range picker.</li>
+    <li><strong>Activity</strong> &mdash; the last things that happened: a call arrived, a rule fired, a
+      follow-up was closed, a contact was added. It is the fastest way to confirm something you just did
+      actually happened.</li>
+    <li><strong>Call credits</strong> &mdash; what the plan includes and what has been used. When the
+      allowance runs out the product says so on this screen instead of silently dropping calls.</li>
   </ul>
-  <h2 id="workspaces-the-top-bar-switcher">Workspaces (the top-bar switcher)</h2>
-  <p>The customer console carries a <strong>&#128451;&#65039; workspace switcher</strong> at the top of the dashboard and a full <strong>&#128451;&#65039; Workspaces</strong> tab: one account can hold several workspaces, the switcher moves the customer between them from the dashboard, and the tab lists every workspace with Switch / Rename / Make default / Delete plus an <em>Add a workspace</em> box. The backend (<code>src/workspaces/handlers.rs</code>) shipped first; this is its console surface. Until this screen there was no way in the product to move between workspaces at all &#8212; and this page described a switcher that did not exist.</p>
-  <ul>
-    <li><strong>Which workspace you are in comes from the session, not a guess:</strong> <code>GET /api/v1/auth/me</code> now answers <code>workspace_id</code> &#8212; the <code>wsid</code> the switcher minted, falling back to the account&#8217;s <code>is_default</code> row for a token minted before the switcher existed. The tab marks that row <em>signed in here</em> and the header reads <em>You are in: &lt;name&gt;</em>.</li>
-    <li><strong>Switch</strong> calls <code>POST /api/v1/workspaces/:id/switch</code>, stores the re-issued session and reloads the console so every panel re-reads under the new workspace. The switcher shows a <code>(default)</code> suffix on the workspace a new sign-in opens.</li>
-    <li><strong>Endpoints:</strong> <code>GET|POST /api/v1/workspaces</code>, <code>PATCH|DELETE /api/v1/workspaces/:id</code>, <code>POST /api/v1/workspaces/:id/default</code>, and <code>POST /api/v1/workspaces/:id/switch</code>. The switch arm re-mints the session token with the target workspace&rsquo;s <code>wsid</code>, reusing the same <code>create_token</code> login and register use, so there is no second auth route; the session keeps its subject, role and account, and only the workspace the console shows changes.</li>
-    <li><strong>Who may manage:</strong> <code>may_manage</code> admits the <code>account_owner</code>, a tenant <code>company_admin</code>, and the platform roles (<code>admin</code> / <code>super_admin</code> / <code>agency_admin</code>). A <code>team_member</code> may switch and add only &mdash; rename, delete and change-default answer 403 with their own sentence. The console&rsquo;s own gate is cosmetic and matches: a member is drawn <strong>Switch</strong> + <strong>Add</strong> only; the manage buttons are not drawn rather than drawn and refused.</li>
-    <li><strong>Guards the server owns:</strong> a plan ceiling on <code>max_workspaces</code> answers 402 with its own sentence; a duplicate name 409; the account must always keep at least one workspace (400); you cannot delete the workspace the session is signed into (409 &mdash; switch away first); and a portfolio business (ZaarHub, SwiftImpact, Giraudy Capital, SwiftSoftware &mdash; matched on the account&rsquo;s own name and slug) can never have a workspace deleted.</li>
-  </ul>
-  <h2 id="my-account-the-console-operator-profile">My Account (the console operator profile)</h2>
-  <p>The operator signed into <code>admin.missedcallrespondr.com</code> has a <strong>&#128100; My Account</strong> tab: his own name, company, profile picture, the password he signs in with, and the plan this workspace is on. Without it the panel had no way to change any of those — the four API calls existed and the tenant app dashboard used them, but this console had no screen for them (a backend route with no UI is a defect).</p>
-  <ul>
-    <li><strong>Endpoints the tab calls:</strong> <code>GET /api/v1/auth/me</code> (re-read on every open, so the form shows what the server holds — never a stale copy), <code>PUT /api/v1/auth/profile</code> (<code>{name?, username?, company?}</code>; an absent key is left untouched), <code>POST /api/v1/auth/avatar</code> (the picture, <code>multipart/form-data</code> field <code>file</code> or a raw body — PNG/JPEG/GIF/WebP, up to 2 MB, format decided by the image's own bytes), and <code>PUT /api/v1/auth/password</code> (<code>{current_password, new_password}</code>; the current password must verify or the change is refused), and <code>POST /api/v1/auth/logout-all</code> (no body — bumps <code>users.sessions_valid_from</code> and answers <code>{status, message, token}</code>; the fresh token is minted in the same second, which the boundary read allows, so the device that pressed it stays signed in and every other JWT dies at its next request).</li>
-    <li><strong>The picture is per user:</strong> stored in <code>user_avatars</code> and streamed back by the <strong>public</strong> <code>GET /api/v1/auth/avatar/{user_id}</code> (an <code>&lt;img&gt;</code> carries no token, so that read is anonymous and narrow — one user's bytes under an unguessable id, <code>no-store</code>). The tab adds its own cache-buster so a re-upload shows immediately.</li>
-    <li><strong>The Plan badge is the real tier:</strong> it prints <code>plan_name</code> resolved from <code>tenant_plans</code>, not a role word — the same fix the FunnelSwift console needed where the level label read as a bare "User".</li>
-    <li><strong>Changing a password never signs you out on a typo:</strong> a wrong current password is a field-level <code>401</code> shown inline; it is not treated as an expired session.</li>
-    <li><strong>Close my account is the door out:</strong> the last card on the tab calls <code>POST /api/v1/auth/close-account</code> with <code>{password, confirm}</code>, where <code>confirm</code> must be the word <code>CLOSE</code> (judged in the browser and again on the server, so a bare API call cannot close an account by accident). The server re-verifies the password, records <code>users.closed_at</code>, moves <code>sessions_valid_from</code> past the token in the caller's hand and revokes every live API key in the same statement &#8212; then this panel signs itself out, because the credential it was holding is dead. A closure is a <em>state</em>, never a delete: the workspace, its calls, contacts and figures stay for the operator, and sign-in is refused with a sentence that says so. Nothing in this flow sends email.</li>
-  </ul>
-  <h2 id="the-tenants-panel-operator">The Tenants panel (operator)</h2>
-  <p>Every workspace on this install gets one row here: its name, who owns it, its slug, how many users it holds, the plan it is seated on, and when it was created. The checkbox column plus <strong>Delete selected</strong> retires workspaces (and their data) in one action &#8212; this is the screen a leftover test workspace is cleared from.</p>
-  <p><strong>Probe workspaces are hidden until you ask for them.</strong> A workspace a test run minted is not a customer, so this table leaves it out. Tick <strong>show probe workspaces</strong> above it and those rows come back wearing their <em>probe</em> badge &#8212; the address that minted them, or the harness tag the signup carried. <strong>Select probes (N)</strong> then ticks exactly those rows and <strong>Delete selected</strong> retires them; the nightly tenancy-canary monitors keep their badge but are never ticked, because a monitor would only re-seed what you deleted. Untick the switch and you are back to customers only. The switch sends the API's own <code>?include_probe=1</code> on <code>GET /api/v1/admin/tenants</code>, so the rows, the badges and the button's count all come from one listing.</p>
-  <ul>
-    <li><strong>An Owner cell reading &quot;&#8212;&quot; means the workspace has NO user row at all</strong> (a portfolio-sync row, for example) &#8212; not that the owner is unknown. The identity lives in <code>users</code>, not in <code>tenants</code>.</li>
-    <li><strong>A yellow <em>probe</em> badge marks a workspace no customer can own</strong>, so a test workspace never reads like a paying one. Three things raise it: the workspace was created by the fleet&#8217;s own test harness (<code>X-Swift-Harness</code> on the signup request &#8212; the only mark that survives its user row being deleted), the owner address is on a reserved domain (<code>.invalid</code>, <code>.example</code>, <code>.test</code>, <code>.local</code>, or <code>example.com</code> / <code>.net</code> / <code>.org</code>), or the address sits on one of the fleet&#8217;s own probe domains &#8212; which is why the nightly <strong>Tenancy Canary A</strong> and <strong>B</strong> workspaces carry the badge too.</li>
-    <li><strong>An ownerless probe still badges.</strong> A row can read <code>&#8212; probe</code>: the harness marker is doing the work there, because no address is left to recognise. Hovering the badge names the harness tag that created the workspace.</li>
-    <li><strong>The Plan cell is a picker, not a label.</strong> Each row shows the plan the workspace is actually seated on &#8212; read from its active <code>tenant_plans</code> row, never from a role word &#8212; and <em>&#8212; no plan &#8212;</em> means the workspace has no active subscription at all. Choosing a different plan assigns it immediately through <code>POST /api/v1/admin/plans/assign</code> (<code>tenant_id</code>, <code>plan_id</code>, <code>billing_cycle</code>) &#8212; the same writer the Plans &amp; Features screen uses, so limits and mail follow from one place &#8212; and the line above the table confirms what was assigned to whom. The picker only offers active plans, plus whatever plan a workspace is already on, so a legacy plan cannot be handed out by accident. The <strong>Billing</strong> column beside it prints what that row is actually on &#8212; the cycle's own price (for example its monthly price), <strong>free</strong> for a zero-priced plan, and a dash only when the workspace has no plan at all &#8212; so a paying workspace and a free one no longer read identically here.</li>
-    <li><strong>Assigning a plan emails the customer.</strong> On an install with no payment provider connected, this picker <em>is</em> the purchase &#8212; so the workspace owner is emailed the moment the plan actually moves. The message names the plan they are now on, says nothing was charged for the change, and points them at <strong>Plan &amp; Billing</strong> for what it includes; it carries that workspace's own email branding. The line above the table then says in plain English what happened: <em>The customer has been emailed about the change</em>, <em>The workspace was already on that plan, so no email was sent</em> (saving the same plan twice mails nobody), <em>No customer email address was found, so nobody was told</em>, or <em>The customer could NOT be emailed</em> &#8212; in which case the plan is set and you should tell them yourself. Every attempt appears in the email provider screen's send history as <code>plan_changed</code>, with the exact subject, and a reserved test address reads as <em>withheld</em> because nothing was attempted.</li>
-    <li><strong>&#11015; CSV takes the list out of the product.</strong> The button beside <em>reload</em> downloads this table as a spreadsheet file &#8212; one row per customer workspace with its name, slug, plan, open/suspended state, number of users, owner address, creation date and last sign-in, plus a column naming any portfolio account. It is filled from the same rule as the table, so a probe workspace that is held back on screen is absent from the file too, and the count of rows in the file is the count of rows you can see.</li>
-    <li><strong>Endpoints the panel calls:</strong> <code>GET /api/v1/admin/tenants</code> (every row carries <code>owner_email</code> and <code>probe_harness</code>), <code>GET /api/v1/admin/tenants/export</code> (the <b>CSV</b> button), <code>POST /api/v1/admin/plans/assign</code> (the Plan picker), <code>DELETE /api/v1/admin/tenants/:id</code>, and <code>POST /api/v1/admin/tenants/bulk-delete</code>.</li>
-  </ul>
-  <h3 id="a-customer-never-got-their-password">A customer never got their password</h3>
-<p>When a signup mints the first password, the account is created and the password is emailed. If that
-email does not go out, the customer holds an account whose password nobody has ever read &#8212; they
-cannot sign in, and sending them a reset code travels the same mail path that just failed. The app
-records that state on the account, and the Tenants table now shows it: the Owner cell carries a red
-<b>no password delivered</b> badge with a <b>send new password</b> button beside it.</p>
-<p>Press it and the app mints a brand-new password, emails it, clears the badge and signs out anyone
-who was already in that workspace. If the email cannot be sent &#8212; the address is a reserved test
-address, or the mail provider refused it &#8212; the console prints the new password on the screen
-instead and tells you why, so you can pass it to the customer directly. The old password stops working
-the moment you press the button.</p>
+  <p>If the numbers look wrong, compare them with the screen they count: a card that disagrees with its
+  list is a bug worth reporting, not something to explain away.</p>
 
-<h2 id="impersonate-a-tenant-operator-console">Impersonate a tenant (operator console)</h2>
-  <p><strong>Operator Console</strong> &rarr; <strong>&#128273; Impersonate a tenant</strong> is the working way to look at this install through a customer&rsquo;s own eyes. The table lists every workspace with its owner, slug, user count and plan; <strong>&#128273; Impersonate</strong> on a row asks you to confirm, then opens the customer app in a <em>new tab</em>, already signed in as that workspace. Your operator session in the panel is untouched, and the hand-off lasts 15 minutes.</p>
+  <h2 id="quick-reference">The screens at a glance</h2>
   <ul>
-    <li><strong>The Plan column prints the plan the workspace is actually held to.</strong> A workspace with an active subscription shows that plan by name. One with no subscription row shows <em>No plan &#183; Free limits</em> &#8212; the tier the app&rsquo;s own limits fall back to &#8212; instead of a bare dash, so you can tell &ldquo;seated on Free&rdquo; from &ldquo;nothing here&rdquo; without opening another screen. Changed 2026-10-26: it used to print a bare dash for both.</li>
-    <li><strong>The token never travels in the address bar&rsquo;s query string.</strong> It is handed to the new tab in the URL <em>fragment</em> (after the <code>#</code>), which a browser never sends to the server, so it cannot land in an access log or leak through a referrer; the customer app strips it on arrival.</li>
-    <li><strong>What the screen calls:</strong> <code>GET /api/v1/admin/tenants</code> for the rows and <code>POST /api/v1/admin/impersonate</code> with <code>tenant_id</code> for the token. Both are operator-only &#8212; a non-admin account is refused by the API, not merely hidden by the panel.</li>
-    <li><strong>Do not impersonate to make a change you could not otherwise make.</strong> Anything you do in that session is the customer doing it, with the customer&rsquo;s own limits; if you need to seat a workspace on a plan, use the Tenants panel&rsquo;s own Plan picker so the assignment is recorded as an operator action.</li>
-  </ul>
-  <h2 id="contact-custom-fields">Contact custom fields (admin console)</h2>
-  <p><strong>Contacts</strong> &rarr; <strong>Custom fields</strong> is where a workspace defines the extra pieces of information its team records on a contact — an account number, a gate code, a date. Each row can be renamed, retyped or reordered in place with <strong>Edit</strong>, and <strong>Remove</strong> retires it. Defining a field is what makes a box for it appear on every contact (Contacts &rarr; the row&rsquo;s <strong>Fields</strong> button), and that is where the value is typed and saved. Leave a box blank to clear it.</p>
-  <ul>
-    <li><strong>What the screen calls:</strong> <code>GET|POST /api/v1/contacts/custom-fields</code>, <code>PUT|DELETE /api/v1/contacts/custom-fields/:id</code>, <code>GET /api/v1/contacts/:id/fields</code> and <code>PUT /api/v1/contacts/:id/fields/:field_id</code>.</li>
-    <li><strong>Types:</strong> Text, Long text, Number and Date. The value is stored as text either way, so the type is a label the panel and any export can rely on.</li>
-    <li><strong>Removing a field deletes every value stored in it</strong> — the database cascade does it — which is exactly what the confirmation asks you to accept. It cannot be undone.</li>
-    <li><strong>Fixed 2026-10-18:</strong> the two field readers used to build their answer from stored VALUES, so a field that had never been filled in was invisible. An operator could define a field and then find no box to type its first value into. They now list every field the workspace defines, with a blank value until one is saved.</li>
-  </ul>
-  <h2 id="provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning: a FunnelSwift tag can create a free account here</h2>
-  <p>A lead captured in FunnelSwift can be tagged with <strong>MissedCall Respondr — Free</strong>. When this app's provisioning switch is ON, that tag creates a real, log-in-able free account for the business here: its own workspace, an owner login whose password is emailed to the contact address, and a plan row they can upgrade from inside the app.</p>
-  <p><strong>Where:</strong> the admin panel (<code>admin.missedcallrespondr.com</code>) → <strong>Provisioning</strong> in the left navigation. Two controls:</p>
-  <table>
-    <thead><tr><th>Control</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Create free accounts from tags</strong> (Turn on / Turn off)</td><td>The master switch. Stored as <code>admin_settings.provision_from_tags_enabled</code>. <strong>Ships ON</strong> (code default — a fresh install has the door open), so a tagged lead gets an account immediately; turn it off here and every request is refused with <code>403 refused / provisioning_disabled</code> and nothing is created for anyone.</td></tr>
-      <tr><td><strong>Plan for new accounts</strong> (dropdown + Save plan)</td><td>The plan a tagged account starts on, stored as <code>admin_settings.provision_entry_plan_slug</code> (default <code>free</code>). Only this app's own free plans — active, <code>price_monthly = 0</code> AND legacy <code>price = 0</code> — are offered, so a tag can never seat a paying plan.</td></tr>
-    </tbody>
-  </table>
-  <p><strong>The receiver FunnelSwift calls</strong> (it is a machine door, not a page):</p>
-  <pre><code>POST /api/v1/internal/provision-free-account
-Header: x-internal-key: &lt;the shared INTERNAL_SYNC_KEY&gt;
-{ &quot;source&quot;:&quot;funnelswift&quot;, &quot;source_tenant_id&quot;:&quot;…&quot;,
-  &quot;tag&quot;:{&quot;name&quot;:&quot;MissedCall Respondr — Free&quot;,&quot;plan_slug&quot;:&quot;free&quot;},
-  &quot;contact&quot;:{&quot;email&quot;:&quot;…&quot;,&quot;first_name&quot;:&quot;…&quot;,&quot;last_name&quot;:&quot;…&quot;,&quot;company&quot;:&quot;…&quot;,&quot;phone&quot;:&quot;…&quot;},
-  &quot;idempotency_key&quot;:&quot;&lt;lead uuid&gt;:missedcallrespondr&quot; }
-
-201 { &quot;status&quot;:&quot;provisioned&quot;,    &quot;account_id&quot;:&quot;…&quot;, &quot;plan_slug&quot;:&quot;free&quot;, &quot;login_email&quot;:&quot;…&quot; }
-200 { &quot;status&quot;:&quot;already_exists&quot;, &quot;account_id&quot;:&quot;…&quot; }
-403 { &quot;status&quot;:&quot;refused&quot;,        &quot;reason&quot;:&quot;provisioning_disabled&quot; }
-422 { &quot;status&quot;:&quot;invalid&quot;,        &quot;reason&quot;:&quot;placeholder_email&quot; | &quot;no_free_plan&quot; }</code></pre>
-  <p>Rules that matter operationally:</p>
-  <ul>
-    <li><strong>The account is the same shape the public signup mints</strong> — one <code>tenants</code> row, one <code>account_owner</code> <code>users</code> row, one <code>tenant_plans</code> row on the entry plan with the free tier's 50 starter credits. Both doors call the one shared writer (<code>src/auth/signup.rs</code>), so they cannot drift, and the tagged business can upgrade in place like any self-serve customer.</li>
-    <li><strong>Idempotent on the email address</strong> (case-insensitive): a second delivery answers <code>200 already_exists</code> and mints nothing, so a retried or duplicated FunnelSwift delivery cannot create a second workspace.</li>
-    <li><strong>No workspace is created for an address that cannot be a mailbox</strong>, and the workspace is named after the contact's company (or a neutral "&lt;name&gt;'s Workspace") — never after the tag or the sending app.</li>
-    <li><strong>The password is generated here and mailed</strong> through the app's <code>welcome_credentials</code> template. A send failure does not fail the request: it is logged loudly as <code>account created but the CREDENTIALS EMAIL FAILED …</code> and recorded in <code>admin_settings.email_last_send</code>.</li>
-    <li><strong>Nothing is deleted when a tag is removed</strong> on the FunnelSwift side. Removing a tag never cancels an account.</li>
-  </ul>
-  <h2 id="plans-tiers-and-the-plan-feature-registry">Plans, tiers and the plan feature registry</h2>
-<p><strong>Payment link (optional).</strong> Each plan form in this console carries a
-Payment link box. Paste the checkout address your payment provider gives you for that price
-(a Stripe Payment Link, for example) and a buyer who picks that plan is sent straight to it.
-Leave the box empty when the plan is free, or when you take payment some other way — the
-plan then behaves exactly as it did before. The link is stored with the plan and is never used
-to charge anyone: it only decides <em>where the buyer is sent</em>.</p>
-  <p>Four live tiers: <strong>Enterprise</strong> (the TOP tier), Pro, Pro Monthly and Free. "Top" is established from LIVE data, not from the name — the most expensive ACTIVE plan (<code>price_monthly</code>, then <code>price_yearly</code>, then slug), read by one shared rule so this panel and the <code>Grant top tier every feature</code> button can never name different plans. The registry catalogue reports the winner as <code>top_plan</code>. The plan columns in that catalogue are a <strong>price ladder, cheapest-first</strong> (Free, Pro, Pro Monthly, Enterprise) — <code>sort_order</code> no longer decides what the operator reads.</p>
-  <p><strong>The standing rule (David, 2026-09-23): the top tier gets everything.</strong> Every key the app's feature registry defines must be granted on the top tier. Two keys were granted by no plan at all before this was applied, which meant the gate REFUSED the top tier: <code>has_calendar</code> (the Calendar flag) and <code>bring_your_own_key</code> (Bring Your Own Telnyx Key).</p>
-  <h3>Where the plan × feature controls are</h3>
-  <p>Operator console → <strong>"3b. Plan Feature Registry (every gated feature × every plan)"</strong>. It lists every registry key with its current value for EVERY plan in one table, plus the columns <code>what</code>, <code>kind</code>, <code>if_unset</code> (what a missing value means) and <code>enforced_by</code> (the route that enforces it).</p>
-  <p>Three controls:</p>
-  <table>
-    <thead><tr><th>Control</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Set plan feature</strong></td><td>Writes one registry key on one plan. Fields: <code>plan</code> (slug, e.g. <code>enterprise</code>), <code>feature</code> (a key from the <code>feature</code> column), <code>value</code>. The response echoes the value the gate now resolves.</td></tr>
-      <tr><td><strong>Grant the TOP tier every missing registry key</strong></td><td>Re-applies the standing rule, gap-filling only: a key the top tier already grants is left untouched (a cap you set is never raised to unlimited by pressing it). Safe to press again — a second press grants nothing.</td></tr>
-      <tr><td><strong>Show the raw catalogue (JSON)</strong></td><td>The same data as JSON: <code>registry</code> (the keys), <code>plans</code> (values + <code>sources</code>), <code>grant_matrix</code>, <code>superset_ok</code>/<code>superset_violations</code>.</td></tr>
-    </tbody>
-  </table>
-  <h3>The value vocabulary (identical in the panel, the API and the gate)</h3>
-  <ul>
-    <li><strong><code>-1</code></strong> = unlimited / granted</li>
-    <li><strong><code>0</code></strong> = NOT available on this plan — the gate refuses the action (402)</li>
-    <li><strong><code>N</code> &gt; 0</strong> = a cap of N (the gate refuses once usage reaches N)</li>
-    <li>On/off features (<code>has_calendar</code>, <code>bring_your_own_key</code>): non-zero = on, <code>0</code> = off</li>
-  </ul>
-  <p><strong><code>if_unset</code> matters.</strong> A key with no value at all is NOT a denial: a <em>limit</em> with no row is allowed (the gate is inert), while an <em>on/off</em> feature with no row is REFUSED. That asymmetry is why <code>has_calendar</code> refused every tier: nobody had granted it anywhere.</p>
-  <p>Plan keys are stored in two places and the panel writes the right one for you: <code>feature_limits</code> (one row per plan × key — the panel-managed grant) for most keys, and the plan's own column (<code>max_leads</code>) where the plan model has one. An explicit <code>features.&quot;&lt;key&gt;&quot;</code> override written with "Set plan features (JSON)" resolves BEFORE a column, so if one exists the Set-plan-feature response returns a <code>warning</code> telling you so.</p>
-  <h3>"Set plan features (JSON)" — object-shaped plans only</h3>
-  <p>That action merges raw JSON into <code>plans.features</code>. Enterprise and Pro carry <code>features</code> as a JSON <strong>ARRAY</strong> of marketing tags, and merging an object into an array appends an element no gate can read — so the action now answers <strong>400</strong> instead of pretending to save. Grant registry keys with <strong>Set plan feature</strong> in section 3b.</p>
-  <h3>What the registry does NOT cover</h3>
-  <p>Nothing advertised, as of t_b578b169 + t_ab963d11 + t_66cfccff. Every plan limit that no gate read is resolved:</p>
-  <table>
-    <thead><tr><th>key</th><th>where its value lives</th><th>state</th></tr></thead>
-    <tbody>
-      <tr><td><code>max_tags</code></td><td><code>plans.max_tags</code> column (Free 10 / Pro 50 / Pro Monthly 50 / Enterprise -1)</td><td><strong>enforced</strong> on <code>POST /api/v1/tags</code> — the 11th tag on Free is refused with 402 <code>Tags limit reached (10/10)…</code>. Releasing a tag (DELETE is a hard delete) frees the slot. Set it with <strong>Set plan feature</strong> (storage <code>plans.max_tags</code>).</td></tr>
-      <tr><td><code>max_phone_numbers</code></td><td><code>plans.features</code> (Free 1 / Pro Monthly 5; Pro and Enterprise declare nothing, so unset ⇒ allowed)</td><td><strong>enforced</strong> on <code>POST /api/v1/telnyx/numbers</code>, before the provider is called. Counts ACTIVE numbers only, so a released number frees the slot. Set it with <strong>Set plan feature</strong> (storage <code>feature_limits</code>).</td></tr>
-      <tr><td><code>max_users</code></td><td><code>feature_limits</code> row (the panel-managed grant; <code>plans.features</code> carries no value since migration <code>000022</code>)</td><td><strong>enforced (2026-10-31)</strong> on <code>POST /api/v1/team/invite</code>, before the user row is written. The key was retired on 2026-10-16 because no surface could add a person to an existing tenant; the customer's own <strong>Your team</strong> screen now does, so it is back in <code>src/feature_registry.rs</code> and the plan matrix can grant or cap it. <strong>Unset means allowed</strong> (a limit nobody declared), so today every tier can add teammates; set a grant with <strong>Set plan feature</strong> (<code>max_users</code>) to cap a tier. <code>GET /api/v1/me/usage</code> reports the live user count beside it. <code>DELETE /api/v1/team/members/:id</code> revokes a login (the workspace Owner and your own row are refused).</td></tr>
-      <tr><td><code>max_api_keys</code></td><td><code>feature_limits</code> row <code>Enterprise = -1</code> (and the <code>api_keys</code> table the key counted)</td><td><strong>retired</strong> — migration <code>000027</code> deletes the row and drops the table. The API-key ROUTES were deleted in t_f06b1710 (no auth path in this crate ever read <code>api_keys</code>, so a minted key authenticated nothing); this closed the DATA and the store behind them. Measured before the change: <code>api_keys</code> held <strong>0 rows</strong>, its only reader was <code>count_usage</code> (removed in the same pass) and it had no inbound FK; <code>plans.features</code> mentioned no api key on any plan. Panel-side, the key had already left <code>src/feature_registry.rs</code>, so the matrix never rendered it and <strong>Set plan feature</strong> answers 400 <code>Unknown feature key &#x27;max_api_keys&#x27;</code> — and the <strong>Grant the TOP tier every missing registry key</strong> button cannot re-seed it (it fills REGISTRY keys only). The row was a limit for a capability with no route: plan DATA, not a control.</td></tr>
-      <tr><td><code>max_workflows</code></td><td><code>feature_limits</code> row <code>Enterprise = -1</code> (and the <code>workflows</code> / <code>workflow_steps</code> tables the key counted)</td><td><strong>retired</strong> — migration <code>000028</code> deletes the row and drops both tables. The <code>workflows</code> module was an <strong>operator-console control over an inert store</strong>: <code>POST|GET /api/v1/workflows</code> + <code>GET|PUT|DELETE /api/v1/workflows/:id</code> + the activate/deactivate arms were plain CRUD and NOTHING in the crate ever evaluated a workflow (no engine, no cron, no webhook arm, no <code>response_rule_eval</code> arm), so the modal's three triggers — <code>missed_call</code>, <code>voicemail</code>, <code>sms</code> — all named events nothing dispatched; <code>voicemail</code> had already been retired by <code>000026</code> and is not a surface this app has. The store held <strong>0 rows</strong> (<code>workflow_steps</code> too), <code>plans.features</code> mentioned it on no plan, and the modal itself could not define a step (<code>{name, trigger_event}</code> only). The app's real automation is <strong>Response Rules</strong>, which IS evaluated on every inbound call (see the Response Rules row). Measured after: the registry lists 17 keys (was 18), the panel's Workflows screen is gone, and <strong>Set plan feature</strong> answers 400 <code>Unknown feature key &#x27;max_workflows&#x27;</code>.</td></tr>
-    </tbody>
-  </table>
-  <p>A plan value no gate reads is a setting, not a control — if you add a limit to the plan model, add it to <code>src/feature_registry.rs</code> and call the gate on the route that ADDS the counted row, or the two anti-drift tests in that file will fail the build (that is deliberate). The registry is also the only thing the console can render or grant: a <code>feature_limits</code> row whose key is not in the registry is invisible in the plan matrix and refused by every write path, i.e. dead data — which is exactly how the <code>max_api_keys</code> row survived one card longer than the route it described.</p>
-  <h2 id="plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (the workspace's own plan screen)</h2>
-  <p>This is the customer-side twin of the operator's <strong>Plans &amp; Features</strong> screen, and the
-  two must never be confused: the operator decides what each plan <em>contains</em>, this screen shows a
-  workspace what it is <em>on</em> and what the rest cost. It reads
-  <code>GET /api/v1/auth/me</code> for the current plan and <code>GET /api/v1/plans</code> for the
-  catalogue, so the badge and the prices always come from the database rather than from a copy held in
-  the page.</p>
-  <p>The table has three columns — <strong>plan</strong>, <strong>monthly</strong> and
-  <strong>what's included</strong> — and the limits in the last column are
-  the real ones the runtime enforces (included credits, phone-number allowance, bonus credits, and so
-  on). <strong>Every plan is sold month-to-month, cancel any time</strong>: the page quotes the monthly
-  price only and its press sends <code>billing_cycle: "month"</code>, so a self-serve purchase records
-  the monthly term. A plan row's <code>price_yearly</code> is operator data &mdash; the
-  <em>Plans &amp; Features</em> form still stores and edits it &mdash; and it is not an offer on any
-  customer surface; <code>POST /api/v1/checkout/create</code> refuses an annual ask by name
-  (<em>&ldquo;This plan is sold month-to-month only&rdquo;</em>) rather than seating a term the product
-  does not sell. The plan the workspace is on carries a <strong>Current</strong> marker, and only plans
-  that are not current keep a <strong>Choose</strong> button.</p>
-  <p><strong>Choose</strong> starts the upgrade in one press. Where a payment provider is connected the
-  console opens a secure checkout; where none is connected the same press <em>files the request</em> on
-  the way in, so the operator sees it in the plan-request queue and can switch the workspace over with
-  billing arranged directly. Nothing is charged from this screen — it either hands off to the provider
-  or records the ask.</p>
-  <h2 id="plan-requests-the-operator-queue">Plan requests (the operator queue)</h2>
-  <p>The tenant console's <strong>Plan &amp; Billing</strong> screen files a plan change as a ticket with <code>source = billing</code> (its "Request the &lt;plan&gt; plan" button) whenever checkout is closed. That request is the buying path on this install, and until 2026-10-20 the operator could not work it: every ticket read was scoped to the operator's own workspace, so the customer was mailed a receipt for a request that appeared in no queue, and the request's own id answered 404 in the panel.</p>
-  <p><strong>What the console shows now</strong> (Admin → <strong>Tickets</strong>): every workspace's tickets, each with a <strong>Customer</strong> column naming the workspace that filed it, and a <strong>Plan requests</strong> filter beside <strong>All tickets</strong> that keeps only the <code>billing</code> / <code>plan_request</code> rows. Open a request to read the conversation and reply (the reply emails the customer); set the ticket to <strong>resolved</strong> once the plan is switched — the customer's own Plan &amp; Billing screen shows that state live, which is the "our team will confirm here" sentence it promises.</p>
-  <p><strong>A customer can take a request back before you act on it.</strong> Their Plan &amp; Billing
-  screen offers <strong>Withdraw</strong> while the request is still unanswered; pressing it removes the
-  ticket from this queue outright &mdash; it is not resolved, it is deleted, nothing was charged, and the
-  customer can file the same plan again. So if <strong>Plan requests waiting</strong> falls without you
-  resolving anything, that is a withdrawal and not a lost row.</p>
-  <p><strong>Who may see what:</strong> a platform role (<code>admin</code>, <code>super_admin</code>, <code>agency_admin</code>) reads and acts on the whole queue; a customer stays scoped to their own workspace's tickets, so another tenant's request answers 404 (not 403 — a 403 would confirm the row exists). The ticket counters on the dashboard follow the same rule.</p>
-  <p><strong>The dashboard opens on the whole install, not one workspace</strong> (2026-10-20). The landing screen reads <code>GET /api/v1/admin/stats</code> and shows <strong>Workspaces</strong>, <strong>People</strong>, <strong>Calls received</strong> and <strong>Plan requests waiting</strong>, with a tile that opens the plan-request queue already filtered. Before it, the landing screen read <code>/api/v1/dashboard/stats</code>, whose every count is scoped to the operator's OWN workspace, so a platform admin saw zeros and the one number that makes money &mdash; how many customers are waiting for a plan switch &mdash; appeared nowhere. A workspace user still gets the workspace cards.</p>
-  <h2 id="buyers-cannot-pay">When nobody can pay: the dashboard says so</h2>
-  <p>The operator's <strong>Dashboard</strong> carries a red <strong>Buyers cannot pay</strong> card whenever this installation cannot take money: no payment provider is connected on the <strong>Payment Providers</strong> screen and no plan carries its own hosted payment page. In that state every press on Upgrade is refused before any charge and filed as a plan request, so the only signal used to be a line in the server log that nobody reads. The card says why and carries the button that opens <strong>Payment Providers</strong>, where a Stripe or PayPal key opens the till.</p>
-  <p>The card is painted only from a read that <strong>succeeded</strong>: a refused or failed read paints nothing — an unreadable answer must never be shown as a shut till — and once a provider exists, or a plan carries a working payment page, the card does not appear at all. It reads <code>GET /api/v1/payment-providers</code> and <code>GET /api/v1/checkout/status</code>, the same two answers the till itself uses.</p>
-  <h2 id="module-handlers">Module Handlers</h2>
-  <table>
-    <thead><tr><th>Module</th><th>Handler</th><th>Description</th></tr></thead>
-    <tbody>
-      <tr><td>API Keys</td><td><strong>DELETED (kanban t_f06b1710), retired to the data (kanban t_ab963d11)</strong></td><td>The handler, its module, <code>models/api_key.rs</code> and <code>POST|GET /api/v1/api-keys</code> + <code>PUT|DELETE /api/v1/api-keys/:id</code> are GONE. Measurement: NO auth path in this crate read <code>api_keys</code> (no <code>x-api-key</code> anywhere, no key-checking middleware; the only reader was <code>features::count_usage</code> for the plan quota), so a key minted by that route authenticated nothing anywhere — a credential no endpoint would accept. The residue t_f06b1710 carded is CLOSED: migration <code>000027_retire_api_keys.sql</code> deletes the last <code>feature_limits</code> row that sold <code>max_api_keys</code> (Enterprise -1) and DROPs the <code>api_keys</code> table (it held 0 rows, so "keep it for history" preserved nothing); <code>migrations/000002_api_keys.sql</code>, its only creator, is deleted and unregistered from the boot runner, so a fresh install never builds it either. <code>count_usage</code>'s api arm went with it.</td></tr>
-      <tr><td>Call Logs</td><td><code>call_log_handler</code></td><td><code>GET /api/v1/call-logs</code> still reads <code>call_logs</code> (the billing log with cost — its <code>recorded</code> column was dropped with the voicemail surface, kanban t_1d4fc956). <code>GET /api/v1/call-logs/export</code> now reads <strong><code>inbound_calls</code></strong> — the table the console's Calls screen lists — and emits that screen's own columns, so the CSV cannot disagree with the rows on screen (kanban t_f06b1710: it used to serve <code>call_logs</code> while the screen rendered <code>inbound_calls</code>; the webhook writes the two 1:1, but <code>POST /api/v1/calls</code> can add rows only the screen's table has)</td></tr>
-      <tr><td>Contacts</td><td><code>contact_handler</code></td><td>Contact management. The console's Contacts screen now creates (<code>POST /api/v1/contacts</code> — the only caller of the <code>max_contacts</code> gate), edits (<code>PUT /api/v1/contacts/:id</code>) and deletes (<code>DELETE /api/v1/contacts/:id</code>) rows (kanban t_f06b1710)</td></tr>
-      <tr><td>Custom Fields</td><td><code>contact_custom_field_handler</code></td><td>Custom contact fields</td></tr>
-      <tr><td>Dashboard</td><td><code>dashboard_handler</code></td><td>Stats and overview</td></tr>
-      <tr><td>Follow-ups</td><td><code>follow_up_handler</code></td><td>The call-back queue (<code>follow_ups</code>). Rows are written by <code>POST /api/v1/calls/:id/respond</code> and by a <code>callback</code> response rule, and the console's Follow-ups screen now also creates (<code>POST /api/v1/follow-ups</code> — the only caller of the <code>max_follow_ups</code> gate), closes (<code>PUT /api/v1/follow-ups/:id</code>, status <code>completed</code> + <code>completed_at</code>) and deletes (<code>DELETE /api/v1/follow-ups/:id</code>) rows. Its first column resolves <code>f.call_id</code> against <code>GET /api/v1/calls</code>; it used to read <code>f.contact_name || f.contact_id</code>, NEITHER of which exists on <code>FollowUp</code>, so every row painted <code>-</code> (kanban t_f06b1710)</td></tr>
-      <tr><td>Integrations</td><td><code>integration_handler</code></td><td>Third-party integrations</td></tr>
-      <tr><td>Messages</td><td><code>message_handler</code></td><td>SMS sending (Telnyx transport) + the message log</td></tr>
-      <tr><td>Message Templates</td><td><code>message_template_handler</code></td><td>Saved message texts (a library — nothing sends one; no <code>type</code> column exists)</td></tr>
-      <tr><td>Plans</td><td><code>plans_handler</code></td><td>Plan tier management</td></tr>
-      <tr><td>Portfolio</td><td><code>portfolio_handler</code></td><td>Multi-account management</td></tr>
-      <tr><td>Provider Keys</td><td><code>provider_keys_handler</code></td><td>Telnyx/etc provider keys</td></tr>
-      <tr><td>Response Rules</td><td><code>response_rule_handler</code> (store) + <code>response_rule_eval</code> (the evaluator)</td><td>What the service does automatically on an inbound call</td></tr>
-      <tr><td>Settings</td><td><strong>DELETED (kanban t_f06b1710)</strong></td><td>The handler, its module, <code>models/setting.rs</code> and the routes <code>GET</code>/<code>PUT /api/v1/settings</code> are GONE. Measurement: <code>tenant_settings</code> had exactly one reader (the handler's own GET) and no writer outside the handler, so a Settings panel could only have saved keys nothing reads — a decorative control. The console's Profile screen is unchanged and writes <code>/api/v1/auth/profile</code> + <code>/api/v1/auth/password</code></td></tr>
-      <tr><td>Telnyx</td><td><code>telnyx_handler</code></td><td>Telnyx API bridge + the number inventory: <code>GET /api/v1/telnyx/numbers</code> (ACTIVE rows only), <code>POST /api/v1/telnyx/numbers</code> (the <code>max_phone_numbers</code> gate; buys on the platform credential, or registers a number the tenant already owns when BYOK is on) and <code>DELETE /api/v1/telnyx/numbers/:id</code> (soft delete = release, frees the plan slot). The console's Phone Numbers screen now adds and releases (kanban t_f06b1710); BYOK itself is Pro/Enterprise-only, so on Free every add goes through the platform credential — with none saved the route answers 500 <code>Telnyx not configured by admin</code> and adds nothing</td></tr>
-      <tr><td>Triggers</td><td><code>triggers_handler</code></td><td>Trigger automation rules</td></tr>
-      <tr><td>Voicemail</td><td><strong>REMOVED (kanban t_1d4fc956 — the dead surface t_b4cbe8bc measured)</strong></td><td>The <code>voicemail_handler</code>, <code>models/voicemail.rs</code>, the <code>voicemails</code> table and all three routes (<code>GET /api/v1/voicemails</code>, <code>GET|PUT /api/v1/voicemails/:id</code>, <code>GET /api/v1/calls/:id/voicemail</code>) are GONE; migration <code>000026_retire_voicemails.sql</code> drops the table and its orphan columns on live. Why retire rather than wire: <code>INSERT INTO voicemails</code> = 0 hits anywhere, <code>SELECT count(*) FROM voicemails</code> = 0, the webhook handled ONLY <code>call_received</code>/<code>call_initiated</code> (so the Telnyx <code>record_start</code> on the handled arm was never captured — that command is retired too), there is NO speech-to-text integration in this crate, and no served screen ever read the table. Wiring would mean inventing an STT provider, a transcription-status vocabulary and a console screen for a surface no tenant can currently reach. The orphan writers went with it: <code>inbound_calls.recording_url</code>, <code>inbound_calls.voicemail_url</code> and <code>call_logs.recorded</code> (whose only writer hardcoded <code>false</code>). <code>POST|PUT /api/v1/calls</code> no longer accepts those body fields (unknown fields are ignored)</td></tr>
-      <tr><td>Workflows</td><td><strong>RETIRED (kanban t_66cfccff)</strong></td><td>The <code>workflows_handler</code>, <code>models/workflow.rs</code>, the <code>workflows</code> / <code>workflow_steps</code> tables and every route (<code>GET|POST /api/v1/workflows</code>, <code>GET|PUT|DELETE /api/v1/workflows/:id</code>, <code>POST /api/v1/workflows/:id/activate</code>, <code>POST /api/v1/workflows/:id/deactivate</code>) are GONE, and the operator console's <strong>Workflows</strong> screen went with them. Migration <code>000028_retire_workflows.sql</code> drops both tables and deletes the <code>max_workflows</code> plan row; <code>migrations/000011_schema_fix.sql</code> no longer creates them, so a fresh install never builds them either. Why retire rather than wire: the store was plain CRUD with <strong>no evaluator anywhere in the crate</strong> (no engine, no cron, no webhook action, no <code>response_rule_eval</code> arm), so all three trigger options the modal offered (<code>missed_call</code>, <code>voicemail</code>, <code>sms</code>) named events nothing dispatched; <code>SELECT count(*)</code> = 0 for both tables; and the modal could not define a step at all (it posted <code>{name, trigger_event}</code> only, so every creatable workflow had zero steps). The product's real automation is <strong>Response Rules</strong> — <code>handlers/response_rule_eval.rs</code> walks a tenant's active rules in priority order on every inbound call and fires the first match (<code>sms</code> / <code>callback</code>) — and it is untouched by this retirement. <code>GET /api/v1/me/usage</code> no longer reports a <code>workflows</code> count, and <code>features::count_usage</code>'s <code>workflows</code> arm is gone with the tables</td></tr>
-    </tbody>
-  </table>
-  <p><strong>Affiliates are not a module of this app (kanban t_5deebeb1).</strong> The affiliate system lives in FunnelSwift; this app only <em>connects</em> to it, over two outbound <code>x-internal-key</code> wires, with no local affiliate store involved: <code>plans_handler::notify_funnelswift_upgrade</code> POSTs <code>{FUNNELSWIFT_URL}/api/v1/internal/affiliate/upgrade-event</code> when a tenant moves to a PAID plan, and <code>checkout_handler</code> POSTs <code>{FUNNELSWIFT_URL}/api/v1/webhooks/conversion</code> when a checkout completes with referral metadata. The former in-app <code>affiliates_handler</code> CRUD (and its <code>/api/v1/affiliates</code> routes and admin-console panel actions) is retired.</p>
-  <h2 id="the-served-user-guide-and-the-console-it-must-match">The served user guide (and the console it must match)</h2>
-  <p><code>www/guide.html</code> is a SERVED artifact, not just documentation: <code>the frontend publish script</code> installs the repo copy byte-for-byte into the served roots, and the app's own marketing footer links it:</p>
-  <table>
-    <thead><tr><th>repo source</th><th>served destination(s)</th></tr></thead>
-    <tbody>
-      <tr><td><code>www/guide.html</code></td><td>the marketing root's <code>guide.html</code> (missedcallrespondr.com/guide) <strong>and</strong> the app root's <code>guide.html</code> (app.missedcallrespondr.com/guide)</td></tr>
-    </tbody>
-  </table>
-  <p><strong>The console is the spec.</strong> Every screen claim in the guide must be checkable against the served tenant shell <code>www-app/dashboard/index.html</code>, whose nav is exactly <code>Overview / Calls / Phone Numbers / Response Rules / Templates / Messages / Follow-ups / Contacts / Tickets / Integrations / Profile</code>. A guide step that names a control that shell does not render is a defect in the guide (kanban t_b4cbe8bc: the whole Call Log filter/detail section and the whole Voicemails section did exactly that, and were retired).</p>
-  <p>Screens with write controls, so the guide may promise them (kanban t_f06b1710): <strong>Calls</strong> (table + Refresh + <strong>Export CSV</strong> + per-row Respond), <strong>Phone Numbers</strong> (+ Add Number, per-row Release), <strong>Response Rules</strong> (add/edit/delete), <strong>Templates</strong> (add/edit/delete), <strong>Messages</strong> (Send), <strong>Follow-ups</strong> (+ New Follow-up, Mark done, Delete), <strong>Contacts</strong> (+ New Contact, <strong>Export CSV</strong>, per-row Fields / Edit / Delete, custom-field definitions), <strong>Tickets</strong> (+ New Ticket, Open (thread + reply, which emails the customer), Edit), <strong>Integrations</strong> (connect/disconnect/test), <strong>Profile</strong> (Save profile, Update password).</p>
-  <p>Still read-only by design: <strong>Overview</strong> (counters + credits) and the <strong>Calls</strong> row detail — there is no search box, no status filter, no date range and no call detail panel on Calls.</p>
-  <h2 id="site-config-the-console-screen">Site Config (the console screen)</h2>
-  <p>The operator console's <strong>Site Config</strong> screen is where the public face of this
-  installation is edited without touching a file: page title, meta description, keywords, canonical
-  URL, the Open Graph title/description/image and the favicon; the Google Analytics and Tag Manager
-  ids plus any head and body scripts; the three legal pages (terms, privacy, refund &amp; cancellation)
-  that render at <code>/terms.html</code>, <code>/privacy.html</code> and <code>/refunds.html</code>;
-  and the Schema.org JSON. It reads and writes <code>GET|PUT /api/v1/admin/site</code>.</p>
-  <p><strong>It is saved immediately — and the public pages follow within about five minutes.</strong>
-  The fields are written straight to the site settings, and the served legal pages and the marketing
-  homepage are (re)generated from them on the host by <code>mcr-site-apply.sh</code>, whose own
-  schedule is the five-minute wait. So an edit that does not show on the public page yet is not a
-  failed save: re-save nothing, check the console first, then give the generator its window. This is
-  the screen the next section's "half a generated file" refers to.</p>
-  <h2 id="the-marketing-homepage-www-index-html-half-a-generated-file">The marketing homepage (<code>www/index.html</code>) — half a generated file</h2>
-  <p><code>www/index.html</code> (served at missedcallrespondr.com) is the one served page on this app with TWO owners, and they do not overlap:</p>
-  <table>
-    <thead><tr><th>part</th><th>owner</th><th>how to change it</th></tr></thead>
-    <tbody>
-      <tr><td><code>&lt;head&gt;</code> — title, description, keywords, OG, canonical, favicon, schema, GA/GTM, head/body scripts</td><td>the <code>admin_settings.missedcallrespondr_site</code> row</td><td><code>UPDATE</code> the row, then run the site-applier script (cron <code>4-59/5</code>). An edit to the head <strong>in the file</strong> is reverted within one tick.</td></tr>
-      <tr><td>the authored <code>&lt;body&gt;</code> — hero, feature cards, "How It Works", pricing</td><td>the file itself</td><td>edit the SERVED file and the repo mirror identically, then commit both and <code>--record</code> the frontends copy. The applier preserves the body and re-injects only the head, so <code>the site-applier script --check</code> stays <code>unchanged</code>.</td></tr>
-    </tbody>
-  </table>
-  <p><strong>The selling copy is a claim surface and is censused exactly like the guide is</strong> (kanban t_a31e61d8). Every feature card, "How It Works" step and pricing tier must be checkable against the console nav above, a mounted route, or a live catalogue row:</p>
-  <ul>
-    <li>pricing tiers are asserted <strong>bidirectionally against <code>plans</code> + <code>feature_limits</code> + the plan's own <code>features</code> JSON</strong>, read over the app's <code>DATABASE_URL</code>. The live catalogue is <strong>four active rows</strong>: <code>Free</code> (50 included credits, <code>max_phone_numbers</code> 1), <code>Pro Monthly</code> (monthly, 5,000 included credits, <code>max_phone_numbers</code> 5 - the tier the public pricing page sells), <code>Enterprise</code> (unlimited, <code>white_label</code> + <code>priority_support</code>) and <code>Pro</code> (monthly, with a yearly row - a legacy row with no credits or <code>max_phone_numbers</code> of its own that no surface sells, yet it is still listed beside Pro Monthly on every customer's Plan &amp; Billing screen; retiring or keeping it is the owner's call and neither is done here). There is no <code>Starter</code> plan and no cheaper tier: a tier name or a number that is not in those rows is a defect.</li>
-    <li>a claim about the integration catalogue must exist in <code>available_providers</code> (10 rows: coreswift, deepseek, mailgun, nexweave, openai, sam_gov, sendgrid, sendiio, telnyx, twilio). There is no Webhook, Zapier or Slack entry, and there is no public API-key surface (<code>x-api-key</code> auth was retired in t_f06b1710).</li>
-    <li>there is no scheduler and no drip: response rules act <strong>once</strong>, on the inbound call, so no page may promise a follow-up "in 24 hours".</li>
-  </ul>
-  <p>Retired from the body in t_a31e61d8, each replaced by the real screen it was standing in front of: "Smart Lead Routing" (business hours / area-code / keyword routing) → <strong>Call-Back Queue</strong>; "Call Analytics Dashboard" (charts, conversion rate) → <strong>Call Log &amp; CSV Export</strong>; "Auto-Replies &amp; Follow-Ups" (reply sequences) → <strong>Phone Numbers on Telnyx</strong>; "Integrates With Your Tools" (Webhooks/Zapier/Slack) → <strong>Connect Your Own Providers</strong>. <code>www/index.html.marketing</code>, an unreferenced served duplicate of the same page, was deleted from both repos with a <code>location = /index.html.marketing { return 404; }</code> rule.</p>
-  <h2 id="outbound-sms-the-send-path">Outbound SMS (the send path)</h2>
-  <p><code>POST /api/v1/messages</code> (kanban t_2ed95642) is the tenant console's Send Message form and the only writer of <code>messages</code> rows. It now transmits: an <code>outbound</code> message calls <code>POST https://api.telnyx.com/v2/messages</code> with the stored <code>telnyx_config.api_key</code> + <code>messaging_profile_id</code> and the caller's own ACTIVE <code>phone_numbers</code> number as <code>from</code>.</p>
-  <ul>
-    <li><strong>Configuration.</strong> Admin console -&gt; <em>Telnyx Config &amp; Numbers</em> -&gt; <em>Save Telnyx config</em> (<code>PUT /api/v1/admin/telnyx-config</code>, fields <code>api_key</code>, <code>profile_id</code>, <code>messaging_profile_id</code>). With no <code>api_key</code> or no <code>messaging_profile_id</code> the route answers <code>503</code> (<code>Text delivery is not configured: …</code>) and writes <strong>no</strong> row — nothing was attempted, so there is nothing to record.</li>
-    <li><strong>The stored status is the provider's answer, never the request.</strong> <code>queued</code> on an accepted send; <code>sent</code> / <code>delivered</code> only when Telnyx's own <code>to[].status</code> says so; <code>failed</code> on a refusal. <code>sent_at</code> is NULL until the provider reports a hand-off and <code>delivered_at</code> stays NULL until a delivery event says otherwise. A word this app has not seen is stored as <code>queued</code> (accepted, nothing claimed).</li>
-    <li><strong>A refusal is stored before the caller is told.</strong> A non-2xx answer (or a failure status inside a 2xx) becomes a <code>failed</code> row carrying Telnyx's own words, and the caller gets <strong>424</strong> with that reason; the console shows it and reloads the log. <code>provider_message_id</code> holds Telnyx's message id. (424 Failed Dependency, not 502: Cloudflare replaces an origin <strong>502/504</strong> with its own error page — measured on this host 2026-10-02 — so a 502 would hand the operator a JavaScript parse error instead of Telnyx's sentence. 4xx bodies pass through the edge verbatim.)</li>
-    <li><strong>Delivery events.</strong> <code>POST /api/v1/telnyx/webhook</code> (public) applies the MESSAGE events — <code>message.sent</code> moves a row to <code>sent</code>, <code>message.finalized</code> to <code>delivered</code> (setting <code>delivered_at</code>) or <code>failed</code> — matched by <code>provider_message_id</code>. A <code>delivered</code> row is terminal; an event whose id matches no row changes nothing (including every <code>message.received</code>, which this app does not store).</li>
-    <li><strong>Every delivery is verified before a byte of it is read</strong> (kanban t_0e4ae7b7). The receiver is anonymous because Telnyx cannot present a session — its credential is the delivery's own Ed25519 signature: base64 <code>telnyx-signature-ed25519</code> over the raw bytes <code>&lt;telnyx-timestamp&gt;|&lt;body&gt;</code>, against the account public key from Telnyx Mission Control, with a 5-minute freshness window and a replay guard. A delivery that fails any arm is answered <strong>401</strong> (missing / mismatched signature, tampered body, stale or unreadable stamp, replay) and <strong>nothing is applied</strong>. There is no universal Telnyx key, so the receiver is configured per deployment, from either of two places (kanban t_38b352f8): the deploy env <strong><code>TELNYX_PUBLIC_KEY</code></strong> (base64, 32 bytes), which WINS whenever it is set, or the <strong>account signing key</strong> field in this panel (<em>Save Telnyx config</em>, field <code>public_key</code>) — and saving the Telnyx <strong>API key</strong> alone also fills that field, because the app then asks Telnyx for the account key itself. <code>clear_public_key</code> empties a stored key; a blank or masked <code>api_key</code> leaves the stored API key untouched. <strong>It fails CLOSED</strong> — while no key is configured every delivery, correctly signed or not, is refused <code>503 telnyx_verification_not_configured</code> and logged at ERROR; <code>TELNYX_SIGNATURE_TOLERANCE_SECS</code> (clamped 30..86400, default 300) widens the freshness window without a rebuild. The boot log names the posture AND which of the two sources is in force, and <em>Get Telnyx config</em> answers <code>inbound_verification_ready</code> plus the same source.</li>
-    <li><strong><code>TELNYX_API_BASE</code></strong> overrides the API host (default <code>https://api.telnyx.com</code>), exactly as <code>PAYPAL_API_BASE</code> does for the PayPal verify call. It exists for acceptance runs against a stub server; unset behaviour is byte-identical to the production host.</li>
-    <li><strong>Inbound</strong> is a recording arm, not a transport: a hand-recorded <code>direction=inbound</code> row is stored <code>logged</code> with <code>sent_at</code> NULL and nothing is transmitted.</li>
-  </ul>
-  <h3 id="twilio-platform-provider">Twilio (platform provider)</h3>
-  <p>The operator panel at Admin &rarr; Ops &rarr; Twilio calls <code>GET /api/v1/admin/twilio-config</code> and <code>PUT /api/v1/admin/twilio-config</code> with body <code>{account_sid, auth_token, default_from_number}</code>. The Auth Token is shown masked and re-posting the masked value keeps the stored one. Saving validates the credential against Twilio's Account API and reports <code>validated</code> / <code>validation_error</code>.</p>
-  <p>Configure each Twilio number's Voice webhook AND Status callback to <code>https://app.missedcallrespondr.com/api/v1/twilio/webhook</code> (numbers bought through the app are configured automatically). Inbound calls and texts are verified against the Twilio <code>X-Twilio-Signature</code> header, so the Auth Token must be the account's real token.</p>
-  <h2 id="sms-compliance-and-10dlc-the-fleets-one-gateway">SMS Compliance and 10DLC (the fleet's one gateway)</h2>
-  <p>MissedCall Respondr is the app that actually sends texts, so it owns the carrier rules every other app in the fleet inherits (card <code>t_6f1e1587</code>). The console screen is <strong>SMS Compliance</strong> (<code>www-admin/modules/sms-compliance.js</code>); the server side is <code>src/sms.rs</code>. Sibling apps (CoreSwift playbooks included) call this app's send endpoint and never talk to a carrier themselves.</p>
-  <ul>
-    <li><strong>The send endpoint.</strong> <code>POST /api/v1/sms/send</code> takes the workspace key, the contact, a template or body, and a sequence/node id, and answers a message id with a status. It enforces every rule below in one pass — there is no second door. <code>GET /api/v1/sms/send/:id</code> reports what happened to one text, and <code>GET /api/v1/sms/queue</code> lists what was held, skipped, canceled or refused.</li>
-    <li><strong>Opt-in record.</strong> <code>contacts</code> and <code>leads</code> carry <code>sms_opt_in</code>, <code>sms_opt_in_at</code> and <code>sms_opt_in_source</code> (<code>form</code> | <code>checkout</code> | <code>import</code> | <code>manual</code> | <code>keyword</code>), written at the door that collected the consent. A contact with no recorded door is refused, not texted.</li>
-    <li><strong>Keyword interception, before any inbox.</strong> Inbound <code>STOP</code>/<code>UNSUBSCRIBE</code>/<code>CANCEL</code>/<code>QUIT</code> sets <code>sms_opt_in = false</code>, writes a durable <code>sms_suppression</code> row (which survives deleting the contact), cancels every held queue row for that contact and answers one carrier confirmation. <code>START</code>/<code>UNSTOP</code> re-enables; <code>HELP</code> returns the help text with the business name; anything else reaches the human inbox. Both inbound transports are wired: Twilio (<code>SmsSid</code>) and Telnyx (<code>message.received</code>). Every event is in <code>sms_keyword_event</code>, readable at <code>GET /api/v1/sms/keywords</code>.</li>
-    <li><strong>First-message footer.</strong> The first SMS a contact ever receives from a workspace carries <code>Reply STOP to opt out</code>; <code>contacts.has_received_first_sms</code> makes that exactly once.</li>
-    <li><strong>Quiet hours.</strong> Sends outside <em>09:00–20:00 contact-local</em> are held in <code>sms_send_queue</code> with a <code>hold_until</code> and released by a 30-second worker — never dropped, never sent early. No mobile or <code>sms_opt_in = false</code> skips SMS and the sequence continues on another channel. The window is per workspace (<code>GET|PUT /api/v1/sms/quiet-hours</code>).</li>
-    <li><strong>Copy screens.</strong> SHAFT (sex, hate, alcohol, firearms, tobacco/vape) copy is refused at template save with a plain sentence, and public shorteners (<code>bit.ly</code>, <code>tinyurl</code>, <code>goo.gl</code>) are refused in outgoing bodies. The business name is appended to every body (AT&amp;T requires it).</li>
-    <li><strong>10DLC gate.</strong> <code>GET|PUT /api/v1/sms/registration</code> is the registration form; the server validates it before anything is submitted — legal business name, address and EIN must match the CP575/W-9 character for character (LLC vs Inc is a rejection), the website must be the business's own reachable domain, the privacy policy must carry <code>No mobile information will be shared with third parties/affiliates for marketing/promotional purposes.</code> verbatim, opt-in proof needs a URL, and 2–3 sample messages must match live template copy with the brand name and the STOP line. Status per workspace is <code>UNVERIFIED | PENDING | VERIFIED | REJECTED</code>; SMS stays <strong>SIMULATED</strong> until <code>VERIFIED</code>, and an unregistered workspace is refused with a sentence instead of silently attempting. <code>GET /api/v1/sms/status</code> exposes brand score, daily cap, provider and the current hold state for sibling apps to read read-only (<code>PUT /api/v1/sms/registration/verdict</code> is platform-admin only).</li>
-  </ul>
-  <h2 id="response-rules-the-call-path-evaluator">Response Rules (the call-path evaluator)</h2>
-  <p><code>response_rules</code> (kanban t_31f9cf38) is <strong>evaluated</strong>, not just stored. Before this change it was CRUD-only: the consoles offered the screen and both guides promised "the rule is evaluated on every inbound call", while no inbound-call path read the table — no rule had ever fired.</p>
-  <ul>
-    <li><strong>Where it runs.</strong> <code>POST /api/v1/telnyx/webhook</code> (<code>telnyx_handler::webhook</code>), on <code>call_received</code>/<code>call_initiated</code>, after the tenant is resolved by the CALLED number, the credit is taken and <code>inbound_calls</code> / <code>call_logs</code> are written. The evaluation is SPAWNED (like the CoreSwift lead push), so a slow provider call can never delay the call-control answer Telnyx is waiting for. The Ed25519 check above runs BEFORE any of that: an unverified delivery never reaches this arm.</li>
-    <li><strong>The call-control reply is <code>{&quot;commands&quot;:[{&quot;type&quot;:&quot;answer&quot;}]}</code></strong> (kanban t_6e679d39). The handled arm answers the call and asks Telnyx for nothing else; the <code>gather_using_audio</code> command it used to carry is retired, judged by measurement: (a) nothing consumed the digits — the receiver matches only <code>call_received</code>/<code>call_initiated</code>, so the <code>call.gather.ended</code> event Telnyx sends when a key is pressed (the Telnyx OpenAPI spec: its payload carries <code>digits</code> and a <code>status</code> of valid|invalid|call_hangup|cancelled|cancelled_amd|timeout) was acked with <code>{&quot;commands&quot;:[]}</code> and the digit reached no route, task or row; (b) there was nothing to press it for — a gather with neither <code>audio_url</code> nor <code>media_name</code> plays no prompt, so the caller hears silence and is never told to press anything, and a census of every served root plus the <code>www*</code> assets for gather/DTMF/IVR/keypad/press-a-digit found no promise anywhere; (c) the command was not the provider's shape — the spec defines no <code>options</code> key (0 occurrences in the OpenAPI document) and the option names sent (<code>max_digits</code>, <code>inter_digit_timeout_ms</code>) do not exist in it (the documented keys are <code>maximum_digits</code> / <code>inter_digit_timeout_millis</code>), while <code>invalid_audio_url</code> held the literal <code>&quot;default&quot;</code>, not a URL of a WAV/MP3 file; (d) this app has never taken a call (<code>phone_numbers</code> = 0, <code>telnyx_config</code> = 0, <code>inbound_calls</code> = 0). Answering is unchanged, so the credit, the <code>inbound_calls</code>/<code>call_logs</code> rows and the spawned CoreSwift push / rule evaluation are exactly as before, and every other event — <code>call.gather.ended</code> included — is still acked with empty commands.</li>
-    <li><strong>Order.</strong> <code>SELECT … WHERE tenant_id = $1 AND is_active = true ORDER BY priority ASC, created_at ASC</code>. The FIRST rule whose trigger matches fires and the rest are skipped for that call; no match means no action. <code>priority</code> was added by migration 000025 (<code>INTEGER NOT NULL DEFAULT 100</code>); the console's list is ordered the same way, so the screen shows the evaluation order.</li>
-    <li><strong>Triggers</strong> (<code>trigger_condition</code>): <code>all_missed_calls</code> (every inbound call — this service records every ring as missed, then answers the call and asks nothing more of it; see the call-control reply above and the Voicemail row of Module Handlers, kanban t_1d4fc956), <code>specific_numbers</code> (<code>schedule.numbers</code>, matched on digits with a &gt;= 7-digit floor so a 10-digit local form matches the E.164 caller), <code>time_of_day</code> (<code>schedule.window.start/end</code>, "HH:MM", a window may cross midnight), <code>day_of_week</code> (<code>schedule.days</code>, <code>mon</code>…<code>sun</code>, UTC — the clock the store uses).</li>
-    <li><strong>Actions</strong> (<code>response_type</code>): <code>sms</code> texts the caller from the number they dialed, through the SAME transport as the manual send (<code>message_handler::send_rule_sms</code> → <code>deliver_outbound</code>), so the row in <code>messages</code> carries the provider's own status/timestamps. <code>callback</code> inserts a <code>follow_ups</code> row (<code>follow_type=&#x27;call_back&#x27;</code>, due in an hour, <code>pending</code>) — the same record <code>POST /api/v1/calls/:id/respond</code> writes, listed on the console's Follow-ups screen. Nothing dials by itself.</li>
-    <li><strong><code>email</code> and <code>voice</code> are refused</strong> (<code>400</code>, naming the field): an inbound call carries no email address to reply to, and this service has no outbound-call transport. The consoles no longer offer them; <code>CREATE</code>/<code>UPDATE</code> validate the whole stored shape (<code>response_rule_eval::validate_rule</code>), so a rule that could never fire cannot be stored (an empty SMS body included).</li>
-    <li><strong>What a text needs.</strong> The same <code>telnyx_config</code> credential as the manual send. With it missing the rule still fires and is logged, but no row is written — nothing was attempted. The console's Response Rules screen and the user guide both say so.</li>
-    <li><strong>Plan limit.</strong> <code>max_rules</code> is counted from this table and enforced on <code>POST /api/v1/response-rules</code>. The automatic reply itself is NOT run through <code>max_messages</code>: dropping a missed-call reply mid-ring would break the product's one promise with nothing to show for it, and the row still counts towards the tenant's total.</li>
-    <li><strong>Templates are not involved.</strong> <code>message_templates</code> is a library of saved text; a rule holds its own <code>response_content.text</code> and no placeholder is substituted anywhere in the sent message.</li>
-  </ul>
-  <h2 id="deals-campaigns-and-clients">Deals, Campaigns and Clients</h2>
-  <p>Three working screens in the console list the account's own rows. None of them is a mock-up:
-  every table reads what is actually stored, and every action writes it back.</p>
-  <ul>
-    <li><strong>Deals</strong> (<em>Name</em>, <em>Value</em>, <em>Stage</em>, <em>Prob</em>) is the
-    pipeline: each deal carries its own value, the stage it has reached and its probability.
-    <strong>+ Add Deal</strong> creates one; <strong>Edit</strong> and <strong>Delete</strong> change
-    or remove it, with <strong>Cancel</strong> leaving the row untouched.</li>
-    <li><strong>Campaigns</strong> (<em>Name</em>, <em>Kind</em>, <em>Status</em>, <em>Linked
-    Tag</em>, <em>Owned List</em>) is how a campaign is wired to a list. A campaign owns its own
-    fresh list, named after the campaign; linking a <strong>tag</strong> means a lead carrying that
-    tag is auto-added to the campaign's list and pushed to CoreSwift. So the
-    <em>Owned List</em> column shows where this campaign's leads land, and <em>Linked Tag</em> shows
-    the trigger. <strong>+ Add Campaign</strong> creates one; <strong>Edit</strong> changes the name,
-    the kind or the linked tag.</li>
-    <li><strong>Clients</strong> (<em>Name</em>, <em>Email</em>, <em>Phone</em>, <em>Source</em>) is
-    the customer list, with the <em>Source</em> column saying where each client came from, so a
-    client that arrived through a campaign is distinguishable from one typed in by hand.
-    <strong>+ Add Client</strong>, <strong>Edit</strong> and <strong>Delete</strong> work as they do
-    everywhere else in this console.</li>
-  </ul>
-  <h2 id="monitoring">Monitoring</h2>
-  <ul>
-    <li>Logs: <code>docker logs missedcallrespondr --since 10m</code></li>
-    <li>Health: <code>curl http://localhost:8088/api/health</code></li>
-    <li>DB: a psql session on the MissedCall Respondr database</li>
-  </ul>
-  <h2 id="payments-and-the-paypal-webhook-receiver">Payments and the PayPal webhook receiver</h2>
-  <ul>
-    <li><strong>Payment Providers panel</strong> (admin console &rarr; <em>Payment Providers</em>, platform admins only) is the screen for <code>GET|POST /api/v1/payment-providers</code> and <code>DELETE /api/v1/payment-providers/:provider_type</code>. It lists the configured providers with their secret key shown only as <em>configured</em> / <em>not set</em>, the publishable key, the test/live mode and the active state; <em>Add provider</em> takes Stripe, PayPal, Square or Paddle with a label, the secret key, the webhook signing secret and an optional publishable key. Both credentials are sealed at rest (<code>enc:v1:</code> ciphertext, never returned in full) and a blank credential on an edit keeps the stored one. These rows are what every checkout session reads (<code>get_active_provider</code>) and what both inbound receivers verify against (<code>lookup_webhook_secret</code>), so with no row configured checkout and both webhooks cannot work. <strong>Test key</strong> (in the Add/Edit form) and <strong>Test stored key</strong> (per row) call <code>POST /api/v1/payment-providers/:provider_type/test</code>, which makes ONE read-only call to the provider (Stripe <code>GET /v1/balance</code> — it moves no money and creates no provider object) and answers whether the key works before a customer finds out: <code>200</code> with <code>livemode</code> (a TEST-mode key is a working key that will never charge anybody), or a <code>424</code> carrying the provider's own sentence, or <code>503</code> when no stored key exists. The key typed into the form is tested as typed and is <em>never</em> saved by this button, so it cannot overwrite a working credential; it is never logged and never echoed back in full (only masked). Only Stripe keys can be checked here — any other provider answers <code>501</code> rather than calling an unchecked key good.</li>
-    <li>Checkout sessions: <code>/api/v1/checkout/create</code>, <code>/api/v1/checkout/sessions</code>. <code>POST /api/v1/webhooks/stripe</code> verifies the <code>Stripe-Signature</code> header against the active <code>stripe</code> provider's webhook signing secret before anything is written.</li>
-    <li><code>POST /api/v1/webhooks/paypal</code> is <strong>signature-verified before anything is written or dispatched</strong> (kanban t_5cf44e1b). The four <code>paypal-transmission-*</code> headers are required and the signature is checked against PayPal's <code>verify-webhook-signature</code> API, authenticated with the REST <code>client_id:client_secret</code> and verified against <code>PAYPAL_WEBHOOK_ID</code> (or the <code>webhook_secret</code> of the active <code>paypal</code> provider row — no redeploy needed). Fail-closed replies, in order: <code>401 missing_paypal_signature_headers</code>, <code>503 paypal_not_configured</code> (no webhook id or no credential: PayPal is <strong>not</strong> called and nothing is written), <code>401 paypal_verification_api_error</code> / <code>401 paypal_verification_unreachable</code> (the verdict itself could not be obtained), <code>401 signature_verification_failed</code> (a real FAILURE verdict). Only a verified event reaches <code>payment_webhook_events</code> and fulfilment.</li>
-    <li><strong>How a customer pays you</strong> (kanban t_03c38b20): the same screen carries a box with that heading, and it exists because of what happens when <em>no</em> card provider is connected. With no provider row the till cannot take a card, so a customer's press on a paid plan is filed as a plan request a person works by hand — which means they are ready to send you money, and until this box existed the product told them a person would reply and never told them <em>where</em>. Write how you take payment in your own words — a bank transfer with the account details, an invoice, a link to another rail — and press <strong>Save</strong>. The same words then appear on the customer's <em>Plan &amp; Billing</em> screen beside the plan ladder (including after a reload) and are printed in the receipt email a filed plan request sends, under the heading <em>How to pay now</em>. They are never invented: an empty box means every surface behaves exactly as it did before, and clearing the box puts it back. An ordinary help request never carries them, so a customer who wrote in about a password does not receive bank details. Backed by <code>GET|PUT /api/v1/admin/billing-settings</code> (platform admins only — a workspace token is refused 403), stored platform-wide in <code>admin_settings</code> key <code>billing</code>, and published to the customer through the <code>payment_instructions</code> field on <code>GET /api/v1/checkout/status</code>.</li>
-  </ul>
-  <h2 id="do-not-mail">Do not mail &mdash; the list the send path honours</h2>
-  <ul>
-    <li><strong>The screen</strong> (admin console &rarr; <em>Email Branding</em>, the <em>Do-not-mail list</em>
-      card) is the operator's door onto <code>email_suppressions</code>:
-      <code>GET|POST /api/v1/settings/suppressions</code>,
-      <code>DELETE /api/v1/settings/suppressions/:id</code> and
-      <code>GET /api/v1/settings/suppressions.csv</code>, all scoped to the signed-in workspace. The table
-      is unique on <code>(tenant_id, address, mail_class)</code>, so one workspace's opt-out never silences
-      another workspace's mail to the same person.</li>
-    <li><strong>Two classes.</strong> <em>Notices only</em> (<code>notification</code>) stops the optional
-      notices; <em>Everything</em> (<code>all</code>) also stops receipts and password mail. A transactional
-      send is blocked only by <code>all</code> while a notice is blocked by either, so a click on an
-      unsubscribe link can never lock a customer out of their own password reset.</li>
-    <li><strong>How entries arrive.</strong> (1) The <strong>Unsubscribe</strong> link in every notice: the
-      signed token names the workspace, the address and the class, the opt-out is recorded on the click
-      itself and a second click changes nothing. (2) The operator's <em>Add address</em> box, for a request
-      made by phone or an address watched bouncing. (3) The mail provider's own delivery events:
-      <code>GET /api/v1/settings/do-not-mail/webhook</code> answers any signed-in member of the workspace
-      with <code>operator</code>, <code>url</code>, <code>events</code> and <code>last_event_at</code> — the
-      date of the most recent verified report. A platform operator also gets the address the provider
-      posts to (the install's base URL plus <code>/api/v1/webhooks/mailgun/events/&lt;token&gt;</code>);
-      every other member gets <code>url: null</code>, because a POST to that address suppresses somebody,
-      so it stays operator-only. Nothing is pasted anywhere: the safety net is ours, the fleet
-      already points permanent failures, complaints and unsubscribes at the sending domain's receiver, and
-      the screen says <strong>Connected</strong> with that date or <strong>Connected, waiting for its first
-      report</strong> until one arrives. The address row appears for the operator only; for a team member
-      the card shows the same status with a line saying where the address is shown.
-      That receiver is anonymous by design (the path token is the credential, compared in constant time) and
-      records through the same writer the screen uses: <code>failed</code> with
-      <code>severity: permanent</code> or <code>rejected</code> &rarr; <code>hard_bounce</code>,
-      <code>complained</code> &rarr; <code>complaint</code>, <code>unsubscribed</code> &rarr;
-      <code>unsubscribed</code>, all three class <code>all</code>. A temporary failure suppresses nothing
-      (a full mailbox is not a dead one) and any other event is acknowledged and ignored. Both body shapes
-      are accepted &mdash; the webhook POST (<code>{"event-data": {...}}</code>), a bare events-API item and a
-      JSON array &mdash; so an event can be replayed from a shell.</li>
-    <li><strong>What a blocked send does.</strong> The gate sits inside the one send path every message
-      passes through, before anything is queued: the message is withheld, the mail log lists it as
-      <em>withheld</em> with the reason, and nothing reaches the provider &mdash; so a blocked address
-      produces no bounce. The gate fails open by design: a read error is logged and the message is sent,
-      because a database problem must never become a silent mailing freeze.</li>
-    <li><strong>Undoing one.</strong> <em>Allow again</em> deletes the row. The provider's own events can
-      add it back the next time that address bounces or is complained about, which is the honest answer for
-      a mailbox that is really gone; a mistaken address that still exists stays off the list.</li>
-  </ul>
-  <h2 id="deployment">Deployment</h2>
-  <p>The binary is IMAGE-BAKED (no bind mount), so <code>systemctl restart</code> / <code>docker restart</code> re-runs the OLD binary and is <strong>not</strong> a deploy:</p>
-  <pre><code>the MissedCall Respondr deploy script        # rebuilds image, recreates the container,
-                                                   # proves sha256(repo) == sha256(container)
-the MissedCall Respondr deploy script --verify   # parity + health only</code></pre>
-
-  <h2>A customer can download a copy of their data</h2>
-  <p>The <strong>My Account</strong> tab carries a <strong>📦 Your data</strong> card. <strong>Download a copy of my data</strong> saves one JSON file holding everything the workspace keeps: contacts, leads, clients, deals, lists, tags, phone numbers, call logs, inbound calls, SMS messages, campaigns, follow-ups, response rules, the plan it is on and its teammates.</p>
-  <ul>
-    <li><strong>The route:</strong> <code>GET /api/v1/account/export</code>, signed in, no parameters. The workspace comes from the token, so there is no id in the URL to change and one business can never receive another's file.</li>
-    <li><strong>What is left out on purpose:</strong> stored passwords and password hashes, API-key secrets (each key's name and dates are included), telephony and payment provider credentials, and the internal test marker on the workspace. The file says so in its own <code>excluded</code> field.</li>
-    <li><strong>The file:</strong> a JSON document with one array per collection plus a <code>counts</code> block, so the reader can see at a glance whether everything is there. Nothing is mailed and nothing is deleted &mdash; it is a copy, and it can be downloaded as often as the customer likes.</li>
+    <li><strong>Dashboard</strong> &mdash; totals and recent activity.</li>
+    <li><strong>Phone Numbers</strong> &mdash; the numbers this company answers calls on.</li>
+    <li><strong>Response Rules</strong> &mdash; what a text-back says, and when it fires.</li>
+    <li><strong>Calls</strong> &mdash; every call, with the text that was sent and the follow-up it
+      created.</li>
+    <li><strong>Follow-Ups</strong> &mdash; the call-backs that are due.</li>
+    <li><strong>Contacts</strong> &mdash; the people who called, with their own fields, notes and tags.</li>
+    <li><strong>Templates</strong> and <strong>Campaigns</strong> &mdash; the wording of a message, and a
+      message sent to a list.</li>
+    <li><strong>Deals</strong>, <strong>Leads</strong>, <strong>Lists</strong>, <strong>Tags</strong> &mdash;
+      the working parts of a company's pipeline.</li>
+    <li><strong>Tickets</strong> &mdash; support requests from the company's own clients.</li>
+    <li><strong>Calendar</strong> &mdash; follow-ups and campaign sends on a month grid.</li>
+    <li><strong>Plan &amp; Pricing</strong>, <strong>Your Team</strong>, <strong>API Keys</strong>,
+      <strong>Email Branding</strong>, <strong>My Account</strong> &mdash; the account itself.</li>
+    <li><strong>Operator-only</strong> &mdash; Tenants, Plans &amp; Features, Provisioning, Payment
+      Providers, Email Templates, Email Provider, Site Config, Feedback.</li>
   </ul>
 
-  <h2>A customer can close their own account</h2>
-  <p>Until 2026-11-13 the only way out of this app was asking support to delete the user row, and every foreign key from a workspace to its calls, contacts and follow-ups CASCADEs &mdash; so a request to leave destroyed the business's history with it. The customer's <strong>Profile</strong> screen now ends with <strong>Close my account</strong>, and a closure is recorded as a state, never a delete.</p>
+  <h2 id="response-rules">Response rules &mdash; what happens when a call is missed</h2>
+  <p>A response rule is the answer to one missed call: which number it applies to, when it is allowed to
+  fire, and the text the caller receives. Rules are evaluated in order and the first one that matches
+  wins, so the specific rules go above the general one.</p>
+  <h3>Creating a rule</h3>
+  <ol>
+    <li>Open <strong>Response Rules</strong> and press <strong>New rule</strong>.</li>
+    <li>Choose the number the rule answers for, and the hours or days it applies to.</li>
+    <li>Write the text the caller gets. Keep it under one message where you can &mdash; a text that runs
+      to two parts reads like a form.</li>
+    <li>Save. A rule switched on starts answering at the next missed call; a rule switched off stays in
+      the list and does nothing.</li>
+  </ol>
+  <h3>Where the caller's name goes in the text</h3>
+  <p>The message can include the caller's number and the company name from the company's own details, so
+  one rule serves every client. Anything the product does not know arrives blank &mdash; a placeholder
+  typed by hand that nothing fills is the usual cause of a text that reads &ldquo;Hi , sorry we missed
+  you&rdquo;.</p>
+  <h3>Testing before it goes live</h3>
+  <p>Use <strong>Test this rule</strong> on the rule's own row: it shows the exact text a caller would
+  receive, filled in with a sample. Read it as a stranger would before switching the rule on &mdash; a
+  typo in a text-back is sent at machine speed to every caller.</p>
+  <h3>If a missed call gets no text</h3>
+  <ol>
+    <li>Is there a rule for that number at all, and is it switched on?</li>
+    <li>Did the call arrive inside the rule's hours?</li>
+    <li>Had the company used up its call credits? The dashboard says so.</li>
+    <li>Is the caller's number one the text can be sent to &mdash; a withheld or premium number cannot be
+      answered by message.</li>
+  </ol>
+
+  <h2 id="phone-numbers">Phone numbers</h2>
+  <p><strong>Phone Numbers</strong> lists the numbers this company answers calls on. Each row shows the
+  number, the provider it belongs to and whether it is ready for calls.</p>
   <ul>
-    <li><strong>The customer's move:</strong> the card asks for the account password and the word <code>CLOSE</code>, and the server re-checks both. It answers with a plain sentence, ends the session and lands on the sign-in page saying the account is closed.</li>
-    <li><strong>What ends:</strong> every session minted before the closure is refused at its next request, and every live API key on the workspace is revoked. Signing in, <em>Forgot password</em> and any reset link all refuse a closed account by name, so nothing reopens it by accident.</li>
-    <li><strong>What stays:</strong> the workspace, its calls, contacts, follow-ups, templates and settings are kept and still listed for the operator. <code>users.closed_at</code> records when the customer closed it.</li>
-    <li><strong>Reopening:</strong> nothing was deleted, so reopening is clearing the closure on that account (<code>users.closed_at</code>) &mdash; its history comes back with it. There is no console button for that yet; treat it as a support request.</li>
-    <li><strong>The route:</strong> <code>POST /api/v1/auth/close-account</code>, signed in, body <code>{password, confirm}</code>. It is not public: an anonymous caller is refused before it reaches the handler.</li>
+    <li><strong>+ Add Number</strong> &mdash; buy or attach a number. It is not usable for a rule until
+      the provider has finished setting it up, which the row's state shows.</li>
+    <li><strong>Release</strong> &mdash; gives the number up. Calls to it stop reaching the company at
+      once, so move any rule that points at it before releasing it.</li>
+    <li><strong>Set as default</strong> &mdash; the number new rules and new contacts start on.</li>
+  </ul>
+  <p>A number that never rings usually is not ours: check the provider's own dashboard that forwarding
+  points at the number this screen shows.</p>
+
+  <h2 id="outbound-sms">Sending texts</h2>
+  <p>Everything the product sends &mdash; the automatic answer to a missed call, a campaign, a reply from a
+  ticket &mdash; leaves through the company's own messaging provider, and the number it leaves from is one
+  on this account. Three things are true of every text:</p>
+  <ul>
+    <li><strong>It has a sender</strong> &mdash; the number the recipient sees. A recipient who cannot
+      recognise the sender replies to nothing.</li>
+    <li><strong>It respects the stop list</strong> &mdash; somebody who replied STOP is never messaged
+      again by anything, and the product keeps that record itself.</li>
+    <li><strong>It counts against the plan</strong> &mdash; the dashboard's credit figure is the same
+      number the sending side uses.</li>
+  </ul>
+  <p>When a text does not arrive, the order to check is: the provider's connection on
+  <strong>Connecting a provider</strong>, then whether the number is registered for the destination country,
+  then whether the recipient has opted out. An undelivered message is shown as such on the call or
+  campaign row; nothing silently disappears.</p>
+
+  <h2 id="sms-compliance">SMS compliance and registration</h2>
+  <p>Carriers require a business that texts at scale to be registered, and to offer a way out. The
+  <strong>SMS Compliance</strong> screen is where that is done and where its state is shown.</p>
+  <ul>
+    <li><strong>Registration</strong> &mdash; the company's legal name, address and the kind of messages
+      it sends. Until the carriers accept it, long-code traffic to some destinations is refused.</li>
+    <li><strong>Opt-out</strong> &mdash; a person replying STOP is recorded and honoured across every
+      send. Replying HELP returns the company's own help text.</li>
+    <li><strong>Opt-in evidence</strong> &mdash; how the company says it obtained permission to text.
+      Keep it truthful; a registration that overstates permission is the one that gets a number blocked.</li>
+  </ul>
+  <p>If texts are refused with a compliance reason, read the state on this screen before changing anything
+  on the provider's side.</p>
+
+  <h2 id="contact-custom-fields">Contacts and their own fields</h2>
+  <p><strong>Contacts</strong> holds the people who call. Beyond name, phone, email and notes, a company
+  can define its own fields &mdash; an account number, a service date, anything it needs &mdash; and the
+  values are filled in per contact.</p>
+  <ol>
+    <li><strong>+ New Contact</strong> &mdash; name and phone are required; email, company, tags and
+      notes are optional.</li>
+    <li><strong>Fields</strong> on a row &mdash; opens that contact's own values and saves them.</li>
+    <li><strong>Edit</strong> and <strong>Delete</strong> &mdash; the usual pair; deleting asks first and
+      removes the contact's field values with it.</li>
+    <li><strong>Export</strong> &mdash; one file, one row per contact, ready for a spreadsheet.</li>
+  </ol>
+  <p>Custom fields are defined on the company's own screen, so a field added today is available on every
+  contact from then on; an old contact shows it empty until somebody fills it in.</p>
+
+  <h2 id="deals-campaigns-and-clients">Deals, campaigns and the company's own clients</h2>
+  <p>Beyond answering calls, the console carries the working parts of a pipeline: <strong>Deals</strong>
+  (an opportunity and its stage), <strong>Leads</strong>, <strong>Campaigns</strong> (one message to a
+  list), <strong>Lists</strong>, <strong>Tags</strong> and <strong>Clients</strong>. Each is a list with an
+  add button, an edit button and a delete that asks first.</p>
+  <ul>
+    <li>A <strong>campaign</strong> sends to the rows of one list, skips anyone who opted out, and reports
+      what was sent and what failed on the campaign's own row.</li>
+    <li>A <strong>client</strong> here is the company's own client &mdash; the business it works for. It is
+      not an account in MissedCall Respondr.</li>
+    <li><strong>Tickets</strong> are the support requests those clients raise; answering one stores the
+      answer on the ticket, where the client and the company can both read it.</li>
   </ul>
 
-  <h2 id="cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows (the fleet dry-run tool)</h2>
-  <p>Test data may go without a per-row approval; <strong>anything that is not provably test data needs the owner's named approval.</strong> The fleet tool finds the candidates and prints them &mdash; it never deletes on its own:</p>
-  <pre><code>python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr          # dry run
-python3 /opt/swift/fleet/remove-test-rows.py --app missedcallrespondr --out /tmp/mcr-test-rows.json</code></pre>
-  <p>The dry run is <strong>read-only by construction</strong> (every query runs inside <code>BEGIN READ ONLY</code>) and prints the row count of every scanned table before and after the scan &mdash; identical counts are the proof that nothing was written.</p>
+  <h2 id="email-templates">Email templates</h2>
+  <p>The app sends its own mail &mdash; a welcome and password mail, a reset link, a ticket answer. Every
+  one of those messages is written on <strong>Email Templates</strong>, and the <strong>Shared</strong> row
+  is the default every company receives until you give it its own wording.</p>
+  <ol>
+    <li>Open <strong>Email Templates</strong> and pick the type of message.</li>
+    <li>Edit the subject and the body. Choosing a type prints the placeholders that type really fills
+      &mdash; the company name, the person's name, the link.</li>
+    <li>Use those placeholders exactly as shown. One typed by hand that the type does not fill arrives as
+      blank text in somebody's inbox.</li>
+    <li>Save, then send yourself one from <strong>Email Branding</strong> and read it as a recipient.</li>
+  </ol>
+  <p>A template that is empty falls back to the shared wording rather than sending a blank mail.</p>
+
+  <h2 id="email-provider-system-mail">Email provider</h2>
+  <p><strong>Email Provider</strong> is the account mail leaves through. Configure it once, press the test,
+  and read the message that arrives.</p>
+  <ol>
+    <li>Choose the provider and paste its credentials.</li>
+    <li>Save.</li>
+    <li>Press <strong>Send a test</strong>. Until that test arrives, no mail in the product can be
+      trusted &mdash; welcome mail, resets and ticket answers all use this provider.</li>
+  </ol>
+  <p>A provider that rejects the credentials fails every send at once. Replace them here, send the test
+  again, and only then assume the backlog will clear.</p>
+
+  <h2 id="email-branding">Email branding</h2>
+  <p><strong>Email Branding</strong> puts a company's logo and display name on every message that account
+  sends. Leave it blank and the mail keeps the MissedCall Respondr look.</p>
+  <p><strong>Send me a preview email</strong> mails a sample to the address you signed in with so you see
+  the header a real recipient gets. It will not send to a reserved test address, and the screen says why
+  instead of pretending it went.</p>
+
+  <h2 id="your-team">Your team &mdash; who can sign in</h2>
+  <p><strong>Your Team</strong> is the list of people who can sign in to one company, with the seats the
+  plan includes.</p>
+  <ol>
+    <li>Press <strong>Add teammate</strong>, enter the name and email address, and send the invitation.</li>
+    <li>They receive a temporary password by email and change it on first sign-in.</li>
+    <li>Their row shows that the invitation is still outstanding until they sign in &mdash; which is how
+      you answer &ldquo;the email never arrived&rdquo;.</li>
+  </ol>
+  <p>The owner is marked on the list. Only an owner can add people, and when every seat is taken the
+  screen says so instead of offering a button that cannot work. Remove somebody before adding their
+  replacement, or move the company to a plan with more seats.</p>
+
+  <h2 id="workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</h2>
+  <p>One person may belong to more than one company. The switcher at the top of the console lists every
+  workspace that person can enter; choosing one reloads the console into it. Everything on the screen
+  then belongs to that company &mdash; its numbers, calls and contacts &mdash; so check whose name is in
+  the switcher before acting.</p>
+  <p>The <strong>Workspaces</strong> screen lists the same companies with the people in each, which is
+  where you check who belongs where. A person who should no longer see a company is removed on that
+  company's <strong>Your Team</strong> screen, not from this list.</p>
+
+  <h2 id="my-account-the-console-operator-profile">My Account</h2>
+  <p>Your own profile: name, the address you sign in with, and the password. Changing the address changes
+  what you sign in with, and the confirmation goes to the new address, so a typo cannot lock you out.</p>
+  <p>The same screen carries <strong>Download my data</strong> (one file holding the account's own data,
+  built fresh each time) and the <strong>Danger zone</strong>, whose two doors are described under
+  <a href="#a-company-can-close-its-own-account">a company closing its account</a>.</p>
+
+  <h2 id="the-tenants-panel-operator">Tenants (operator)</h2>
+  <p><strong>Tenants</strong> is the operator's list of every company account, newest first: the company,
+  the person who owns it, and the plan it is really on.</p>
+  <ol>
+    <li>Use the search to find a company by name or by the owner's address.</li>
+    <li>The plan picker on the row assigns a different tier; choosing one and confirming saves it, and the
+      company's limits follow at once.</li>
+    <li>To enter a company's own console, use <strong>Impersonate</strong> rather than a password.</li>
+  </ol>
+  <p>Deleting is for probe and junk accounts only. A real company that wants to stop is closed, not
+  deleted: closing ends its sessions and keeps its history so it can be reopened.</p>
+
+  <h2 id="impersonate-a-tenant-operator-console">Entering a company's console (operator)</h2>
+  <ol>
+    <li>On the company's row, press <strong>Impersonate</strong>.</li>
+    <li>The console reloads as that company, with a banner across the top the whole time, so there is
+      never any doubt whose account you are in.</li>
+    <li>Work the way the company would &mdash; numbers, rules, contacts, invoices.</li>
+    <li>Press <strong>Exit</strong> on the banner to return to your own session. Signing out instead drops
+      the borrowed session, not yours.</li>
+  </ol>
+  <p>Anything you change while impersonating is a real change to that company. The session ends by
+  itself after a short while, and every entry is recorded against your account and the company.</p>
+
+  <h2 id="provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</h2>
+  <p><strong>Provisioning</strong> connects this app to the rest of the fleet: a tag applied to a company
+  in FunnelSwift can create its MissedCall Respondr account, on the plan you choose, with nobody filling
+  in a form.</p>
+  <ol>
+    <li>Add the tag, spelled exactly as the other app applies it.</li>
+    <li>Choose the plan the new account lands on. Choose it deliberately &mdash; an automatic signup on a
+      paid tier is a bill nobody agreed to.</li>
+    <li>Leave the row switched on. A row switched off stops creating accounts; the ones it created keep
+      theirs.</li>
+  </ol>
+  <p>A tag with a typo creates nothing and reports nothing, so when somebody says they tagged themselves
+  and no account appeared, this screen is the first place to look. Fixing the account afterwards is done
+  on <a href="#the-tenants-panel-operator">Tenants</a> with the plan picker &mdash; the tag row is the
+  rule, not the account.</p>
+
+  <h2 id="plans-and-features">Plans and features</h2>
+  <p><strong>Plans &amp; Features</strong> is the catalogue you sell from: each tier's name, price, and
+  what it unlocks &mdash; call credits, seats, numbers, and which parts of the product are available.</p>
   <ul>
-    <li><strong>What qualifies:</strong> a non-routable address (<code>@example.com</code>, <code>*.invalid</code>, <code>*.test</code>, <code>*.local</code>), a machine identity at a local-part boundary (<code>probe-</code>, <code>canary-</code>, <code>verify</code>, <code>bounce+</code>, <code>zz&hellip;</code>, <code>dbg&hellip;</code>), or a row inside a workspace stamped with a <code>probe_harness</code> marker.</li>
-    <li><strong>What does not:</strong> a name that merely looks like machinery, a harness-ish token in the middle of an address, or a person-shaped address on a fleet mail domain &mdash; those are listed as <strong>report-only</strong> and are never deletable.</li>
-    <li><strong>What is refused outright:</strong> delivery sinks (<code>nobody-sink@&hellip;</code>), standing <code>verify-fixture-&hellip;</code> accounts, the protected addresses, real customer rows (a row with no test evidence is not listed at all), and workspace roots (<code>tenants</code>) &mdash; a root cascades, so the app's own purge action owns it.</li>
-    <li><strong>Deleting</strong> needs three things at once: <code>--execute</code>, a <strong>named approval</strong> (<code>--approval "David &lt;date&gt; approved &lt;sha&gt;"</code> or a kanban card id), and <code>--from &lt;listing.json&gt;</code> from a dry run less than an hour old. The app's owning lane must run it. Only the ids in that listing are removed; every tier is re-derived against the live rows first, a changed row refuses the whole batch, and the run writes a JSON backup + receipt under <code>/opt/swift/audits/remove-test-rows/</code>.</li>
-    <li><strong>Full guide:</strong> <code>/opt/swift/docs/fleet-remove-test-rows-dry-run-2026-12-06.md</code>.</li>
+    <li><strong>What a tier includes</strong> is switched on per tier with plain on/off controls, so a
+      cheaper tier is missing screens rather than showing buttons that refuse.</li>
+    <li><strong>Editing a live tier</strong> changes it for every company already on it. Treat that as a
+      change to live companies: move the companies first if only some should change.</li>
+    <li><strong>Retiring a tier</strong> means moving its companies somewhere else first; a tier cannot
+      simply be deleted while companies are on it.</li>
+  </ul>
+  <p>A company that is missing a screen is almost always on a tier that does not include it &mdash; check
+  the tier before treating it as a fault.</p>
+
+  <h2 id="plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (a company's own screen)</h2>
+  <p>Inside a company's console, <strong>Plan &amp; Pricing</strong> shows the tier it is on, what that
+  tier includes and what has been used this period. It is also where the company asks to move up or
+  down; the request arrives on the operator's <a href="#plan-requests-the-operator-queue">Plan
+  requests</a> queue.</p>
+
+  <h2 id="plan-requests-the-operator-queue">Plan requests (operator)</h2>
+  <p>When a company asks for a different tier, the request lands in this queue with the company, the
+  person and what they asked for.</p>
+  <ol>
+    <li>Agree the terms with the company.</li>
+    <li>Move them with the plan picker on <a href="#the-tenants-panel-operator">Tenants</a>.</li>
+    <li>Raise the record of the money if there is one to raise, then close the request with what was
+      agreed.</li>
+  </ol>
+
+  <h2 id="payments">Payments</h2>
+  <p><strong>Payment Providers</strong> holds the Stripe or PayPal account money is collected into, plus
+  the signing secret that proves an incoming payment notice really came from that provider. Keys are
+  never shown back in full; the Encrypted column says whether the stored copy is encrypted.</p>
+  <ol>
+    <li>Paste the keys from the provider's own dashboard and save.</li>
+    <li>Run the test the screen offers. A checkout that looks right and cannot take a payment is the worst
+      of both worlds.</li>
+    <li>To move to a new account, replace the keys &mdash; the old ones stop being used at once.</li>
+  </ol>
+  <p>When a company says it paid but its plan did not change, the payment notice did not verify. Check the
+  secret here before assigning the plan by hand, or the next payment will fail the same way.</p>
+
+  <h2 id="do-not-mail">Do not mail</h2>
+  <p>Somebody who asks us to stop is recorded here and every sender checks the list first. That is the
+  whole feature: a person says stop once, and nothing arrives again.</p>
+  <ul>
+    <li><strong>Add address</strong> &mdash; enter it and a note saying why. It stops receiving mail at
+      once.</li>
+    <li><strong>Nothing is exempt</strong> &mdash; if the address is on this list, no mail goes to it.</li>
+    <li><strong>Remove</strong> &mdash; only when the person asks to be contacted again.</li>
   </ul>
 
-  <h2 id="mcp-connect-your-ai-tools">MCP &mdash; connect your AI tools</h2>
-  <p>Every workspace can hand its own data to an AI client (Claude Code, Cursor, Hermes or your own agent) over the
-  Model Context Protocol. The <strong>MCP</strong> entry sits directly above <strong>Profile</strong> in the workspace
-  console, and that screen carries four blocks: the endpoint, this workspace's key, the tools the key reaches, and a
-  copy-paste client config.</p>
+  <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
   <ul>
-    <li><strong>Endpoint</strong> &mdash; <code>https://hooks.swiftsoftware.net/mcp</code>. One address for the whole
-    fleet; the key you present decides which workspace is read.</li>
-    <li><strong>Your token</strong> &mdash; this workspace's own API key, listed by prefix only. <strong>Reveal</strong>
-    asks for your sign-in password before it shows the key, and <strong>Regenerate</strong> retires the old key and mints
-    a replacement in one step, so a client already wired to the old one stops at once.</li>
-    <li><strong>Tools</strong> &mdash; read-only, tenant-scoped: <code>missedcallrespondr_summary</code> and
-    <code>missedcallrespondr_search</code> for the workspace's own rows, and the same pair per entity for
-    <code>contacts</code>, <code>tickets</code>, <code>ticket_messages</code>, <code>workspaces</code>,
-    <code>activity</code> and <code>plans</code>. Search takes a text filter, returns newest first and stops at 200
-    rows. <code>&lt;key&gt;_list_tenants</code> exists too and is refused for a workspace key: only the platform operator
-    can call it.</li>
-    <li><strong>Connect</strong> &mdash; a JSON snippet for the client's config, with <code>YOUR_API_KEY</code> standing
-    in for the key above.</li>
+    <li><strong>The service is up</strong> when a console page loads and the dashboard numbers are numbers
+      rather than dashes. Restarting the service brings the running version back; it does not install a
+      new one.</li>
+    <li><strong>The version is the one we shipped</strong> when the screens described here exist. A screen
+      this guide names but the console does not offer means the release was built but not installed.</li>
+    <li><strong>A page that will not load</strong> is either the service or the web server in front of it
+      &mdash; check another console; if one loads and another does not, the front is the problem.</li>
+    <li><strong>Calls arriving but no texts leaving</strong> &mdash; the provider connection or the
+      compliance state, in that order.</li>
   </ul>
-  <p>There is no write tool and no free-form SQL door: a client can read one workspace and nothing else. A tool listing
-  arrives in pages, so an agent that shows only its first page is showing itself part of the catalogue. The screen has
-  no audit block on purpose &mdash; the MCP service keeps its own audit log and exposes no route to read it, and a guide
-  should never describe a panel that cannot be backed.</p>
+  <p>Before telling anybody a change is live, load the screen and use it once.</p>
+
+  <h2 id="site-config-the-console-screen">Site Config</h2>
+  <p><strong>Site Config</strong> is the public website's own content: company details, the legal policy
+  addresses and the description the marketing pages publish. A blank policy field is refused, so a save
+  can never blank a published page. Editing the public page elsewhere is undone within minutes &mdash;
+  this screen is the source.</p>
+
+  <h2 id="a-company-can-close-its-own-account">A company closing its own account</h2>
+  <p>On its <strong>My Account</strong> screen a company can close the account itself. Closing is the
+  reversible door: it ends every session and refuses sign-in from then on, and keeps the numbers, calls,
+  contacts and figures so support can reopen the business if they change their mind. Nothing is deleted.
+  Deleting is a separate, operator-run step and is not offered to a company.</p>
+
+  <h2 id="cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</h2>
+  <p>Test accounts and test contacts distort every number you report, and there is one way to remove them:
+  look first, delete second.</p>
+  <ol>
+    <li>Run the cleanup tool in its <strong>dry-run</strong> mode. It lists what it would remove and
+      changes nothing.</li>
+    <li>Read the list. Anything you do not recognise is not a test row &mdash; a quiet account may be a
+      real company.</li>
+    <li>Run it for real against that same list, with the named approval it requires.</li>
+    <li>Re-check the dashboard counts afterwards; if a number you expected to fall did not, something was
+      protected and the report says which row.</li>
+  </ol>
+  <p>An old row is not therefore an unused one. Take the census before deleting, not after.</p>
+
+  <h2 id="mcp-connect-your-ai-tools">AI tools (MCP)</h2>
+  <p>On the <strong>MCP</strong> screen, above My Account, a workspace can hand its own data to an AI client
+  &mdash; Claude, Cursor, Hermes or an agent of its own. The screen carries the address, the workspace's
+  key, the tools the key reaches, and a snippet to paste into the client's settings.</p>
+  <ul>
+    <li><strong>One address for the whole fleet</strong> &mdash; the key presented is what decides which
+      workspace is read.</li>
+    <li><strong>The key</strong> is the workspace's own, listed by its first characters only.
+      <strong>Reveal</strong> asks for the sign-in password before showing it, and
+      <strong>Regenerate</strong> retires the old key and mints a new one in the same step.</li>
+    <li><strong>Read-only</strong> &mdash; an AI client can read one workspace and nothing else. There is
+      no write tool and no free-form query door.</li>
+    <li><strong>The operator's list of companies</strong> is refused for a workspace key: only the platform
+      operator can ask for it.</li>
+  </ul>
+  <p>A tool listing arrives in pages, so an assistant showing only its first page is showing part of the
+  catalogue. The MCP service keeps its own audit log; this screen does not pretend to show one.</p>
 
   <hr style="margin:3rem 0 .75rem; border:none; border-top:1px solid var(--border);">
   <p style="text-align:center; color:#9ca3af; font-size:.82rem;">
