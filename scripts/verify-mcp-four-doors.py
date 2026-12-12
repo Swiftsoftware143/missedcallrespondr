@@ -70,7 +70,11 @@ def _dsn():
 
 
 def sql(query):
-    r = subprocess.run(["psql", _dsn(), "-tAF", "|", "-v", "ON_ERROR_STOP=1", "-c", query],
+    # `tenant_settings`, `booking_conversations`, `tenants` and the rest are RLS FORCED: the app's
+    # own pool arms `app.service = 'on'` for its maintenance session, and a bare psql connection is
+    # not a tenant. Arm it here or every write is refused by policy (the first run of this probe was).
+    r = subprocess.run(["psql", _dsn(), "-q", "-tAF", "|", "-v", "ON_ERROR_STOP=1",
+                        "-c", "SET app.service = 'on'", "-c", query],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise SystemExit(f"SQL failed: {r.stderr.strip()[:400]}\n--- {query[:200]}")
@@ -125,7 +129,8 @@ def register_probe(tag):
     s2, key_body = http("POST", "/api/v1/api-keys", {"name": f"probe-{HARNESS}-{tag}"}, token=body["token"])
     if s2 != 201 or not (isinstance(key_body, dict) and key_body.get("token")):
         raise SystemExit(f"key mint failed: HTTP {s2} {str(key_body)[:200]}")
-    return {"email": email, "tenant_id": tm["account_id"], "user_id": tm["id"], "key": key_body["token"]}
+    return {"email": email, "token": body["token"], "tenant_id": tm["account_id"], "user_id": tm["id"],
+            "key": key_body["token"]}
 
 
 NEW_READS = ["missedcall_get_booking_settings", "missedcall_list_booked_conversations",
@@ -182,8 +187,14 @@ def main():
 
     # 3. booking settings WRITE — refused for a calendar CoreSwift does not publish, then cleared
     err, body = mcp_call(key, "missedcall_set_booking_settings", {"calendar_id": str(uuid.uuid4())})
-    check("set_booking_settings REFUSES a calendar outside CoreSwift's catalogue",
-          err and "calendar" in str(body).lower(), str(body)[:200])
+    msg = str(body).lower()
+    # Two honest refusals: the id is not in CoreSwift's catalogue, or CoreSwift is not connected for
+    # this workspace and nothing can be validated at all. Either way the write must NOT land.
+    check("set_booking_settings REFUSES a calendar it cannot validate",
+          err and ("calendar" in msg or "coreswift is not connected" in msg), str(body)[:200])
+    still = scalar(f"SELECT value->>'calendar_id' FROM tenant_settings "
+                   f"WHERE tenant_id = '{tenant}' AND key = '{SETTING_KEY}'")
+    check("the refused write changed nothing", still == cal_id, f"stored={still}")
     err, body = mcp_call(key, "missedcall_set_booking_settings", {"calendar_id": ""})
     check("set_booking_settings clears the workspace default", not err and (body or {}).get("workspace_default") is None,
           json.dumps(body)[:200])
@@ -229,16 +240,43 @@ def main():
           and isinstance(rails.get("dual"), bool), json.dumps(rails)[:200])
     check("get_checkout_rails carries a priced tier", len(prices) > 0, f"{len(prices)} tiers")
     if prices:
-        p = prices[0]
+        # The tier that actually takes money, not the free one: highest list price.
+        p = max(prices, key=lambda x: x.get("list_cents") or 0)
         print("   rail price:", json.dumps(p))
         check("card price = list - discount", p.get("card_cents", 0) == p.get("list_cents", 0) - p.get("discount_cents", 0),
               f"card={p.get('card_cents')} list={p.get('list_cents')} disc={p.get('discount_cents')}")
         check("PayPal charges list", p.get("paypal_cents") == p.get("list_cents"),
               f"paypal={p.get('paypal_cents')} list={p.get('list_cents')}")
         check("both button lines are served", bool(p.get("card_line")) and bool(p.get("paypal_line")))
+        if rails.get("dual"):
+            check("with both rails live the card line names the 5% saving",
+                  "5% off when you pay by card" in p.get("card_line", ""), p.get("card_line"))
+        else:
+            check("a single-rail install's card line makes no saving claim",
+                  "5% off" not in p.get("card_line", ""), p.get("card_line"))
+        # The 5% is a DUAL-rail discount: with both buttons live the card price is strictly cheaper
+        # than list; on a single-rail install the two prices coincide and no discount is quoted.
+        if rails.get("dual"):
+            check("with both rails live the card price is 5% below list",
+                  0 < p.get("card_cents", 0) < p.get("list_cents", 0) and p.get("discount_cents", 0) > 0,
+                  f"card={p.get('card_cents')} list={p.get('list_cents')}")
+        else:
+            check("a single-rail install quotes one price on both buttons",
+                  p.get("card_cents") == p.get("list_cents") == p.get("paypal_cents"),
+                  f"card={p.get('card_cents')} list={p.get('list_cents')} paypal={p.get('paypal_cents')}")
     check("the pinned discount copy is present when both rails are live",
           (not rails.get("dual")) or rails.get("discount_copy") == "5% off when you pay by card",
           str(rails.get("discount_copy")))
+
+    # The COUNTER check that makes the door trustworthy: the served workspace API answers the same
+    # rails and the same prices. A tool that disagreed with the till would be worse than no tool.
+    s, api_body = http("GET", "/api/v1/checkout/status", token=a["token"])
+    api_body = api_body if isinstance(api_body, dict) else {}
+    check("the served API answers the same rails as the MCP tool",
+          s == 200 and api_body.get("rails") == rails,
+          f"http {s} api={json.dumps(api_body.get('rails'))[:180]}")
+    check("the served API answers the same per-tier prices as the MCP tool",
+          api_body.get("rail_prices") == prices, "")
 
     # 7. teardown — probe rows and the probe tenant only
     sql(f"DELETE FROM booking_conversations WHERE tenant_id = '{tenant}';")

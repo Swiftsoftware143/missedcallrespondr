@@ -646,7 +646,18 @@ pub(crate) async fn rails_summary(pool: &sqlx::PgPool) -> Result<(Value, Vec<Val
             let monthly = r.try_get::<i64, _>("monthly_cents").unwrap_or(0);
             let card = checkout_rails::sale(Rail::Card, monthly, offer);
             let paypal = checkout_rails::sale(Rail::Paypal, monthly, offer);
-            let (card_line, list_line) = checkout_rails::rail_lines(Rail::Card, &card);
+            let (card_line_raw, list_line) = checkout_rails::rail_lines(Rail::Card, &card);
+            // `rail_lines` always names the discount, because that is what the card tile's sentence
+            // is FOR. The sentence is a claim about money, so a served line carries it only when both
+            // rails are live (the card price really is 5% below the list price PayPal charges). On a
+            // single-rail install the two numbers are equal and the line carries the price alone —
+            // the same rule `discount_copy` follows, measured on the live install before this fix
+            // (it served "$199.00 — 5% off when you pay by card" with discount_cents = 0).
+            let card_line = if offer.dual() {
+                card_line_raw
+            } else {
+                checkout_rails::money(card.charged_cents)
+            };
             json!({
                 "slug": r.try_get::<String, _>("slug").unwrap_or_default(),
                 "monthly_cents": monthly,
