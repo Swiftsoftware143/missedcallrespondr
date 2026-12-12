@@ -1152,13 +1152,21 @@ async fn advance(
                         &[],
                     )
                     .await?;
+                    // A HUMAN ASKS ONCE, AND DOESN'T APOLOGISE FOR ASKING (David 2026-12-09: the bot
+                    // must feel like a person). On the opening turn nothing has been asked yet, so
+                    // "Sorry, I didn't catch the day" would claim we asked and they ignored us —
+                    // measured in the probe as the first reply to "I'd like to book an
+                    // appointment". Only a genuine RE-ASK owns up to not catching it.
+                    let reply = if conv.asks == 0 {
+                        "Happy to help you book. What day works best? (for example \"tomorrow\" \
+                         or \"Friday\")"
+                    } else {
+                        "Sorry, I didn't catch the day. What day works best? (for example \
+                         \"tomorrow\" or \"Friday\")"
+                    };
                     Ok(Turn {
                         action: "booking_ask_day",
-                        reply: Some(
-                            "Sorry, I didn't catch the day. What day works best? (for example \
-                             \"tomorrow\" or \"Friday\")"
-                                .to_string(),
-                        ),
+                        reply: Some(reply.to_string()),
                     })
                 }
             }
