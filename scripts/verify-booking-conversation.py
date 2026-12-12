@@ -452,6 +452,11 @@ def main():
     # ── ARM A — a real conversation that books ──────────────────────────────────────────────────
     print("\nARM A — connected calendar: ask the day, offer real slots, book one")
     before = hub_bookings()
+    # Card item 4: the booking is merged into the THREAD, and the extracted name/phone travel with
+    # it. Seed the named lead a real inbound call would already have left behind.
+    psql(spoke_copy,
+         "INSERT INTO leads (tenant_id, phone, name, source, created_at, updated_at) "
+         f"VALUES ('{tenant}', '{caller_book}', 'Dana Whitfield', 'call', now(), now())")
     text(caller_book, "Hi, I'd like to book an appointment please")
     conv = conv_row(caller_book)
     check("A1: the first text starts the conversation by asking the day",
@@ -516,6 +521,28 @@ def main():
           f"new={new_rows}")
     check("A9: the spoke carried its own external_ref back as the conversion",
           bool(ext_ref) and any(ext_ref in r for r in new_rows), f"external_ref={ext_ref}")
+    # ── item 4 of the card: the booking is merged into the thread, not left beside it ───────────
+    lead_row = psql(spoke_copy,
+                    "SELECT coalesce(array_to_string(tags,' + '),'') || '|' || coalesce(name,'') "
+                    "FROM leads "
+                    f"WHERE tenant_id='{tenant}' "
+                    "  AND right(regexp_replace(phone,'[^0-9]','','g'),10) "
+                    f"    = right(regexp_replace('{caller_book}','[^0-9]','','g'),10) "
+                    "ORDER BY updated_at DESC LIMIT 1")
+    check("A10: the thread carries the lead as Booked, keeping the name the call gave",
+          "Booked" in lead_row and "Dana Whitfield" in lead_row, f"lead={lead_row}")
+    n_act = psql(spoke_copy,
+                 "SELECT count(*) FROM activity_log "
+                 f"WHERE tenant_id='{tenant}' AND action='booking.created' "
+                 f"  AND entity_id='{booking_id}'")
+    check("A11: the owner is notified — one booking.created feed row naming CoreSwift's booking id",
+          n_act == "1", f"rows={n_act} booking_id={booking_id or '-'}")
+    order_row = psql(hub_copy,
+                     "SELECT o.customer_name || '|' || o.notes FROM booking_orders o "
+                     f"WHERE o.tenant_id='{hub_tenant}' AND o.notes LIKE '%{caller_book[-4:]}%' "
+                     "ORDER BY o.created_at DESC LIMIT 1")
+    check("A12: CoreSwift's own order carries the extracted name and phone from the thread",
+          "Dana Whitfield" in order_row and caller_book[-4:] in order_row, f"order={order_row}")
     if state != "booked":
         diag_epoch = offered_epochs[1] if len(offered_epochs) > 1 else offered_epochs[0]
         diag_ts = datetime.fromtimestamp(diag_epoch, timezone.utc).isoformat().replace("+00:00", "Z")
