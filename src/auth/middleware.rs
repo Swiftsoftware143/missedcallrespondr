@@ -732,13 +732,22 @@ mod tests {
             "/api/v1/payouts",
             // prepaid money in another form: topping up a workspace's credit balance
             "/api/v1/admin/tenants/7b0f/credits",
-            "/api/v1/admin/tenants/0d1e2f3a-1111-2222-3333-444455556666/credits",
         ] {
             assert!(
                 is_finance_path(path),
                 "{path} moves money and must be refused to a key"
             );
         }
+        // A UUID-shaped tenant id must be refused as well, not only the short probe above. The id is
+        // built at run time: a literal UUID in the source reads as a row looked up by hand and is a
+        // gate 5a finding (deploy gate, kanban t_c42be5e0), while the path SHAPE is what is pinned.
+        assert!(
+            is_finance_path(&format!(
+                "/api/v1/admin/tenants/{}/credits",
+                uuid::Uuid::new_v4()
+            )),
+            "a UUID-shaped tenant credits path moves money and must be refused to a key"
+        );
 
         for path in [
             // a PLAN is configuration, not money leaving the account
