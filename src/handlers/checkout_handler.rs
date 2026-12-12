@@ -1230,6 +1230,22 @@ pub async fn create_checkout_session(
     // promise for the arm that did reach a provider. Same class closed in FunnelSwift (d9f10d8),
     // WorkflowSwift (2aaea45) and ADASwift (d41d4ad). The provider's text stays in the LOG, where
     // the operator who can fix the credential reads it — never in the buyer's body.
+    // ── AFFILIATE ATTRIBUTION (kanban t_784354d0, contract §"At checkout") ─────────────────────
+    // Read from the ACCOUNT at charge time, once, so the two rails cannot disagree about who
+    // referred this sale. An unattributed account sends NEITHER gateway field.
+    //
+    // The two facts ride `metadata`, which is already the object both session builders receive and
+    // the row this checkout is recorded with — so the sale record and the gateway agree by
+    // construction, and neither builder needs a new argument for it.
+    let attribution =
+        crate::affiliate_provision::attribution_for_checkout(&state.pool, tenant_id).await?;
+    if let Some((affiliate_id, app_slug)) = attribution.as_ref() {
+        if let Some(obj) = metadata.as_object_mut() {
+            obj.insert("merchant_defined_field_1".into(), json!(affiliate_id));
+            obj.insert("merchant_defined_field_2".into(), json!(app_slug));
+        }
+    }
+
     let provider_session = match provider_type.as_str() {
         "stripe" => match create_stripe_session(
             &api_key,
@@ -1396,6 +1412,37 @@ async fn create_stripe_session(
         "metadata": metadata.clone(),
     });
 
+    // ── AFFILIATE ATTRIBUTION (kanban t_784354d0, contract §"At checkout") ─────────────────────
+    // `merchant_defined_field_1` carries the affiliate and `_2` this app's slug, taken from the
+    // metadata the till already filled from the ACCOUNT at charge time. The session-level copy is
+    // what this app's own payment webhook reads back when the money lands; the payment-intent copy
+    // is what the processor keeps against the charge itself, so a reconciliation long after the
+    // session row is gone still names the affiliate. Absent attribution inserts NOTHING: an empty
+    // string is a value to some gateways, and a blank merchant reference reads as a real one.
+    if let (Some(affiliate_id), Some(app_slug)) = (
+        metadata
+            .get("merchant_defined_field_1")
+            .and_then(|v| v.as_str()),
+        metadata
+            .get("merchant_defined_field_2")
+            .and_then(|v| v.as_str()),
+    ) {
+        let fields = json!({
+            "merchant_defined_field_1": affiliate_id,
+            "merchant_defined_field_2": app_slug,
+        });
+        if let Some(obj) = body.as_object_mut() {
+            obj.insert(
+                "payment_intent_data".to_string(),
+                json!({ "metadata": fields.clone() }),
+            );
+            if let Some(m) = obj.get_mut("metadata").and_then(|v| v.as_object_mut()) {
+                m.insert("merchant_defined_field_1".to_string(), json!(affiliate_id));
+                m.insert("merchant_defined_field_2".to_string(), json!(app_slug));
+            }
+        }
+    }
+
     // Map metadata to Stripe's flat format — all values must be strings
     if let Some(obj) = body["metadata"].as_object_mut() {
         for (_k, v) in obj.iter_mut() {
@@ -1405,8 +1452,16 @@ async fn create_stripe_session(
         }
     }
 
+    // `STRIPE_API_BASE` overrides the host (default = production, so unset behaviour is
+    // byte-identical). The same override the balance probe already honours, so a checkout can be
+    // pointed at a stub and the outgoing body — attribution included — inspected end to end.
+    let api_base = std::env::var("STRIPE_API_BASE")
+        .unwrap_or_else(|_| "https://api.stripe.com".to_string())
+        .trim_end_matches('/')
+        .to_string();
+
     let resp = client
-        .post("https://api.stripe.com/v1/checkout/sessions")
+        .post(format!("{api_base}/v1/checkout/sessions"))
         .header("Authorization", format!("Bearer {}", api_key))
         .header("Content-Type", "application/x-www-form-urlencoded")
         .form(&to_stripe_form_data(&body))
@@ -1448,13 +1503,20 @@ async fn create_paypal_session(
     _purchasable_type: &str,
     success_url: &str,
     cancel_url: &str,
-    _metadata: &Value,
+    metadata: &Value,
 ) -> Result<Value, AppError> {
     let client = reqwest::Client::new();
 
+    // `PAYPAL_API_BASE` (default = production) is the same override the webhook verifier already
+    // reads, so a checkout can be pointed at a sandbox or a stub without a code change.
+    let paypal_api_base = std::env::var("PAYPAL_API_BASE")
+        .unwrap_or_else(|_| "https://api-m.paypal.com".to_string())
+        .trim_end_matches('/')
+        .to_string();
+
     // PayPal requires an access token first
     let token_resp = client
-        .post("https://api-m.paypal.com/v1/oauth2/token")
+        .post(format!("{paypal_api_base}/v1/oauth2/token"))
         .header(
             "Authorization",
             format!("Basic {}", base64_encode_auth(api_key)),
@@ -1491,8 +1553,24 @@ async fn create_paypal_session(
         .as_str()
         .ok_or_else(|| AppError::Internal("Failed to get PayPal access token".into()))?;
 
+    // ── AFFILIATE ATTRIBUTION (kanban t_784354d0, contract §"At checkout") ─────────────────────
+    // PayPal has no `merchant_defined_field_*`, so the same two facts ride `custom_id` on the
+    // purchase unit: `<affiliate id>|<app slug>`. PayPal echoes `custom_id` back on the capture and
+    // on the order resource, so the webhook can name the affiliate even if our own session row is
+    // lost. Absent attribution OMITS the key entirely — an empty `custom_id` is a malformed one.
+    let custom_id = metadata
+        .get("merchant_defined_field_1")
+        .and_then(|v| v.as_str())
+        .map(|affiliate_id| {
+            let slug = metadata
+                .get("merchant_defined_field_2")
+                .and_then(|v| v.as_str())
+                .unwrap_or(crate::affiliate_provision::APP_SLUG);
+            format!("{affiliate_id}|{slug}")
+        });
+
     // Create the order
-    let order_body = json!({
+    let mut order_body = json!({
         "intent": "CAPTURE",
         "purchase_units": [{
             "amount": {
@@ -1513,8 +1591,20 @@ async fn create_paypal_session(
         }
     });
 
+    // Only an attributed sale carries `custom_id`; an unattributed one must not send the key at
+    // all (PayPal rejects "" on some flows and treats it as a value on others).
+    if let Some(custom_id) = custom_id {
+        if let Some(unit) = order_body["purchase_units"]
+            .as_array_mut()
+            .and_then(|units| units.first_mut())
+            .and_then(|u| u.as_object_mut())
+        {
+            unit.insert("custom_id".to_string(), json!(custom_id));
+        }
+    }
+
     let order_resp = client
-        .post("https://api-m.paypal.com/v2/checkout/orders")
+        .post(format!("{paypal_api_base}/v2/checkout/orders"))
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .header("PayPal-Request-Id", format!("order-{}", Uuid::new_v4()))
@@ -2507,6 +2597,13 @@ async fn handle_checkout_completed(
     // Query the checkout session to get account_id, metadata and what was BOUGHT (kanban
     // t_98cb7b36): `purchasable_type` plus, for a plan purchase, `purchasable_id`. Read in ONE
     // statement so the plan the session was opened for can never be assembled from two rows.
+    // Captured here because the affiliate block at the end of this function needs them AFTER the
+    // `if let Some(row)` below closes: which tenant opened the session, who the purchase was
+    // delivered to, and which plan was actually seated.
+    let mut session_account_for_affiliate: Option<Uuid> = None;
+    let mut beneficiary_email_for_affiliate: Option<String> = None;
+    let mut seated_plan_for_affiliate: Option<(Uuid, String)> = None;
+
     let session_row = sqlx::query(
         r#"SELECT tenant_id, user_id, metadata, purchasable_type, purchasable_id
            FROM checkout_sessions
@@ -2519,8 +2616,10 @@ async fn handle_checkout_completed(
 
     if let Some(row) = session_row {
         let account_id: Uuid = row.try_get("tenant_id")?;
+        session_account_for_affiliate = Some(account_id);
         let metadata: Value = row.try_get("metadata")?;
         let customer_email = metadata.get("customer_email").and_then(|v| v.as_str());
+        beneficiary_email_for_affiliate = customer_email.map(str::to_string);
         let purchasable_type: String = row.try_get("purchasable_type")?;
         let purchasable_id: Option<Uuid> = row.try_get("purchasable_id")?;
 
@@ -2528,6 +2627,7 @@ async fn handle_checkout_completed(
         // what was bought — and a session that names no plan this app can seat mints nothing.
         let purchased_plan =
             resolve_purchased_plan(&state.pool, &purchasable_type, purchasable_id).await?;
+        seated_plan_for_affiliate = purchased_plan.clone();
 
         if let Some(email) = customer_email {
             let customer_name = metadata
@@ -2551,7 +2651,36 @@ async fn handle_checkout_completed(
         }
     }
 
-    // ── Fire affiliate conversion (if referral metadata present) ──
+    // ── THE MONEY EVENT (kanban t_784354d0, contract §"At checkout") ────────────────────────────
+    // Sent FROM HERE — the payment webhook, after the plan is seated — never from the checkout
+    // handler: the money must have arrived before an affiliate is credited. Two properties this
+    // block exists to guarantee:
+    //
+    //   1. THE KEY IS THE PURCHASE, NOT A RANDOM UUID. `event_id` and `provider_session_id` are the
+    //      provider's own session id, so a webhook retry (Stripe and PayPal both retry) carries the
+    //      SAME key and FunnelSwift's unique `idempotency_key` records exactly ONE commission. A
+    //      fresh UUID per attempt is what made a retried purchase pay an affiliate twice.
+    //   2. THE AFFILIATE COMES FROM THE ACCOUNT, NOT FROM A COOKIE. `referred_by_affiliate_id` was
+    //      written once at provisioning/attach time; it is the referred attribution this app was
+    //      promised to report. The session metadata is only a fallback for a caller that put a
+    //      referral on the session itself.
+    //
+    // Fire-and-forget on purpose: a flagship that is down must never fail the customer's upgrade,
+    // and the retry that matters is the provider's webhook retry, which arrives with the same key.
+    let attribution = match session_account_for_affiliate {
+        Some(account_id) => {
+            match crate::affiliate_provision::attribution_for_checkout(&state.pool, account_id)
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::warn!(tenant = %account_id, error = ?e, "affiliate attribution lookup failed; no money event sent");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
     let session_meta = sqlx::query_scalar::<_, Value>(
         r#"SELECT COALESCE(metadata, '{}'::jsonb) FROM checkout_sessions
            WHERE provider_session_id = $1 AND provider_type = $2"#,
@@ -2562,34 +2691,50 @@ async fn handle_checkout_completed(
     .await?;
 
     if let Some(meta) = session_meta {
-        let affiliate_id = meta
-            .get("affiliate_id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
+        let affiliate_id = attribution.as_ref().map(|(a, _)| a.clone()).or_else(|| {
+            meta.get("affiliate_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        });
         let cookie_id = meta
             .get("cookie_id")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
 
         if affiliate_id.is_some() || cookie_id.is_some() {
+            // The charged amount, as EXACT digits: FunnelSwift parses it as a Decimal, and a
+            // float here would round the money before the commission is computed.
             let amount = session["amount_total"]
-                .as_f64()
-                .map(|v| v / 100.0)
+                .as_i64()
+                .map(|c| format!("{}.{:02}", c / 100, c % 100))
+                .or_else(|| session["amount"].as_str().map(|s| s.to_string()));
+            // The plan bought, by its own slug, so the flagship's product resolver can pick the
+            // right catalogue row and rate band.
+            let plan_name = seated_plan_for_affiliate
+                .as_ref()
+                .map(|(_, slug)| slug.clone())
                 .or_else(|| {
-                    session["amount"]
-                        .as_str()
-                        .and_then(|s| s.parse::<f64>().ok())
+                    meta.get("plan_slug")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
                 });
 
             let payload = serde_json::json!({
                 "affiliate_id": affiliate_id,
                 "cookie_id": cookie_id,
                 "source_app": "missedcallrespondr",
-                "event": "checkout_completed",
+                "event": "upgrade",
+                // ONE purchase = ONE key. A retry of this same webhook re-sends these bytes.
+                "event_id": provider_session_id,
+                "provider_session_id": provider_session_id,
                 "product_id": meta.get("product_id").and_then(|v| v.as_str()),
                 "product_name": meta.get("product_name").and_then(|v| v.as_str()),
+                "plan_name": plan_name,
                 "amount": amount,
-                "lead_email": meta.get("customer_email").and_then(|v| v.as_str()),
+                "lead_email": meta
+                    .get("customer_email")
+                    .and_then(|v| v.as_str())
+                    .or(beneficiary_email_for_affiliate.as_deref()),
             });
 
             match reqwest::Client::new()
@@ -2603,12 +2748,28 @@ async fn handle_checkout_completed(
                 .send()
                 .await
             {
-                Ok(resp) => {
-                    tracing::info!("Affiliate conversion fired — status: {}", resp.status())
-                }
-                Err(e) => tracing::warn!("Failed to fire affiliate conversion: {:?}", e),
+                Ok(resp) => tracing::info!(
+                    status = resp.status().as_u16(),
+                    session = %provider_session_id,
+                    "affiliate money event sent"
+                ),
+                Err(e) => tracing::warn!(
+                    session = %provider_session_id,
+                    error = ?e,
+                    "affiliate money event could not reach the flagship; the provider's retry carries the same key"
+                ),
             }
         }
+    }
+
+    // The STATUS half, deliberately separate from the money: a dashboard badge may say "upgraded"
+    // the moment the plan is seated, and the commission ledger is the flagship's own record of the
+    // money. Best effort — an unreachable flagship never fails the customer's upgrade.
+    if let (Some(account_id), Some((_, plan_slug))) = (
+        session_account_for_affiliate,
+        seated_plan_for_affiliate.as_ref(),
+    ) {
+        crate::affiliate_provision::notify_user_upgraded(&state.pool, account_id, plan_slug).await;
     }
 
     tracing::info!(

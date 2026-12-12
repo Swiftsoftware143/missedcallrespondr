@@ -412,7 +412,8 @@ pub async fn handle_provision(
             // writer cannot be overwritten (the guard IS the write-once promise).
             (None, Some(affiliate_id)) => {
                 let updated = sqlx::query(
-                    "UPDATE tenants SET referred_by_affiliate_id = $1, updated_at = NOW() \
+                    "UPDATE tenants SET referred_by_affiliate_id = $1, referred_at = NOW(), \
+                      updated_at = NOW() \
                       WHERE id = $2 AND referred_by_affiliate_id IS NULL",
                 )
                 .bind(affiliate_id)
@@ -502,7 +503,8 @@ pub async fn handle_provision(
 
         if let Some(affiliate_id) = req.affiliate_id {
             sqlx::query(
-                "UPDATE tenants SET referred_by_affiliate_id = $1, updated_at = NOW() \
+                "UPDATE tenants SET referred_by_affiliate_id = $1, referred_at = NOW(), \
+                  updated_at = NOW() \
                   WHERE id = $2 AND referred_by_affiliate_id IS NULL",
             )
             .bind(affiliate_id)
