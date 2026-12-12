@@ -1126,7 +1126,7 @@ async fn advance(
     // ── a day was asked ─────────────────────────────────────────────────────────────────────────
     if conv.state == "awaiting_day" {
         match parse_day(text, today) {
-            Some(day) => offer_day(pool, tenant_id, conv, cfg, day).await,
+            Some(day) => offer_day(pool, tenant_id, conv, cfg, day, conv.asks).await,
             None => {
                 let asks = conv.asks + 1;
                 if asks >= MAX_ASKS {
@@ -1218,11 +1218,16 @@ async fn advance(
                 Err(err) => {
                     note_error(pool, tenant_id, conv.id, &err).await?;
                     // CoreSwift refused or was unreachable — never confirm. One fresh look at the
-                    // day: if the slot simply went, the person gets the remaining times.
-                    if let Some(day) = conv.requested_date {
-                        if let Ok(avail) = fetch_availability(pool, tenant_id, cfg, day).await {
-                            if avail.synced && !avail.openings.is_empty() {
-                                return offer_day(pool, tenant_id, conv, cfg, day).await;
+                    // day: if the slot simply went, the person gets the remaining times. This re-ask
+                    // is COUNTED, because a booking that keeps failing must not loop: after
+                    // MAX_ASKS the honest answer is the booking link, not another list of times.
+                    let asks = conv.asks + 1;
+                    if asks < MAX_ASKS {
+                        if let Some(day) = conv.requested_date {
+                            if let Ok(avail) = fetch_availability(pool, tenant_id, cfg, day).await {
+                                if avail.synced && !avail.openings.is_empty() {
+                                    return offer_day(pool, tenant_id, conv, cfg, day, asks).await;
+                                }
                             }
                         }
                     }
@@ -1240,7 +1245,7 @@ async fn advance(
             }
         } else if let Some(day) = parse_day(text, today) {
             // The person changed their mind about the day — treat it as a new day question.
-            offer_day(pool, tenant_id, conv, cfg, day).await
+            offer_day(pool, tenant_id, conv, cfg, day, conv.asks).await
         } else {
             let asks = conv.asks + 1;
             if asks >= MAX_ASKS {
@@ -1318,12 +1323,16 @@ async fn day_and_time(pool: &PgPool, tz: &str, at: DateTime<Utc>) -> String {
 }
 
 /// Ask CoreSwift what is open that day and offer at most three real times.
+///
+/// `asks` is the re-ask counter this offer is written with: a fresh day costs nothing, but a re-ask
+/// after a refused booking carries the incremented count so the next failure closes with the link.
 async fn offer_day(
     pool: &PgPool,
     tenant_id: Uuid,
     conv: &ConvRow,
     cfg: &BookingConfig,
     day: NaiveDate,
+    asks: i32,
 ) -> Result<Turn, AppError> {
     if day < local_today(pool, &cfg.calendar_tz).await? {
         update_state(
@@ -1331,7 +1340,7 @@ async fn offer_day(
             tenant_id,
             conv.id,
             "awaiting_day",
-            conv.asks,
+            asks,
             None,
             &[],
             &[],
