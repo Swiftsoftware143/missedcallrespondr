@@ -385,7 +385,7 @@ pub async fn handle_provision(
         );
         return Ok((
             StatusCode::OK,
-            Json(json!({ "status": "already_processed" })),
+            Json(json!({ "status": "already_processed", "created": false })),
         )
             .into_response());
     }
