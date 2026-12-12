@@ -285,10 +285,13 @@ html[data-theme="dark"] code{color:#fda4af}
       the working parts of a company's pipeline.</li>
     <li><strong>Tickets</strong> &mdash; support requests from the company's own clients.</li>
     <li><strong>Calendar</strong> &mdash; follow-ups and campaign sends on a month grid.</li>
+    <li><strong>CoreSwift</strong> &mdash; the CRM that leads are pushed into.</li>
+    <li><strong>Onboarding</strong>, <strong>Feedback</strong>, <strong>Portfolio</strong> &mdash; the
+      questions a new company answers, what companies tell us, and the operator's own businesses.</li>
     <li><strong>Plan &amp; Pricing</strong>, <strong>Your Team</strong>, <strong>API Keys</strong>,
       <strong>Email Branding</strong>, <strong>My Account</strong> &mdash; the account itself.</li>
     <li><strong>Operator-only</strong> &mdash; Tenants, Plans &amp; Features, Provisioning, Payment
-      Providers, Email Templates, Email Provider, Site Config, Feedback.</li>
+      Providers, Email Templates, Email Provider, Site Config.</li>
   </ul>
 
   <h2 id="response-rules">Response rules &mdash; what happens when a call is missed</h2>
@@ -352,6 +355,22 @@ html[data-theme="dark"] code{color:#fda4af}
   then whether the recipient has opted out. An undelivered message is shown as such on the call or
   campaign row; nothing silently disappears.</p>
 
+  <h2 id="message-templates">Message templates &mdash; wording you reuse</h2>
+  <p>A response rule's text is typed once, inside the rule. When the same wording is needed again
+  &mdash; a campaign, a follow-up reminder, an answer to a question that keeps coming back &mdash; it
+  is saved on <strong>Templates</strong> under a name, with the message body, and picked from that list
+  wherever a text is written.</p>
+  <ol>
+    <li>Open <strong>Templates</strong> and press <strong>New template</strong>.</li>
+    <li>Give it a name somebody will recognise later &mdash; never &ldquo;test&rdquo; &mdash; and write
+      the body.</li>
+    <li>Use only the merge tokens the composing screen offers: the caller's name, the company's number.
+      A token nothing can fill arrives as blank text in somebody's phone, so read it once before it is
+      used in a campaign.</li>
+    <li><strong>Edit</strong> and <strong>Delete</strong> sit on the row. Deleting a template never
+      changes a text already sent.</li>
+  </ol>
+
   <h2 id="sms-compliance">SMS compliance and registration</h2>
   <p>Carriers require a business that texts at scale to be registered, and to offer a way out. The
   <strong>SMS Compliance</strong> screen is where that is done and where its state is shown.</p>
@@ -394,6 +413,26 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><strong>Tickets</strong> are the support requests those clients raise; answering one stores the
       answer on the ticket, where the client and the company can both read it.</li>
   </ul>
+
+  <h2 id="coreswift-integration">CoreSwift &mdash; pushing leads into the CRM</h2>
+  <p><strong>CoreSwift</strong> connects this account to the CRM, so a lead that arrives here can be
+  carried across instead of retyped. Paste the CoreSwift API key, press <strong>Test connection</strong>,
+  and read the status line before saving anything else.</p>
+  <ul>
+    <li><strong>Linked tag</strong> &mdash; the tag applied to every lead that syncs, so the ones that
+      came from this app are found together in the CRM.</li>
+    <li><strong>Lead sync (automatic)</strong> &mdash; with it on a new lead is pushed without anybody
+      pressing a button; with it off the lead stays here until somebody pushes it by hand.</li>
+    <li><strong>Your CoreSwift lists</strong> &mdash; which list in the CRM the leads land on. A
+      connected account with no lists yet says so: make the list in the CRM first, then come back.</li>
+    <li><strong>Workspace default calendar</strong> &mdash; the calendar the message bot books into when
+      a texted conversation asks <em>what day works best</em>, and the one a campaign with no calendar
+      of its own uses.</li>
+    <li><strong>Disconnect</strong> &mdash; stops the sync and leaves everything already pushed where it
+      is.</li>
+  </ul>
+  <p>A lead that never appears in the CRM is almost always the tag, the list or the key. Press
+  <strong>Test connection</strong> here before looking anywhere else.</p>
 
   <h2 id="email-templates">Email templates</h2>
   <p>The app sends its own mail &mdash; a welcome and password mail, a reset link, a ticket answer. Every
@@ -457,6 +496,21 @@ html[data-theme="dark"] code{color:#fda4af}
   built fresh each time) and the <strong>Danger zone</strong>, whose two doors are described under
   <a href="#a-company-can-close-its-own-account">a company closing its account</a>.</p>
 
+  <h2 id="api-keys">API keys &mdash; what an integration signs in with</h2>
+  <p><strong>API Keys</strong> holds the credential an outside tool uses to reach one workspace. It is
+  the same key the <a href="#mcp-connect-your-ai-tools">AI tools</a> screen presents; this screen is
+  where it is created, shown and revoked.</p>
+  <ol>
+    <li><strong>View</strong> shows the key to the person signed in, and every view is recorded.</li>
+    <li><strong>Copy key</strong> puts it on the clipboard without printing it on screen.</li>
+    <li><strong>Regenerate</strong> mints a new key and retires the old one in the same step &mdash;
+      every tool still using the old key stops working, so hand the new one over at once.</li>
+    <li><strong>Revoke</strong> ends a key with no replacement. Use it when a key has leaked and the
+      integration should wait until a new one is issued.</li>
+  </ol>
+  <p>One key reaches one workspace and nothing else. Treat it like a password: anybody holding it reads
+  whatever that workspace can read.</p>
+
   <h2 id="the-tenants-panel-operator">Tenants (operator)</h2>
   <p><strong>Tenants</strong> is the operator's list of every company account, newest first: the company,
   the person who owns it, and the plan it is really on.</p>
@@ -468,6 +522,19 @@ html[data-theme="dark"] code{color:#fda4af}
   </ol>
   <p>Deleting is for probe and junk accounts only. A real company that wants to stop is closed, not
   deleted: closing ends its sessions and keeps its history so it can be reopened.</p>
+
+  <h2 id="portfolio">Portfolio &mdash; the operator's own businesses</h2>
+  <p><strong>Portfolio</strong> lists the businesses the platform operator owns. They are not client
+  accounts and they are not in the Tenants list, which is why they have a screen of their own. Each row
+  names the business and whether an account exists behind it.</p>
+  <ul>
+    <li><strong>Open</strong> signs into that company's own account in a new tab, with a short-lived
+      sign-in &mdash; never through a shared owner password.</li>
+    <li><strong>No account</strong> means the business is known here but has no account yet. The account
+      appears when the cross-app sync creates it; there is no button because there is nothing to open.</li>
+    <li>A business whose sign-in is suspended is marked as such on its row, so a failed Open is
+      explained before you try it.</li>
+  </ul>
 
   <h2 id="impersonate-a-tenant-operator-console">Entering a company's console (operator)</h2>
   <ol>
@@ -496,6 +563,24 @@ html[data-theme="dark"] code{color:#fda4af}
   and no account appeared, this screen is the first place to look. Fixing the account afterwards is done
   on <a href="#the-tenants-panel-operator">Tenants</a> with the plan picker &mdash; the tag row is the
   rule, not the account.</p>
+
+  <h2 id="onboarding">Onboarding &mdash; the questionnaire a new company fills in</h2>
+  <p><strong>Onboarding</strong> is the set of questions a newly created company is asked on its first
+  sign-in, so nobody has to ring and ask them separately. Each question is written here, in the order it
+  is asked.</p>
+  <ol>
+    <li>Press <strong>New question</strong> and write the question the client reads. Keep it to one
+      thing, answered in a sentence.</li>
+    <li>Choose the answer shape, and a minimum and maximum length where free text is allowed.</li>
+    <li><strong>Show only if</strong> keeps a follow-up behind an earlier answer, so nobody is asked
+      about a service they do not offer.</li>
+    <li>A merge token typed into the wording is filled with that company's own detail when the question
+      is shown.</li>
+    <li><strong>Publish draft</strong> makes the wording live. Until then it is a draft and no company
+      sees it.</li>
+  </ol>
+  <p>Questions are edited, reordered and deleted from their own rows; a question deleted after a company
+  has answered it removes the prompt, not the company's account.</p>
 
   <h2 id="plans-and-features">Plans and features</h2>
   <p><strong>Plans &amp; Features</strong> is the catalogue you sell from: each tier's name, price, and
