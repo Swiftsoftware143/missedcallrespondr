@@ -193,6 +193,7 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#the-tenants-panel-operator">Tenants (operator)</a></li>
     <li><a href="#impersonate-a-tenant-operator-console">Entering a company's console (operator)</a></li>
     <li><a href="#provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</a></li>
+    <li><a href="#booking-calendar">Booking calendar</a></li>
     <li><a href="#plans-and-features">Plans and features</a></li>
     <li><a href="#plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (a company's own screen)</a></li>
     <li><a href="#plan-requests-the-operator-queue">Plan requests (operator)</a></li>
@@ -581,6 +582,24 @@ html[data-theme="dark"] code{color:#fda4af}
   </ol>
   <p>Questions are edited, reordered and deleted from their own rows; a question deleted after a company
   has answered it removes the prompt, not the company's account.</p>
+
+  <h2 id="booking-calendar">Booking calendar &mdash; letting a reply offer real open times</h2>
+  <p>The <strong>CoreSwift</strong> screen carries the booking calendar. When a company has a calendar
+  chosen, a reply to a missed call can offer real open times; when it has none, the reply simply
+  sends the company's booking link.</p>
+  <ol>
+    <li>Open <strong>CoreSwift</strong> and find the bookings block. The dropdown lists the calendars
+      the connected account already has &mdash; nothing is typed in by hand.</li>
+    <li>Pick the company's default calendar and save. This is the one used when no campaign says
+      otherwise.</li>
+    <li>A campaign can use a different calendar: open <strong>Campaigns</strong>, choose its row, and
+      pick that calendar there.</li>
+    <li>Below the picker is the list of conversations CoreSwift actually turned into a booking, so
+      you can see what the calendar did without leaving the screen.</li>
+  </ol>
+  <p>The same setting is available to an AI tool through the <strong>set_booking_settings</strong>
+  tool, and the screen says in one line whether the company is currently offering openings or only
+  sending its link.</p>
 
   <h2 id="plans-and-features">Plans and features</h2>
   <p><strong>Plans &amp; Features</strong> is the catalogue you sell from: each tier's name, price, and
