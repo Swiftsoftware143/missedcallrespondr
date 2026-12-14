@@ -1035,22 +1035,22 @@ const TenantsScreen = () => {
   const resendCreds = async (t) => {
     const label = t.name || t.slug || t.id;
     const who = String((t && (t.owner_email || t.email)) || '').trim();
-    if (!confirm('Send ' + label + ' a new password?\n\n'
-      + (who ? 'The new password replaces the old one immediately and is emailed to ' + who + '. ' : '')
+    if (!confirm('Send ' + label + ' a new set-password link?'
+      + (who ? 'A fresh single-use link replaces the old one immediately and is emailed to ' + who + '. ' : '')
       + 'Anyone signed in to that account is signed out.')) return;
     st.busy = 'creds:' + t.id; st.msg = null; st.ok = true; renderApp();
     try {
       const r = await API.post('/admin/tenants/' + encodeURIComponent(t.id) + '/resend-credentials', {});
-      if (r && r.handover_password) {
+      if (r && r.claim_link) {
         // Withheld or refused: the console IS the delivery channel, so show it and say why.
         st.ok = true;
-        st.msg = 'New password for ' + label + ': ' + r.handover_password
+        st.msg = 'Single-use set-password link for ' + label + ': ' + r.claim_link
           + ' — no email was sent (' + (r.withheld
             ? (r.withheld_detail || 'that address can never receive mail')
-            : 'the mail provider refused it') + '), so give it to the customer directly.';
+            : 'the mail provider refused it') + '), so give it to the customer directly. It works once and expires in 7 days.';
       } else {
         st.ok = true;
-        st.msg = 'A new password was emailed to ' + (r && r.email ? r.email : label) + '.';
+        st.msg = 'A single-use set-password link was emailed to ' + (r && r.email ? r.email : label) + '. No password is ever emailed.';
       }
     } catch (e) { st.ok = false; st.msg = 'Not re-sent: ' + e.message; }
     st.busy = null;
@@ -1060,10 +1060,10 @@ const TenantsScreen = () => {
     if (!(t && t.owner_credentials_undelivered)) return '';
     const busy = st.busy === 'creds:' + t.id;
     return html`<span class="badge badge-red ml-1" data-tenants="creds-undelivered"
-        title="The signup door minted this owner's first password and the mail carrying it never went out — nobody has ever read it, so they cannot sign in.">no password delivered</span>
+        title="The signup door created this owner's login and the single-use set-password link email never went out — nobody has ever set a password, so they cannot sign in.">no password set</span>
       <button class="btn btn-sm btn-outline ml-1" data-tenants="resend-creds" disabled=${busy}
-        title="Mint a new password for this account's owner, email it, and end their existing sessions."
-        onClick=${() => resendCreds(t)}>${busy ? '...' : 'send new password'}</button>`;
+        title="Mint a fresh single-use set-password link for this account's owner, email it, and end their existing sessions."
+        onClick=${() => resendCreds(t)}>${busy ? '...' : 'send link'}</button>`;
   };
 
   // ── a workspace with NO login at all ──────────────────────────────────────────────────────────
@@ -1074,23 +1074,22 @@ const TenantsScreen = () => {
   const noLogin = async (t) => {
     const label = t.name || t.slug || t.id;
     const email = prompt('This account has no login yet.\n\n'
-      + 'Give it the owner\'s email address. They are emailed a generated password and can sign in '
-      + 'straight away.', '');
+      + 'Give it the owner\'s email address. They are emailed a single-use link to set their own password and can sign in after that.', '');
     if (email === null) return;
     const addr = String(email).trim();
     if (!addr) { st.ok = false; st.msg = 'No login created: an email address is required.'; renderApp(); return; }
     st.busy = 'creds:' + t.id; st.msg = null; st.ok = true; renderApp();
     try {
       const r = await API.post('/admin/tenants/' + encodeURIComponent(t.id) + '/resend-credentials', { email: addr });
-      if (r && r.handover_password) {
+      if (r && r.claim_link) {
         st.ok = true;
-        st.msg = 'Created the login for ' + label + ' — password: ' + r.handover_password
+        st.msg = 'Created the login for ' + label + ' — single-use set-password link: ' + r.claim_link
           + ' (no email left the system: ' + (r.withheld
             ? (r.withheld_detail || 'that address can never receive mail')
-            : 'the mail provider refused it') + '), so give it to the owner directly.';
+            : 'the mail provider refused it') + '), so give it to the owner directly. It works once and expires in 7 days.';
       } else {
         st.ok = true;
-        st.msg = 'Created the login for ' + label + ' and emailed ' + (r && r.email ? r.email : addr) + ' a password.';
+        st.msg = 'Created the login for ' + label + ' and emailed ' + (r && r.email ? r.email : addr) + ' a single-use set-password link.';
       }
     } catch (e) { st.ok = false; st.msg = 'Could not create the login: ' + e.message; }
     st.busy = null;
@@ -1102,7 +1101,7 @@ const TenantsScreen = () => {
     return html`<span class="badge badge-yellow ml-1" data-tenants="no-login"
         title="This account holds no user row, so nobody can sign in to it. This action gives it its first owner login.">no login yet</span>
       <button class="btn btn-sm btn-blue ml-1" data-tenants="create-login" disabled=${busy}
-        title="Give this account its first owner login, with a generated password emailed to the address you enter."
+        title="Give this account its first owner login, with a single-use set-password link emailed to the address you enter."
         onClick=${() => noLogin(t)}>${busy ? '...' : 'create login'}</button>`;
   };
 

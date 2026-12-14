@@ -476,8 +476,6 @@ pub async fn handle_provision(
             email: &email,
             name: &name,
             password_hash: &password_hash,
-            // The generated password is NEVER mailed: no `welcome_credentials` mail may carry it.
-            password_plain: None,
             account_name: &account_name,
             account_slug: Some(&account_slug),
             plan_slug: &plan_slug,

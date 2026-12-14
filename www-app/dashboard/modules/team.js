@@ -26,14 +26,13 @@ const Team = () => {
     st.busy = true; renderApp();
     try {
       const d = await API.post('/team/invite', { name: name || null, email: email });
-      // The server says whether the password mail actually LEFT. A created login whose mail failed
-      // (or a reserved test address the sender withholds) must not be painted as a success — and on
-      // that arm it now hands the generated password back ONCE (2026-11-20) so the owner can pass it
-      // on. Before this the sentence told the owner the password "did not leave" while giving them
-      // nothing to give the new teammate, who therefore had no way to sign in at all.
+      // David's sign-up rule (2026-12-14): an invitation NEVER mints a password and never emails
+      // one. The server creates the login with no usable password and emails a SINGLE-USE
+      // set-password link. `credentials_emailed` is the only claim about the mail; when the mail
+      // could not leave, the server hands the live link back ONCE so the owner can pass it on.
       const mailed = d.credentials_emailed !== false;
-      let text = d.detail || (mailed ? 'Their login has been created.' : 'Their login was created, but the password email did not leave.');
-      if (d.handover_password) text += ' New password: ' + d.handover_password + ' — give it to them and ask them to change it after their first sign-in.';
+      let text = d.detail || (mailed ? 'Invitation sent — they get a single-use link by email to set their own password.' : 'Their login was created, but the link email did not leave.');
+      if (d.claim_link) text += ' Send them this single-use link: ' + d.claim_link + ' — it works once and expires in 7 days.';
       st.notice = { ok: mailed, text: text };
       form.name = ''; form.email = '';
     } catch (e) { st.error = 'Could not add them: ' + e.message; }
@@ -48,22 +47,21 @@ const Team = () => {
     } catch (e) { st.error = 'Could not remove them: ' + e.message; }
     st.busy = false; load();
   };
-  // A LOST PASSWORD HAD NO DOOR (2026-11-17). The invite mints a generated password and mails it
-  // once; if that message bounced or the person lost it, the owner's only remedies were to ask us or
-  // to remove them and add them back (which discards the calls and contacts that login owns). This
-  // asks the server to re-issue — the server decides authority, generates the password, mails it and
-  // says whether the mail really left; when it did not (a reserved test address, a mail outage) it
-  // hands the password back so the owner can pass it on.
+  // A LOST LINK HAD A DOOR (2026-11-17, reworked 2026-12-14): the invite mails a single-use
+  // set-password link once; if that message bounced or the person lost it, the owner can ask the
+  // server to re-issue — it mints a fresh single-use link (retiring the old one), mails it and
+  // says whether the mail really left; when it did not, it hands the live link back so the owner
+  // can pass it on. Never a password.
   const reissue = async (m) => {
-    if (!confirm('Send ' + (m.email || 'this person') + ' their login details again? They get a new password, and anything they are already signed in on is signed out.')) return;
+    if (!confirm('Send ' + (m.email || 'this person') + ' a new set-password link? They choose their own password from it, and anything they are already signed in on is signed out.')) return;
     st.busy = true; st.error = null; st.notice = null; renderApp();
     try {
       const d = await API.post('/team/members/' + m.id + '/reissue', {});
       const mailed = d.credentials_emailed !== false;
-      let text = d.detail || (mailed ? 'Their login details are on their way.' : 'A new password was set.');
-      if (d.handover_password) text += ' New password: ' + d.handover_password;
+      let text = d.detail || (mailed ? 'A fresh set-password link is on its way.' : 'A fresh set-password link was created, but the email did not leave.');
+      if (d.claim_link) text += ' Send them this single-use link: ' + d.claim_link;
       st.notice = { ok: mailed, text: text };
-    } catch (e) { st.error = 'Could not send their login: ' + e.message; }
+    } catch (e) { st.error = 'Could not send their link: ' + e.message; }
     st.busy = false; load();
   };
   const roleWord = (r) => ({ account_owner: 'Owner', company_admin: 'Admin', business_user: 'Member' }[r] || String(r || 'Member').replace(/_/g, ' '));
@@ -97,7 +95,7 @@ const Team = () => {
     </div>
     ${st.can_manage ? html`<div class="card mt-4">
       <h3 class="text-base font-bold mb-1">Add someone to your workspace</h3>
-      <p class="text-sm text-gray-500 mb-3">They get their own login and an email with the first password — nobody shares yours. They see the same calls, contacts and settings you do.</p>
+      <p class="text-sm text-gray-500 mb-3">They get their own login and an emailed single-use link to set their own password — no password is ever emailed, and nobody shares yours. They see the same calls, contacts and settings you do.</p>
       <div class="space-y-3">
         <div><label class="text-sm font-medium block mb-1">Their name</label><input aria-label="Their name" class="input" id="team-name" value=${form.name} onInput=${e => { form.name = e.target.value; }} placeholder="Sam Rivera" /></div>
         <div><label class="text-sm font-medium block mb-1">Their email address</label><input aria-label="Their email address" class="input" id="team-email" type="email" value=${form.email} onInput=${e => { form.email = e.target.value; }} placeholder="sam@yourcompany.com" /></div>

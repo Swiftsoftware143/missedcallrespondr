@@ -26,7 +26,7 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
     const on = data.provision_from_tags_enabled === true;
     return html`<div class="card" data-provisioning=${on ? 'on' : 'off'}>
       <h2 class="text-xl font-bold mb-2">Provisioning</h2>
-      <p class="text-xs text-gray-500 mb-4">When FunnelSwift tags a lead with “MissedCall Respondr — Free”, this app creates a real free account for that business: its own workspace, a login with a password emailed to them, and a plan they can upgrade from inside the app. Nothing is created for anyone while the switch below is off.</p>
+      <p class="text-xs text-gray-500 mb-4">When FunnelSwift tags a lead with “MissedCall Respondr — Free”, this app creates a real free account for that business: its own workspace, a login with a single-use set-password link emailed to them (never a password), and a plan they can upgrade from inside the app. Nothing is created for anyone while the switch below is off.</p>
       <div class="border rounded-lg p-4 mb-4 flex items-center justify-between gap-4">
         <div>
           <div class="font-semibold">Create free accounts from tags</div>

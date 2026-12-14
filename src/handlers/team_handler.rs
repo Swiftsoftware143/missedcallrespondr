@@ -161,9 +161,10 @@ pub async fn invite_teammate(
     crate::features::enforce_feature_limit(&state.pool, claims.aid, "max_users", "Team members")
         .await?;
 
-    let password = crate::auth::signup::generate_temp_password();
-    let password_hash = hash_password(&password)
-        .map_err(|e| AppError::Internal(format!("could not hash the invited password: {e}")))?;
+    // An UNKNOWABLE placeholder hash (David, 2026-12-14): the invitee sets their own password
+    // through the single-use claim link mailed below. Nothing mails a password.
+    let password_hash = hash_password(&crate::auth::account_claim::unknown_password())
+        .map_err(|e| AppError::Internal(format!("could not hash the invited login: {e}")))?;
     let user_id = Uuid::new_v4();
     let now = chrono::Utc::now();
 
@@ -198,57 +199,26 @@ pub async fn invite_teammate(
     // `@example.invalid` probe address answered credentials_emailed:true). Same rule the branding
     // preview already follows: name WHICH reason instead of claiming a send.
     let reserved_domain = crate::security::probe_addr::harness_domain(&email);
-    // The OUTCOME, not `Ok`: the sender withholds for the do-not-mail list as well as for a
-    // reserved address, and both answer Ok. Reading Ok as "sent" is how the roster came to say
-    // "their password is on its way" for a message that was never attempted (2026-11-22).
-    let mut withheld_detail: Option<String> = None;
-    let credentials_emailed = if reserved_domain.is_some() {
-        withheld_detail =
-            Some("that address is a reserved test address that can never receive mail".to_string());
-        false
-    } else {
-        let vars = json!({ "name": name, "email": email, "password": password });
-        match crate::email::send_template_email_outcome(
-            &state.pool,
-            claims.aid,
-            &email,
-            "welcome_credentials",
-            &vars,
-        )
+    // ONE email: the single-use "set your password" link (David, 2026-12-14). The same flow the
+    // public signup uses — never a password. The sender withholds for the do-not-mail list as well
+    // as for a reserved address, and both answer Ok, so the OUTCOME is read, not `Ok`.
+    let claim = crate::auth::account_claim::issue(&state.pool, claims.aid, user_id, &email, &name)
         .await
-        {
-            Ok(crate::email::SendOutcome::Queued) => true,
-            Ok(crate::email::SendOutcome::Withheld { code, reason }) => {
-                tracing::info!(
-                    "teammate {} ({}) was created, but the credentials mail was WITHHELD ({}): {}",
-                    user_id,
-                    email,
-                    code,
-                    reason
-                );
-                withheld_detail = Some(reason);
-                false
-            }
-            Err(e) => {
-                tracing::error!(
-                    "teammate {} ({}) was created in tenant {} but the CREDENTIALS EMAIL FAILED: {}",
-                    user_id,
-                    email,
-                    claims.aid,
-                    e
-                );
-                false
-            }
-        }
+        .map_err(|e| AppError::Internal(format!("could not mint the invite link: {e}")))?;
+    let credentials_emailed = claim.emailed && reserved_domain.is_none();
+    let withheld_detail: Option<String> = if let Some(domain) = reserved_domain {
+        Some(format!(
+            "that address is a reserved test address ('{domain}') that can never receive mail"
+        ))
+    } else {
+        claim.withheld_reason.clone()
     };
+    let claim_link = crate::auth::account_claim::claim_link(&claim.token);
 
     let (used, limit) = seats(&state, claims.aid).await;
     // The seat is real either way, so record the state the roster reads: TRUE = this person has a
-    // login but no password ever reached them, which is what the "Their password email never went
-    // out" mark and the "Send login again" button answer. Without this a FAILED invite looked
-    // identical to a delivered one (measured 2026-11-20: only /reissue latched the flag, so the
-    // case that matters most — the welcome mail that never left — was the one the roster could not
-    // show).
+    // login but the link reply never left, which is what the "Their link email never went out"
+    // mark and the "Send login again" button answer.
     if !credentials_emailed {
         if let Err(e) = sqlx::query(
             "UPDATE users SET password_undelivered = TRUE WHERE id = $1 AND tenant_id = $2",
@@ -259,7 +229,7 @@ pub async fn invite_teammate(
         .await
         {
             tracing::error!(
-                "teammate {} ({}) was created with an undelivered password but the users row could not record it: {}",
+                "teammate {} ({}) was created with an undelivered link but the users row could not record it: {}",
                 user_id,
                 email,
                 e
@@ -268,17 +238,19 @@ pub async fn invite_teammate(
     }
 
     let detail = if credentials_emailed {
-        "Their login has been created and their password is on its way to that address.".to_string()
-    } else if let Some(domain) = reserved_domain {
+        "Their login has been created and a single-use link to set their password is on its way to that address."
+            .to_string()
+    } else if reserved_domain.is_some() {
         format!(
-            "Their login was created, but '{domain}' is a reserved test address, so no password email could be sent to it \u{2014} give them the password shown here."
+            "Their login was created, but '{}' is a reserved test address, so no email could be sent to it \u{2014} give them the set-password link shown here.",
+            reserved_domain.unwrap_or_default()
         )
     } else if let Some(reason) = withheld_detail.as_deref() {
         format!(
-            "Their login was created, but the mail was withheld \u{2014} {reason}. Give them the password shown here."
+            "Their login was created, but the mail was withheld \u{2014} {reason}. Give them the set-password link shown here."
         )
     } else {
-        "Their login was created, but the email carrying the password did not leave. Give them the password shown here, or press Send login again to try the mail once more.".to_string()
+        "Their login was created, but the email carrying the set-password link did not leave. Give them the link shown here, or press Send login again to try the mail once more.".to_string()
     };
     Ok(Json(json!({
         "member": {
@@ -293,14 +265,9 @@ pub async fn invite_teammate(
         "credentials_emailed": credentials_emailed,
         "seats": { "used": used, "limit": limit },
         "detail": detail,
-        // The SAME hand-over the reissue door already performs (2026-11-20). An invite whose
-        // credentials mail did not leave used to answer with a sentence telling the inviter to
-        // "hand them the password" while handing over NOTHING: the generated password was hashed
-        // into the row and then dropped, so the only way to give the new teammate a login was to
-        // guess at the operator console or remove and re-invite the person (which loses their seat
-        // and their place on the queue). Returned ONCE here, only when no mail left — the hash in
-        // the row is still the only durable copy, and the console shows this value to nobody else.
-        "handover_password": if credentials_emailed { Value::Null } else { json!(password) },
+        // The SAME hand-over the reissue door performs: when no mail left, the inviter gets the
+        // single-use set-password link to hand over (never a password — there is none to hand over).
+        "claim_link": if credentials_emailed { Value::Null } else { json!(claim_link) },
     })))
 }
 
@@ -406,44 +373,15 @@ pub async fn reissue_teammate(
     let (email, name) =
         row.ok_or_else(|| AppError::NotFound("No such teammate in this workspace.".into()))?;
 
-    let password = crate::auth::signup::generate_temp_password();
-    let password_hash = hash_password(&password)
-        .map_err(|e| AppError::Internal(format!("could not hash the new password: {e}")))?;
-
-    sqlx::query(
-        "UPDATE users SET password_hash = $1, password_undelivered = TRUE, \
-                sessions_valid_from = NOW(), updated_at = NOW() \
-          WHERE id = $2 AND tenant_id = $3",
-    )
-    .bind(&password_hash)
-    .bind(id)
-    .bind(claims.aid)
-    .execute(&state.pool)
-    .await?;
-
-    let reserved_domain = crate::security::probe_addr::harness_domain(&email);
-    let mut emailed = false;
-    if reserved_domain.is_none() {
-        let vars = json!({ "name": name, "email": email, "password": password });
-        match crate::email::send_template_email(
-            &state.pool,
-            claims.aid,
-            &email,
-            "welcome_credentials",
-            &vars,
-        )
+    // ONE email: a fresh single-use "set your password" link (David, 2026-12-14) — never a password.
+    // Their current password, if they ever set one, is untouched until they use the link; the token
+    // retires any older live one, and spending it in `reset_password` revokes the old sessions.
+    let claim = crate::auth::account_claim::issue(&state.pool, claims.aid, id, &email, &name)
         .await
-        {
-            Ok(()) => emailed = true,
-            Err(e) => tracing::error!(
-                "teammate {} ({}) in tenant {} was given a new password but the CREDENTIALS EMAIL FAILED: {}",
-                id,
-                email,
-                claims.aid,
-                e
-            ),
-        }
-    }
+        .map_err(|e| AppError::Internal(format!("could not mint the set-password link: {e}")))?;
+    let reserved_domain = crate::security::probe_addr::harness_domain(&email);
+    let emailed = claim.emailed && reserved_domain.is_none();
+    let claim_link = crate::auth::account_claim::claim_link(&claim.token);
     if emailed {
         let _ = sqlx::query(
             "UPDATE users SET password_undelivered = FALSE WHERE id = $1 AND tenant_id = $2",
@@ -455,13 +393,13 @@ pub async fn reissue_teammate(
     }
 
     let detail = if emailed {
-        "A new password is on its way to that address, and anything they were already signed in with has been signed out.".to_string()
+        "A single-use link to set a new password is on its way to that address.".to_string()
     } else if let Some(domain) = reserved_domain {
         format!(
-            "'{domain}' is a reserved test address, so no email was sent — hand them the new password shown here."
+            "'{domain}' is a reserved test address, so no email was sent — hand them the set-password link shown here."
         )
     } else {
-        "A new password was set, but the email carrying it did not leave. Hand them the password shown here, or try again once mail delivery is restored.".to_string()
+        "A set-password link was created, but the email carrying it did not leave. Hand them the link shown here, or try again once mail delivery is restored.".to_string()
     };
     Ok(Json(json!({
         "reissued": true,
@@ -469,6 +407,6 @@ pub async fn reissue_teammate(
         "credentials_emailed": emailed,
         "withheld": reserved_domain.is_some(),
         "detail": detail,
-        "handover_password": if emailed { Value::Null } else { json!(password) },
+        "claim_link": if emailed { Value::Null } else { json!(claim_link) },
     })))
 }

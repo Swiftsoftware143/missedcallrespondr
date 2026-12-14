@@ -23,12 +23,11 @@ import { roleLabel } from './provisioning.js';
         const r = await API.post('/team/invite', { email: email, name: (st.name || '').trim() });
         st.name = ''; st.email = ''; st.busy = false;
         // `credentials_emailed` is the ONLY claim about the mail. False means the login exists but the
-        // password did not reach them (reserved address, or delivery refused) — `detail` says which,
-        // and the server now hands the generated password back ONCE on that arm (2026-11-20). Before
-        // this the sentence told the inviter to hand over a password the screen never showed, so an
-        // invite whose mail failed left the new teammate with no way in at all.
+        // single-use set-password link did not reach them (reserved address, or delivery refused) —
+        // `detail` says which, and the server hands the live link back ONCE on that arm so the
+        // inviter can pass it on. No password is ever minted or mailed (David, 2026-12-14).
         let text = r.detail || 'Teammate added.';
-        if (r && r.handover_password) text += ' Password: ' + r.handover_password + ' — give it to them and ask them to change it after their first sign-in.';
+        if (r && r.claim_link) text += ' Send them this single-use link: ' + r.claim_link + ' — it works once and expires in 7 days.';
         st.msg = { ok: !!r.credentials_emailed, text: text };
         await load();
       } catch (e) { st.busy = false; st.msg = { ok: false, text: e.message }; renderApp(); }
@@ -43,21 +42,20 @@ import { roleLabel } from './provisioning.js';
       } catch (e) { st.busy = false; st.msg = { ok: false, text: e.message }; }
       await load();
     };
-    // ---- SEND LOGIN AGAIN (2026-11-20) ----
-    // POST /api/v1/team/members/:id/reissue shipped on 2026-11-17: it sets a fresh password, signs
-    // that person's old sessions out and mails the new one. No screen ever called it, so a teammate
-    // whose welcome mail never arrived could only be REMOVED and invited afresh (losing their place
-    // on the queue). The answer says whether the mail actually left; when it did not — a reserved
-    // test address, or delivery refused — the server hands the password back once so the owner can
-    // pass it on. That password is shown here and nowhere else.
+    // ---- SEND LINK AGAIN (2026-11-20, reworked 2026-12-14) ----
+    // POST /api/v1/team/members/:id/reissue: mints a fresh SINGLE-USE set-password link (retiring
+    // the old one), signs that person's old sessions out and mails the link. The answer says
+    // whether the mail actually left; when it did not — a reserved test address, or delivery
+    // refused — the server hands the live link back once so the inviter can pass it on. Never a
+    // password (David, 2026-12-14).
     const reissue = async (m) => {
-      if (!confirm('Send ' + (m.email || m.name) + ' a new password by email? Anything they are already signed in with will be signed out.')) return;
+      if (!confirm('Send ' + (m.email || m.name) + ' a new set-password link by email? They choose their own password from it, and anything they are already signed in with will be signed out.')) return;
       st.busy = true; st.msg = null; renderApp();
       try {
         const r = await API.post('/team/members/' + m.id + '/reissue', {});
         st.busy = false;
-        let text = (r && r.detail) || 'A new password was set.';
-        if (r && r.handover_password) text += ' New password: ' + r.handover_password;
+        let text = (r && r.detail) || 'A fresh set-password link was created.';
+        if (r && r.claim_link) text += ' Send them this single-use link: ' + r.claim_link;
         st.msg = { ok: !!(r && r.credentials_emailed), text: text };
       } catch (e) { st.busy = false; st.msg = { ok: false, text: e.message }; }
       await load();
@@ -85,7 +83,7 @@ import { roleLabel } from './provisioning.js';
               <td>${roleLabel(m.role)}</td>
               <td>${m.created_at ? String(m.created_at).slice(0, 10) : '\u2014'}</td>
               <td style="text-align:right">${st.can_manage && !m.is_owner && !m.is_you
-                ? html`${m.password_undelivered ? html`<div style="font-size:12px;color:#b45309;margin-bottom:4px">Their password email never went out</div>` : null}<button class="btn btn-sm" disabled=${st.busy} onClick=${() => reissue(m)}>Send login again</button> <button class="btn btn-sm btn-red" disabled=${st.busy} onClick=${() => remove(m)}>Remove</button>`
+                ? html`${m.password_undelivered ? html`<div style="font-size:12px;color:#b45309;margin-bottom:4px">Their set-password link email never went out</div>` : null}<button class="btn btn-sm" disabled=${st.busy} onClick=${() => reissue(m)}>Send link again</button> <button class="btn btn-sm btn-red" disabled=${st.busy} onClick=${() => remove(m)}>Remove</button>`
                 : null}</td>
             </tr>`)}
           </tbody>
@@ -93,7 +91,7 @@ import { roleLabel } from './provisioning.js';
       </div>
       ${st.can_manage ? html`<div class="card" id="team-invite-card">
         <div style="font-weight:600;margin-bottom:4px">Add a teammate</div>
-        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">They get their own login and password by email \u2014 no shared password. Their role is Teammate: they answer calls and work the queue, but they cannot add or remove people.</div>
+        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px">They get their own login and an emailed single-use link to set their own password \u2014 no shared password, and no password is ever emailed. Their role is Teammate: they answer calls and work the queue, but they cannot add or remove people.</div>
         <div class="flex gap-2" style="align-items:flex-end;flex-wrap:wrap">
           <div style="flex:1;min-width:180px"><label style="font-size:12px;color:var(--text-secondary)">Their name (optional)</label><input class="input" id="team-name" value=${st.name || ''} onInput=${(e) => { st.name = e.target.value; }} placeholder="Dana Ruiz" /></div>
           <div style="flex:1;min-width:220px"><label style="font-size:12px;color:var(--text-secondary)">Their email</label><input class="input" id="team-email" value=${st.email || ''} onInput=${(e) => { st.email = e.target.value; }} placeholder="dana@yourcompany.com" /></div>

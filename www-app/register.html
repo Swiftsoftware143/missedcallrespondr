@@ -40,7 +40,7 @@ body{font-family:Inter,system-ui,sans-serif;background:#f8fafc;min-height:100vh;
       <input type="email" class="input" id="email" placeholder="you@company.com" required autocomplete="email" aria-label="Work email">
     </div>
     <p style="font-size:12px;color:#64748b;margin:0">One email = one account. If this address already has an account, we won't create a second one — we'll sign you in instead (or send a reset code).</p>
-    <p style="font-size:12px;color:#64748b;margin:0">No password to choose — we'll email your login details so you can confirm your address by signing in.</p>
+    <p style="font-size:12px;color:#64748b;margin:0">No password to choose — we'll email a single-use link so you can set your own password.</p>
     <p style="font-size:12px;color:#64748b;margin:0">By creating an account you agree to our
       <a href="https://missedcallrespondr.com/terms" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none">Terms of Service</a> and
       <a href="https://missedcallrespondr.com/privacy" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none">Privacy Policy</a>.</p>
@@ -87,16 +87,16 @@ document.getElementById('regForm').addEventListener('submit', async (e) => {
     const res = await fetch('/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // David's signup model: NAME + EMAIL only. The server mints the login credentials and
-      // emails them, so there is nothing to store here and NO auto-login — the user confirms
-      // their address by signing in with the password we sent. The tier picked on the pricing
+      // David's sign-up rule (2026-12-14): NAME + EMAIL + WORKSPACE only. The server creates
+      // the account with NO usable password and emails a SINGLE-USE "set your password" link —
+      // it never emails a password, and there is NO auto-login. The tier picked on the pricing
       // page rides along (cron 2026-10-23) and the server files it as a plan request the operator
       // can see, instead of dropping it at the door.
       body: JSON.stringify({
         name: document.getElementById('name').value,
         // The workspace the customer names becomes the account's first workspace
-        // (`account_name` -> tenants.name). No password is sent: the server mints
-        // one and emails it, so the customer confirms their address by signing in.
+        // (`account_name` -> tenants.name). No password field is sent: the link in the inbox
+        // is the only way in.
         account_name: document.getElementById('workspace').value,
         email: email,
         plan: pickedPlan || 'free'
@@ -108,33 +108,22 @@ document.getElementById('regForm').addEventListener('submit', async (e) => {
       // The send can FAIL server-side (SMTP outage, provider refusal) while the account is
       // still created. The server answers `credentials_emailed`; telling a new customer to
       // "check your email" when nothing was delivered sends them to an inbox that stays
-      // empty, holding an account whose first password never arrived. Say what happened and
-      // hand them the door that actually works.
+      // empty. Say what happened and point at the doors that mint a fresh single-use link.
       var mailed = data.credentials_emailed !== false;
       var initQEmail = encodeURIComponent(email);
-      // THE PASSWORD FIELD IS REAL, NOT A PROMISE. When the credentials mail fails, the reset door
-      // mails a code — through the same mailer that just failed, so it would fail too. The only path
-      // that survives a broken mailer is to choose the password HERE, on the session the signup just
-      // returned: POST /api/v1/auth/initial-password accepts that token and nothing else (a sign-in
-      // token carries no such privilege), and saving it ends the token so it cannot be replayed.
       ok.innerHTML = (mailed
-        ? '<strong>Account created!</strong><br>Check your email — we sent your login details to ' + escEmail + '.'
-        : '<strong>Account created — but we could not send your login details to ' + escEmail + '.</strong><br>So there is nothing waiting in your inbox. Choose your password below and you can sign in straight away.')
-        + '<br><br>You can change your password any time in your profile settings.'
+        ? '<strong>Account created!</strong><br>Check your email — we sent a single-use link to set your password to ' + escEmail + '. Open it and choose your own password. The link works once and expires in 7 days.'
+        : '<strong>Account created — but we could not send the email to ' + escEmail + '.</strong><br>There is nothing waiting in your inbox. Use <a href="/forgot-password.html?email=' + initQEmail + '" style="color:#2563eb;font-weight:600">Forgot password?</a> to have a fresh single-use link sent, or <a href="/contact.html" style="color:#2563eb;font-weight:600">contact us</a> and we will get you in.')
+        + '<br><br>You can change your password any time in your profile settings. We never email a password.'
         + (mailed
             ? '<div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08);font-size:13px">'
               + 'Nothing in your inbox after a minute? Check your spam folder, then '
-              + '<a href="/forgot-password.html?email=' + initQEmail + '" style="color:#2563eb;font-weight:600">send yourself a reset code</a>'
+              + '<a href="/forgot-password.html?email=' + initQEmail + '" style="color:#2563eb;font-weight:600">send yourself a new link</a>'
               + ' or <a href="/login" style="color:#2563eb;font-weight:600">sign in</a>.'
               + '</div>'
-            : '<div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(0,0,0,.08)">'
-              + '<label for="initPw" style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">Choose your password (at least 8 characters)</label>'
-              + '<input id="initPw" type="password" autocomplete="new-password" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:15px">'
-              + '<button type="button" id="initPwBtn" style="margin-top:10px;width:100%;padding:11px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:600;font-size:15px;cursor:pointer">Save my password</button>'
-              + '<div id="initPwMsg" style="margin-top:8px;font-size:13px"></div>'
-              + '</div>');
+            : '');
       ok.style.display = 'block';
-      btn.textContent = mailed ? 'Check your email' : 'Set your password';
+      btn.textContent = mailed ? 'Check your email' : 'Account created';
       btn.disabled = true;
       // WHAT HAPPENED TO THE TIER THEY PICKED (cron 2026-10-28). The server files a Plan Request
       // ticket and, since this change, says so in the answer. Before this the page printed
@@ -148,44 +137,6 @@ document.getElementById('regForm').addEventListener('submit', async (e) => {
           + '<strong>Free</strong> and no payment has been taken — your request is recorded and the '
           + 'team will switch it on for you.'
           + '</div>';
-      }
-      if (!mailed) {
-        var pwBtn = document.getElementById('initPwBtn');
-        pwBtn.addEventListener('click', async function () {
-          var msg = document.getElementById('initPwMsg');
-          var pw = document.getElementById('initPw').value;
-          if (pw.length < 8) {
-            msg.style.color = '#b91c1c';
-            msg.textContent = 'Use at least 8 characters.';
-            return;
-          }
-          pwBtn.disabled = true;
-          pwBtn.textContent = 'Saving...';
-          try {
-            var r = await fetch('/api/v1/auth/initial-password', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + data.token },
-              body: JSON.stringify({ password: pw })
-            });
-            var d = await r.json().catch(function () { return {}; });
-            if (r.ok) {
-              msg.style.color = '#15803d';
-              msg.innerHTML = 'Password saved. <a href="/login" style="color:#15803d;font-weight:700;text-decoration:underline">Sign in with ' + escEmail + '</a>.';
-              pwBtn.textContent = 'Saved';
-              document.getElementById('initPw').disabled = true;
-            } else {
-              msg.style.color = '#b91c1c';
-              msg.textContent = d.error || d.message || 'That did not save. Please try again.';
-              pwBtn.disabled = false;
-              pwBtn.textContent = 'Save my password';
-            }
-          } catch (e) {
-            msg.style.color = '#b91c1c';
-            msg.textContent = 'Network error. Please try again.';
-            pwBtn.disabled = false;
-            pwBtn.textContent = 'Save my password';
-          }
-        });
       }
       return;
     } else {

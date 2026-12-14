@@ -32,21 +32,6 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::state::AppState;
 
-/// The first password the server mints when a signup supplies none (David's NAME + EMAIL model).
-/// 16 chars of OS-RNG entropy; the glyph set drops look-alikes (`0O1lI`) so the emailed value is
-/// easy to retype. Never logged.
-pub fn generate_temp_password() -> String {
-    use rand::Rng;
-    const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#";
-    let mut rng = rand::thread_rng();
-    (0..16)
-        .map(|_| {
-            let idx = rng.gen_range(0..CHARSET.len());
-            CHARSET[idx] as char
-        })
-        .collect()
-}
-
 /// Everything [`create_account`] needs.
 ///
 /// `email` MUST already be normalised (`crate::security::email_addr::normalize`) — this function
@@ -57,13 +42,11 @@ pub struct NewAccount<'a> {
     pub email: &'a str,
     /// The owner user's display name.
     pub name: &'a str,
-    /// An Argon2 hash — the caller hashes (so the plaintext never enters this module).
+    /// An Argon2 hash of an UNKNOWABLE placeholder password
+    /// (`crate::auth::account_claim::unknown_password`) — the caller hashes, so no credential ever
+    /// reaches this module. The customer chooses their own password through the single-use claim
+    /// link `create_account` mails after commit (David, 2026-12-14; bus seq 5597).
     pub password_hash: &'a str,
-    /// The plaintext password, used ONLY for the `welcome_credentials` template's `{password}`
-    /// placeholder. `None` keeps the public signup's behaviour: the user chose that password two
-    /// seconds earlier, so the `welcome` mail carries no credential line — emailing a user-chosen
-    /// secret only spreads it (card t_46d8d40e).
-    pub password_plain: Option<&'a str>,
     /// The workspace label (`tenants.name`).
     pub account_name: &'a str,
     /// The workspace slug (`tenants.slug`, UNIQUE). `None` derives a NOT-taken one through
@@ -324,57 +307,20 @@ pub async fn create_account(
     // (kanban t_6f88820a).
     tx.commit().await?;
 
-    // ── The welcome / credentials mail ───────────────────────────────────────────────────────────
-    // Two shapes, one per door, both best-effort (a mail failure never fails the account):
-    //   * a GENERATED password (the tag door): the mail is the only delivery of that password, so
-    //     it is sent BEFORE this function returns and its failure is logged on the request's own
-    //     line — the same posture `checkout_handler::deliver_credentials` already has for the
-    //     password it generates, and the reason that path is awaited too.
-    //   * a user-CHOSEN password (the public signup): `welcome`, no password placeholder, spawned
-    //     exactly as before so the signup response never waits on the mail round-trip.
-    let mut credentials_emailed = true;
-    if let Some(pw) = a.password_plain {
-        let vars = serde_json::json!({
-            "name": a.name,
-            "email": a.email,
-            "password": pw,
-        });
-        if let Err(e) =
-            crate::email::send_template_email(db, account_id, a.email, "welcome_credentials", &vars)
-                .await
-        {
-            credentials_emailed = false;
-            tracing::error!(
-                "account {} created but the CREDENTIALS EMAIL FAILED for {} — the customer has no password: {}",
-                account_id,
-                a.email,
-                e
-            );
-        }
-    } else {
-        let pool = state.pool.clone();
-        let email = a.email.to_string();
-        let name = a.name.to_string();
-        let account = account_id;
-        tokio::spawn(async move {
-            let vars = serde_json::json!({
-                "name": name,
-                "email": email,
-                "app_name": "MissedCall Respondr",
-                "login_url": "https://app.missedcallrespondr.com"
-            });
-            if let Err(e) =
-                crate::email::send_template_email(&pool, account, &email, "welcome", &vars).await
-            {
-                // `error!`, not `warn!`: the account exists either way, so the ONLY signal that the
-                // customer got no mail is this line (kanban t_6d575da6).
-                tracing::error!(
-                    "account created but the WELCOME EMAIL FAILED for {} — the customer has no welcome/credentials mail: {}",
-                    email,
-                    e
-                );
-            }
-        });
+    // ── The ONE email: the single-use "set your password" link ───────────────────────────────────
+    // David's sign-up rule (2026-12-14, bus seq 5597): sign-up never sets a password on the spot
+    // and never emails a password. The account exists with an UNKNOWABLE placeholder hash and
+    // `email_verified_at` NULL; the ONLY way in is the single-use link this sends (one week, one
+    // use, spent by `POST /api/v1/auth/reset-password`). Best-effort: a mail failure never fails the
+    // account — the token is live, and `password_undelivered` marks the state the operator's
+    // "Send login" button and the roster badge answer.
+    let credentials_emailed =
+        crate::auth::account_claim::mint_and_mail(db, account_id, user_id, a.email, a.name).await;
+    if !credentials_emailed {
+        sqlx::query("UPDATE users SET password_undelivered = TRUE WHERE id = $1")
+            .bind(user_id)
+            .execute(db)
+            .await?;
     }
 
     Ok(NewAccountIds {

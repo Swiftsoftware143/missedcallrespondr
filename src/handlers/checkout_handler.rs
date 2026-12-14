@@ -35,7 +35,6 @@ use crate::security::email_addr;
 use crate::security::payment_provider_secrets as provider_secrets;
 use crate::state::AppState;
 use crate::validation::{check_len, max};
-use rand::Rng;
 
 type ApiResult<T> = Result<T, AppError>;
 
@@ -2246,18 +2245,6 @@ pub async fn list_checkout_sessions(
 // ──────────────────────────────────────────────
 
 /// Generate a random temporary password (12 characters, alphanumeric)
-pub fn generate_temp_password() -> String {
-    const CHARSET: &[u8] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()";
-    let mut rng = rand::thread_rng();
-    (0..12)
-        .map(|_| {
-            let idx = rng.gen_range(0..CHARSET.len());
-            CHARSET[idx] as char
-        })
-        .collect()
-}
-
 /// Hash a password using argon2
 pub fn hash_password(password: &str) -> Result<String, AppError> {
     use argon2::{
@@ -2429,37 +2416,28 @@ async fn deliver_credentials(
         }
 
         if existing_hash.is_empty() || existing_hash.is_empty() {
-            // User exists but no password set → generate temp password
-            let temp_password = generate_temp_password();
-            let hash = hash_password(&temp_password)?;
-            sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
-                .bind(&hash)
-                .bind(user_id)
-                .execute(&state.pool)
-                .await?;
-
-            let vars = json!({
-                "name": &existing_name,
-                "email": email,
-                "password": &temp_password,
-                "app_url": "https://app.missedcallrespondr.com",
-            });
-            if let Err(e) = email::send_template_email(
+            // The account exists with no usable password. ONE email: the single-use set-password
+            // link every other door sends (David, 2026-12-14) — never mint and mail a password.
+            match crate::auth::account_claim::issue(
                 &state.pool,
                 tenant_id,
+                user_id,
                 email,
-                "welcome_credentials",
-                &vars,
+                &existing_name,
             )
             .await
             {
-                // The account EXISTS and the password was generated; if this send fails the customer
-                // has no way in. `error!` with the consequence spelled out (kanban t_6d575da6).
-                tracing::error!(
-                    "account created but the CREDENTIALS EMAIL FAILED for {} — the customer has no password: {}",
+                Ok(c) if c.emailed => {}
+                Ok(c) => tracing::error!(
+                    "paid checkout: the SET-PASSWORD LINK EMAIL did not leave for {} — the link is live: {}",
+                    email,
+                    crate::auth::account_claim::claim_link(&c.token)
+                ),
+                Err(e) => tracing::error!(
+                    "paid checkout: could not mint the set-password link for {}: {}",
                     email,
                     e
-                );
+                ),
             }
         } else {
             // User exists with password → send purchase confirmed
@@ -2523,8 +2501,9 @@ async fn deliver_credentials(
             return Ok(());
         };
 
-        let temp_password = generate_temp_password();
-        let password_hash = hash_password(&temp_password)?;
+        // An UNKNOWABLE placeholder hash: `create_account` mails the single-use set-password link
+        // (David, 2026-12-14). Nothing mails a password.
+        let password_hash = hash_password(&crate::auth::account_claim::unknown_password())?;
         let account_slug =
             crate::auth::signup::unique_account_slug(&state.pool, customer_name).await?;
         // A provider-signed webhook has no browser and no harness header, so an address on a
@@ -2538,9 +2517,6 @@ async fn deliver_credentials(
                 email,
                 name: customer_name,
                 password_hash: &password_hash,
-                // The generated password IS the credential this mail carries — the same posture as
-                // the tag door, and the reason `create_account` sends the mail before it returns.
-                password_plain: Some(&temp_password),
                 account_name: customer_name,
                 account_slug: Some(&account_slug),
                 plan_slug: &plan_slug,

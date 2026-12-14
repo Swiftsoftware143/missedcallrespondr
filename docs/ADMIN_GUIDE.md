@@ -42,12 +42,14 @@ All transactional emails use the `email_templates` table with `{{variable}}` pla
 ### Template Fields
 
 - **name** — display label
-- **template_type** — `welcome` / `welcome_credentials` / `purchase_confirmed` / `password_reset`
+- **template_type** — `welcome` / `welcome_credentials` / `account_claim` / `purchase_confirmed` / `password_reset`
   - `welcome` is the self-serve signup mail: the account owner just chose the password, so this
     template gets no `password` value and its default row carries no `{password}` placeholder.
-  - `welcome_credentials` is the welcome mail for flows that GENERATE the password (checkout,
-    where the email is the only place the customer can learn it). This is the one welcome type
-    whose default row contains the `{password}` block.
+  - `welcome_credentials` and `welcome` carry NO password value (David, 2026-12-14): a sign-up,
+    invitation or admin-added login never has a password set for it and no password is ever emailed.
+  - `account_claim` is the ONE way-in mail for a newly created account: it carries `{name}`,
+    `{email}`, `{token}` and `{app_url}` — the single-use set-password link (`/reset-password.html?token=…`,
+    7 days, one use). Sign-in is refused until the link is spent and a password chosen.
 - **subject** — email subject (placeholders are written `{variable}`, e.g. `{app_name}`)
 - **body** — plain text body
 - **html_body** — HTML body
@@ -105,8 +107,8 @@ overwrite that row. A failed credential mail is never fatal to account creation 
 
 A lead captured in FunnelSwift can be tagged with **MissedCall Respondr — Free**. When this app's
 provisioning switch is ON, that tag creates a real, log-in-able free account for the business here:
-its own workspace, an owner login whose password is emailed to the contact address, and a plan row
-they can upgrade from inside the app.
+its own workspace, an owner login whose single-use set-password link is emailed to the contact
+address (never a password), and a plan row they can upgrade from inside the app.
 
 **Where:** the admin panel (`admin.missedcallrespondr.com`) → **Provisioning** in the left navigation.
 Two controls:
@@ -151,9 +153,12 @@ Rules that matter operationally:
 * **No workspace is created for an address that cannot be a mailbox**, and the workspace is named
   after the contact's company (or a neutral "<name>'s Workspace") — never after the tag or the
   sending app.
-* **The password is generated here and mailed** through the app's `welcome_credentials` template.
-  A send failure does not fail the request: it is logged loudly as
-  `account created but the CREDENTIALS EMAIL FAILED …` and recorded in `admin_settings.email_last_send`.
+* **The account is created with NO usable password and a single-use set-password link is emailed**
+  through the app's `account_claim` template (7 days, one use; sign-in is refused until the link is
+  spent and the customer chooses a password). No password is ever generated for or emailed to a new
+  login. A send failure does not fail the request: it is logged loudly as
+  `account_claim_failed` / `account created but the WELCOME/CREDENTIALS EMAIL FAILED …` and recorded
+  in `admin_settings.email_last_send`.
 * **Nothing is deleted when a tag is removed** on the FunnelSwift side. Removing a tag never
   cancels an account.
 

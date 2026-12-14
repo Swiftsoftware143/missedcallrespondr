@@ -1,3 +1,6 @@
+/// ONE way in for a newly-created account: a single-use "set your password" link, never a
+/// password by email (David, 2026-12-14; bus seq 5597).
+pub mod account_claim;
 pub mod boundary;
 pub mod handlers;
 pub mod middleware;

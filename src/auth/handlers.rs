@@ -107,17 +107,23 @@ pub async fn register(
         return Err(super::signup::duplicate_account());
     }
 
-    // David's signup model (as IncentiveSwift/FunnelSwift ship): the page collects NAME + EMAIL
-    // only, so `password` may arrive empty. The server then mints one and mails it; the user
-    // confirms their address by signing in with it. A caller that still supplies one is honoured.
-    let minted_password = req.password.is_empty();
-    let password = if minted_password {
-        super::signup::generate_temp_password()
-    } else {
-        req.password.clone()
-    };
-
-    let password_hash = hash_password(&password).map_err(|e| AppError::Internal(e.to_string()))?;
+    // ── ONE SIGN-UP PATTERN (David, 2026-12-14; bus seq 5597) ────────────────────────────────
+    // /api/v1/auth/register takes name + email + workspace ONLY. A password is never required and
+    // never accepted: the server creates the account without a usable password and emails a
+    // SINGLE-USE "set your password" link. The refusal is explicit so a caller still posting a
+    // password learns that it was NOT used, instead of believing it chose one.
+    if !req.password.trim().is_empty() {
+        return Err(AppError::BadRequest(
+            "Sign-up does not take a password. Enter your name, email and workspace — we email you a \
+             single-use link to set your own password."
+                .into(),
+        ));
+    }
+    // An UNKNOWABLE placeholder hash: `users.password_hash` is NOT NULL and `login` needs a PHC
+    // string to verify against, but nobody holds this value and nothing mails it. The customer
+    // chooses their own password through the single-use link the account writer sends.
+    let password_hash = hash_password(&super::account_claim::unknown_password())
+        .map_err(|e| AppError::Internal(e.to_string()))?;
 
     // ── The mint, through the ONE shared writer (kanban t_1d08bd9a, design §3.1 rule 4) ─────────
     // `auth::signup::create_account` is the same function the fleet-internal tag door
@@ -149,9 +155,6 @@ pub async fn register(
             email: &email,
             name: &name,
             password_hash: &password_hash,
-            // The server-minted plaintext is the ONLY delivery of that password, so the
-            // `welcome_credentials` template carries it (the tag door's existing posture).
-            password_plain: Some(&password),
             account_name: &account_name,
             account_slug: None,
             plan_slug: "free",
@@ -207,17 +210,6 @@ pub async fn register(
     let credentials_emailed =
         ids.credentials_emailed && crate::security::probe_addr::harness_domain(&email).is_none();
 
-    // The latch that makes the "choose your own password" door ONE-SHOT (migration 000045). Set only
-    // when this door minted the password and nothing delivered it — i.e. exactly the state in which
-    // the customer has an account and no way in. `set_initial_password` clears it in the same
-    // statement that writes the password, so the offer cannot be used twice even inside one second.
-    if minted_password && !credentials_emailed {
-        sqlx::query("UPDATE users SET password_undelivered = true WHERE id = $1")
-            .bind(ids.user_id)
-            .execute(&state.pool)
-            .await?;
-    }
-
     // ── TELL THE OPERATOR A CUSTOMER ARRIVED (2026-11-09, parity with the sibling apps) ────────
     // The tenant, the account_owner user, the free plan row and the credentials mail are all done
     // by now; until this, nothing told the person who runs the install. The plan-request and
@@ -240,27 +232,10 @@ pub async fn register(
         }
     }
 
-    let claims = Claims {
-        sub: ids.user_id,
-        email: email.clone(),
-        aid: ids.account_id,
-        role: "account_owner".into(),
-        // THE ONE FACT THE PAGE NEEDS WHEN THE MAIL FAILS: this door minted the first password
-        // and nothing delivered it, so the customer holds an account with a password they have
-        // never seen. The claim is what `set_initial_password` accepts, and no other mint
-        // (login, impersonation, password reset) ever sets it.
-        pwd_minted: minted_password && !credentials_emailed,
-        exp: (chrono::Utc::now().timestamp() + 86400 * 7) as usize,
-        iat: chrono::Utc::now().timestamp() as usize,
-        // The new account's default workspace (migration 000051 creates it with the tenant), so the
-        // first session already knows where it stands.
-        wsid: default_workspace_id(&state.pool, ids.account_id).await,
-        via_api_key: false,
-    };
-
-    let token = create_token(&claims, &state.config.jwt_secret)
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-
+    // NO SESSION ON SIGN-UP (David, 2026-12-14): the address is unproven until the single-use link
+    // is used, and an unverified address can never be a usable login — so `register` returns no
+    // token. The page asks the visitor to open the mail and choose a password there.
+    //
     // NOTE: the legacy signup -> CoreSwift "cross-app/tag-sync" push was removed here.
     // It was provably dead: CoreSwift's handler requires `lead.id` (TagSyncLead.id is a
     // non-optional String) while this payload only ever sent name+email, so every signup
@@ -270,7 +245,7 @@ pub async fn register(
     // (tenant BYOK csk_ key), fired on real captures - not on signup.
 
     Ok(Json(AuthResponse {
-        token,
+        token: String::new(),
         credentials_emailed: Some(credentials_emailed),
         plan_request,
         team_member: TeamMemberResponse {
@@ -393,6 +368,32 @@ pub async fn login(
         .bind(email_addr::lookup_key(&req.email))
         .fetch_optional(&state.pool)
         .await?;
+
+    // ── AN UNVERIFIED ADDRESS IS NEVER A USABLE LOGIN (David, 2026-12-14; bus seq 5597) ────────
+    // A sign-up / invite / admin-created account carries NO password anyone knows: the only way in
+    // is the single-use "set your password" link, and spending it stamps `email_verified_at`.
+    // Until then the row can never authenticate, whatever is typed here. Refused BEFORE the hash
+    // check, because the placeholder hash is unknowable by construction — a wrong-password answer
+    // would leave the customer with no idea that the mail is the door.
+    if let Some(u) = user.as_ref() {
+        let email_verified_at: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT email_verified_at FROM users WHERE id = $1")
+                .bind(u.id)
+                .fetch_optional(&state.pool)
+                .await?
+                .flatten();
+        if email_verified_at.is_none() {
+            tracing::info!(
+                user_id = %u.id,
+                "sign-in refused: the address has not been verified through its single-use link"
+            );
+            return Err(AppError::Forbidden(
+                "This email address is not verified yet. Open the single-use link we emailed you \
+                 to set your password, or use \"Forgot password?\" to get a new one."
+                    .into(),
+            ));
+        }
+    }
 
     // ONE shape for every failed-credential answer, so the counter can never be forgotten on one
     // arm and not another. It records against BOTH keys (account and address), writes the single
@@ -844,7 +845,8 @@ pub async fn set_initial_password(
     // `sessions_valid_from` comparison and silently REPLACED the password the first call had set.
     let updated = sqlx::query(
         "UPDATE users SET password_hash = $1, password_undelivered = false, \
-                sessions_valid_from = NOW(), updated_at = NOW() \
+                sessions_valid_from = NOW(), \
+                email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() \
            WHERE id = $2 AND password_undelivered",
     )
     .bind(&new_hash)
@@ -1516,7 +1518,8 @@ pub async fn reset_password(
     // minted BEFORE it (`users.sessions_valid_from`), refused at the boundary read.
     sqlx::query(
         "UPDATE users SET password_hash = $1, password_undelivered = false, \
-                sessions_valid_from = NOW(), updated_at = NOW() \
+                sessions_valid_from = NOW(), \
+                email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() \
            WHERE id = $2",
     )
     .bind(&new_hash)

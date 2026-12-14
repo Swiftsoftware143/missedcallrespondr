@@ -331,8 +331,6 @@ async fn send_inline(
     app_url: &str,
 ) -> Result<SendOutcome, String> {
     let name = vars.get("name").and_then(|v| v.as_str()).unwrap_or("there");
-    let email = vars.get("email").and_then(|v| v.as_str()).unwrap_or("");
-    let password = vars.get("password").and_then(|v| v.as_str()).unwrap_or("");
     let token = vars.get("token").and_then(|v| v.as_str()).unwrap_or("");
     let plan_name_val = vars
         .get("plan_name")
@@ -346,9 +344,11 @@ async fn send_inline(
         // self-serve `welcome` fallback therefore renders `Password: ` empty — pre-existing
         // behaviour, unchanged here, and it leaks nothing (the live default row always exists).
         "welcome" | "welcome_credentials" => {
+            // NO password, ever (David, 2026-12-14): the single-use set-password link is the only
+            // way in, and no template of this app may render a credential.
             let body = format!(
-                "Welcome to {}, {}!\n\nYour account has been created successfully.\n\nHere are your login credentials:\n\nEmail: {}\nPassword: {}\n\nLogin at: {}/login\n\nYou can now:\n- Set up your missed call responses\n- Configure call forwarding rules\n- Monitor your call activity\n\nFor help, write to us at https://app.missedcallrespondr.com/contact.html\n\nBest regards,\nThe {} Team",
-                app_name, name, email, password, app_url, app_name
+                "Welcome to {}, {}!\n\nYour account has been created successfully.\n\nA single-use link to set your password was emailed to you — open it to choose your own password. We never email a password.\n\nLogin at: {}/login\n\nYou can now:\n- Set up your missed call responses\n- Configure call forwarding rules\n- Monitor your call activity\n\nFor help, write to us at https://app.missedcallrespondr.com/contact.html\n\nBest regards,\nThe {} Team",
+                app_name, name, app_url, app_name
             );
             send_email_request(
                 pool,

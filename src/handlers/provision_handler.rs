@@ -314,6 +314,8 @@ pub async fn provision_free_account(
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| format!("{name}'s Workspace"));
 
+    // An UNKNOWABLE placeholder hash: `create_account` mails the single-use set-password link
+    // (David, 2026-12-14); no password is ever generated for delivery or mailed.
     let raw_password = generate_password();
     let password_hash = crate::auth::models::hash_password(&raw_password)
         .map_err(|e| AppError::Internal(e.to_string()))?;
@@ -328,7 +330,6 @@ pub async fn provision_free_account(
             email: &email,
             name: &name,
             password_hash: &password_hash,
-            password_plain: Some(&raw_password),
             account_name: &account_name,
             account_slug: Some(&account_slug),
             plan_slug: &resolved_slug,

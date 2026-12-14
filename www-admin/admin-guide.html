@@ -239,7 +239,9 @@ html[data-theme="dark"] code{color:#fda4af}
   <h2 id="signing-in">Signing in, and who may do what</h2>
   <p>Operators sign in on the admin console; a company signs in on the app console. One email address and
   one password each, and the console each person lands on is decided by their role, not by a separate
-  permissions screen.</p>
+  permissions screen. No new login is ever given a password by email: sign-up, an invitation and an
+  admin-added teammate each receive a single-use link to set their own password, which works once and
+  expires; signing in is refused until that link has been used.</p>
   <ol>
     <li>Open the console address and enter the email address and password, then press <strong>Sign
       in</strong>.</li>
@@ -436,7 +438,7 @@ html[data-theme="dark"] code{color:#fda4af}
   <strong>Test connection</strong> here before looking anywhere else.</p>
 
   <h2 id="email-templates">Email templates</h2>
-  <p>The app sends its own mail &mdash; a welcome and password mail, a reset link, a ticket answer. Every
+  <p>The app sends its own mail &mdash; a welcome and set-password link mail, a reset link, a ticket answer. Every
   one of those messages is written on <strong>Email Templates</strong>, and the <strong>Shared</strong> row
   is the default every company receives until you give it its own wording.</p>
   <ol>
@@ -473,7 +475,7 @@ html[data-theme="dark"] code{color:#fda4af}
   plan includes.</p>
   <ol>
     <li>Press <strong>Add teammate</strong>, enter the name and email address, and send the invitation.</li>
-    <li>They receive a temporary password by email and change it on first sign-in.</li>
+    <li>They receive a single-use set-password link by email and choose their own password from it — no password is ever emailed, and sign-in is refused until they have set one.</li>
     <li>Their row shows that the invitation is still outstanding until they sign in &mdash; which is how
       you answer &ldquo;the email never arrived&rdquo;.</li>
   </ol>

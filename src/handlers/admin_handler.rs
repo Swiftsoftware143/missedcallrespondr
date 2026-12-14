@@ -854,14 +854,14 @@ fn tenant_csv_cell(v: &str) -> String {
 /// `initial-password` choice, which needs the session signup returned, or a reset code that
 /// travels the same mail path that just failed.
 ///
-/// It mints a NEW password with the app's own generator, stores only its hash, clears the latch,
-/// ends the account's existing sessions (a re-issued password means the old one is no longer a
-/// credential, so a token minted from it must not outlive it) and mails it through the SAME
-/// `welcome_credentials` template the signup door uses.
+/// It mints a fresh SINGLE-USE set-password link (David, 2026-12-14: never a password), clears the
+/// latch, ends the account's existing sessions and mails the link through the SAME `account_claim`
+/// template the signup door uses. The account keeps its unknowable placeholder hash until the
+/// customer spends the link and chooses a password.
 ///
-/// `handover_password` is returned ONLY when nothing left — a reserved/harness address (withheld
-/// at the sender) or a provider refusal — because otherwise the operator would have nothing to
-/// hand the customer. The password itself is never logged.
+/// `claim_link` is returned ONLY when nothing left — a reserved/harness address (withheld at the
+/// sender) or a provider refusal — because otherwise the operator would have nothing to hand the
+/// customer. The raw token is never logged; only the link the operator must deliver.
 ///
 /// SINCE 2026-11-14 it also REPAIRS a workspace with no login at all: when the workspace holds not
 /// one `users` row, the request's optional `{ "email": … }` names its first owner, that row is
@@ -975,10 +975,10 @@ pub async fn resend_owner_credentials(
                         n.to_string()
                     }
                 });
-            // A throwaway hash: the re-issue below mints the password that is actually mailed and
-            // overwrites this value, so there is exactly ONE credential in play.
+            // An UNKNOWABLE placeholder hash: the single-use link minted below is the only way in,
+            // and nothing ever mails a password (David, 2026-12-14).
             let placeholder =
-                crate::auth::models::hash_password(&crate::auth::signup::generate_temp_password())
+                crate::auth::models::hash_password(&crate::auth::account_claim::unknown_password())
                     .map_err(|e| AppError::Internal(e.to_string()))?;
             let uid = Uuid::new_v4();
             sqlx::query(
@@ -1008,54 +1008,24 @@ pub async fn resend_owner_credentials(
         }
     };
 
-    let password = crate::auth::signup::generate_temp_password();
-    let password_hash = crate::auth::models::hash_password(&password)
+    // ONE email: a single-use "set your password" link (David, 2026-12-14; bus seq 5597) — never a
+    // password. An existing owner keeps their current hash until they use the link; the token
+    // retires any older live one, and spending it in `reset_password` revokes the old sessions.
+    let claim = crate::auth::account_claim::issue(&state.pool, tenant_id, user_id, &email, &name)
+        .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
-
-    sqlx::query(
-        "UPDATE users SET password_hash = $1, password_undelivered = false, \
-                sessions_valid_from = NOW(), updated_at = NOW() \
-           WHERE id = $2",
-    )
-    .bind(&password_hash)
-    .bind(user_id)
-    .execute(&state.pool)
-    .await?;
-
-    // A message the sender WITHHOLDS answers Ok without queueing anything, so it counts as NOT
-    // delivered — otherwise the console would tell the operator to wait for a mail that was
-    // deliberately never sent. The OUTCOME is read, never `Ok` alone (2026-11-22): the do-not-mail
-    // arm is the one an operator hits after a customer's address kept bouncing.
-    let mut withheld_code: Option<&'static str> = None;
-    let mut withheld_detail: Option<String> = None;
-    let mut emailed = false;
-    let vars = json!({
-        "name": name,
-        "email": email,
-        "password": password,
-    });
-    match crate::email::send_template_email_outcome(
-        &state.pool,
-        tenant_id,
-        &email,
-        "welcome_credentials",
-        &vars,
-    )
-    .await
-    {
-        Ok(crate::email::SendOutcome::Queued) => emailed = true,
-        Ok(crate::email::SendOutcome::Withheld { code, reason }) => {
-            withheld_code = Some(code);
-            withheld_detail = Some(reason);
-        }
-        Err(e) => {
-            tracing::error!(
-                tenant = %tenant_id,
-                user = %user_id,
-                "operator re-issued a password but the mail failed: {}",
-                e
-            );
-        }
+    // A message the sender WITHHOLDS answers Ok without queueing anything, so the OUTCOME is read,
+    // never `Ok` alone (2026-11-22): the do-not-mail arm is the one an operator hits after a
+    // customer's address kept bouncing.
+    let emailed = claim.emailed;
+    let withheld_code: Option<&'static str> = claim.withheld_code;
+    let withheld_detail: Option<String> = claim.withheld_reason.clone();
+    let claim_link = crate::auth::account_claim::claim_link(&claim.token);
+    if emailed {
+        let _ = sqlx::query("UPDATE users SET password_undelivered = false WHERE id = $1")
+            .bind(user_id)
+            .execute(&state.pool)
+            .await;
     }
     let withheld = withheld_code.is_some();
 
@@ -1064,21 +1034,21 @@ pub async fn resend_owner_credentials(
         user = %user_id,
         emailed,
         withheld,
-        "operator re-issued a workspace owner's password"
+        "operator sent a workspace owner their single-use set-password link"
     );
 
     Ok(Json(json!({
         "id": user_id.to_string(),
         "email": email,
         "credentials_emailed": emailed,
-        // Published so the console can say WHY it is handing over a password instead of claiming
+        // Published so the console can say WHY it is handing over a link instead of claiming
         // "check your email" for a message that was deliberately never sent. The code and detail
         // name the gate that stopped it — a reserved test address, or the do-not-mail list — so the
         // panel never blames the wrong one (2026-11-22).
         "withheld": withheld,
         "withheld_code": withheld_code,
         "withheld_detail": withheld_detail,
-        "handover_password": if emailed { Value::Null } else { json!(password) },
+        "claim_link": if emailed { Value::Null } else { json!(claim_link) },
     })))
 }
 

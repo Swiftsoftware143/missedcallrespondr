@@ -255,24 +255,42 @@ async fn send_welcome(
     password: &str,
     key_prefix: &str,
 ) -> bool {
-    let vars = json!({
-        "name": name,
-        "email": email,
-        "password": password,
-        "key_prefix": key_prefix,
-    });
-    match crate::email::send_template_email(
-        &state.pool,
-        tenant_id,
-        email,
-        "welcome_credentials",
-        &vars,
+    // ONE email: the single-use "set your password" link (David, 2026-12-14; bus seq 5597) —
+    // never a password. The placeholder hash written by `provision_workspace` is unknowable.
+    let _ = (password, key_prefix);
+    let user_id: Option<Uuid> = match sqlx::query_scalar(
+        "SELECT id FROM users WHERE tenant_id = $1 AND lower(email) = lower($2) LIMIT 1",
     )
+    .bind(tenant_id)
+    .bind(email)
+    .fetch_optional(&state.pool)
     .await
     {
-        Ok(()) => {
-            tracing::info!(email = %email, tenant = %tenant_id, "portfolio sync: welcome email sent");
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!(email = %email, tenant = %tenant_id, error = %e,
+                "portfolio sync: workspace provisioned but the owner user could not be read for the set-password link");
+            return false;
+        }
+    };
+    let Some(user_id) = user_id else {
+        tracing::error!(email = %email, tenant = %tenant_id,
+            "portfolio sync: workspace provisioned but it has no owner user to send a set-password link to");
+        return false;
+    };
+    match crate::auth::account_claim::issue(&state.pool, tenant_id, user_id, email, name).await {
+        Ok(c) if c.emailed => {
+            tracing::info!(email = %email, tenant = %tenant_id, "portfolio sync: set-password link email sent");
             true
+        }
+        Ok(c) => {
+            tracing::error!(
+                email = %email,
+                tenant = %tenant_id,
+                link = %crate::auth::account_claim::claim_link(&c.token),
+                "portfolio sync: workspace provisioned but the SET-PASSWORD LINK EMAIL did not leave — the link is live"
+            );
+            false
         }
         Err(e) => {
             tracing::error!(

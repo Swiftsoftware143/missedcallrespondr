@@ -115,14 +115,14 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
   // ---- YOUR TEAM (2026-11-07) ----
   // The workspace's people, and the door that adds one. The backend has been complete since
   // 2026-10-31: GET /api/v1/team/members answers the people plus the seat allowance,
-  // POST /api/v1/team/invite mints a `business_user` login and mails its first password, and
-  // DELETE /api/v1/team/members/:id revokes one. But this console never called any of them, so a
+  // POST /api/v1/team/invite mints a `business_user` login with no usable password and mails a
+  // single-use set-password link, and DELETE /api/v1/team/members/:id revokes one. But this console never called any of them, so a
   // customer who wanted a receptionist on the phone queue had to ask the platform operator to create
   // the login by hand. A backend route with no UI is a defect — this is that screen.
   //
   // Everything true on the screen comes from the answer, never from the panel: `seats.limit` null is
   // the app's own "the plan declares no seat allowance" (no cap), `can_manage` is the server's role
   // check (owner / company admin), and `detail` on an invite is the server's sentence about whether
-  // the password email actually left — a reserved test address is reported as NOT sent.
+  // the set-password link email actually left — a reserved test address is reported as NOT sent.
 
 export { Workspaces };
