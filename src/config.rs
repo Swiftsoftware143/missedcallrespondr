@@ -210,8 +210,9 @@ pub struct Claims {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RegisterRequest {
     pub email: String,
-    /// OPTIONAL: the signup page collects NAME + EMAIL only (David's model), so a missing
-    /// `password` deserialises to `""`; the server then mints one and emails it.
+    /// Refused when non-empty (David, 2026-12-14): sign-up takes name + email + workspace only.
+    /// The account is created with no usable password and the customer sets their own through
+    /// the single-use link the server emails. A missing field deserialises to `""`.
     #[serde(default)]
     pub password: String,
     pub name: String,
