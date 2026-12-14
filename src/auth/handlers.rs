@@ -667,6 +667,15 @@ pub async fn me(
             .await?
             .map(|w| w.to_string()),
         },
+        // The BUSINESS DOMAIN (David, 2026-12-14): "" when the tag / wizard never set one, which is
+        // what the console's first-sign-in notice and the Business domain field read.
+        business_domain: sqlx::query_scalar::<_, String>(
+            "SELECT business_domain FROM tenants WHERE id = $1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .unwrap_or_default(),
     }))
 }
 

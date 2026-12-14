@@ -566,6 +566,13 @@ html[data-theme="dark"] code{color:#fda4af}
   and no account appeared, this screen is the first place to look. Fixing the account afterwards is done
   on <a href="#the-tenants-panel-operator">Tenants</a> with the plan picker &mdash; the tag row is the
   rule, not the account.</p>
+  <p><strong>Business domain.</strong> A tag may also carry the lead's <strong>business domain</strong>
+  (their website address, for example <em>acme.com</em>); it is optional, stored on the account, and a
+  later tag that carries one fills it in when the account has none. A value that is not a website
+  address is refused and the account is not created. When the tag does not send it, nothing is missing:
+  the customer's <a href="#onboarding">onboarding</a> wizard asks for the business domain, and they can
+  add it any time on <strong>Profile &rarr; Business domain</strong> in their own console. You control
+  that onboarding question like every other one &mdash; it can be reworded or hidden here.</p>
 
   <h2 id="onboarding">Onboarding &mdash; the questionnaire a new company fills in</h2>
   <p><strong>Onboarding</strong> is the set of questions a newly created company is asked on its first
@@ -584,6 +591,10 @@ html[data-theme="dark"] code{color:#fda4af}
   </ol>
   <p>Questions are edited, reordered and deleted from their own rows; a question deleted after a company
   has answered it removes the prompt, not the company's account.</p>
+  <p>One question ships in the default list: <strong>Business domain</strong> (the company's website
+  address, optional &mdash; it never blocks activation). It is an ordinary question here: reword it,
+  hide it or reorder it like any other, and the answer fills the account's business domain field on
+  the customer's Profile screen.</p>
   <p><strong>Nothing about these questions is fixed in the software.</strong> You add, reword, reorder,
   hide or delete them here and the customer wizard follows at once &mdash; no developer and no
   deployment. A company that already answered keeps the answers it gave.</p>

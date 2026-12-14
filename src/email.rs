@@ -347,7 +347,7 @@ async fn send_inline(
             // NO password, ever (David, 2026-12-14): the single-use set-password link is the only
             // way in, and no template of this app may render a credential.
             let body = format!(
-                "Welcome to {}, {}!\n\nYour account has been created successfully.\n\nA single-use link to set your password was emailed to you — open it to choose your own password. We never email a password.\n\nLogin at: {}/login\n\nYou can now:\n- Set up your missed call responses\n- Configure call forwarding rules\n- Monitor your call activity\n\nFor help, write to us at https://app.missedcallrespondr.com/contact.html\n\nBest regards,\nThe {} Team",
+                "Welcome to {}, {}!\n\nYour account has been created successfully.\n\nA single-use link to set your password was emailed to you — open it to choose your own password. We never email a password.\n\nAdd your business domain (your website address, for example yourbusiness.com) in Business setup, or any time on Profile → Business domain in your console.\n\nLogin at: {}/login\n\nYou can now:\n- Set up your missed call responses\n- Configure call forwarding rules\n- Monitor your call activity\n\nFor help, write to us at https://app.missedcallrespondr.com/contact.html\n\nBest regards,\nThe {} Team",
                 app_name, name, app_url, app_name
             );
             send_email_request(
@@ -366,7 +366,7 @@ async fn send_inline(
         // opens is the app's existing /reset-password.html form.
         "account_claim" => {
             let body = format!(
-                "Hi {},\n\nAn {} account has been created for this address. There is no password yet - choose one at the link below and the account is yours.\n\nOpen {}/reset-password.html?token={} to choose your password. The code is filled in for you.\n\nThis link works once and expires in 7 days.\n\nIf you were not expecting this, you can ignore this email and nothing happens.\n\n- The {} Team",
+                "Hi {},\n\nAn {} account has been created for this address. There is no password yet - choose one at the link below and the account is yours.\n\nOpen {}/reset-password.html?token={} to choose your password. The code is filled in for you.\n\nThis link works once and expires in 7 days.\n\nYour business domain: add it while you finish setup (Business setup), or any time on Profile → Business domain in your console.\n\nIf you were not expecting this, you can ignore this email and nothing happens.\n\n- The {} Team",
                 name, app_name, app_url, token, app_name
             );
             send_email_request(

@@ -115,6 +115,7 @@ fn value_for(key: &str, vars: &RuleVars) -> Option<String> {
                 "businessphone" => "business.phone",
                 "businesshours" => "business.hours",
                 "businessbookinglink" => "business.booking_link",
+                "businessdomain" => "business.business_domain",
                 "businessowneralertnumber" => "business.owner_alert_number",
                 "businesspreferreddays" => "business.preferred_days",
                 "businesssmsoptin" => "business.sms_opt_in",

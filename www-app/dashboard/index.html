@@ -679,6 +679,13 @@ const App = () => {
         <button id="imp-stop" onClick=${() => endImpersonation()}>Exit impersonation</button>
         ${S.impStopError && html`<span id="imp-stop-error" class="imp-error">${S.impStopError}</span>`}
       </div>`}
+      <!-- BUSINESS DOMAIN (David, 2026-12-14): the FunnelSwift tag may not send a business domain.
+           When the workspace has none, the first-sign-in screen says so plainly and points at the
+           Profile screen's Business domain field. -->
+      ${(API.user && API.user.business_domain === '' && S.view !== 'profile' && !impTenant) && html`<div class="imp-banner" id="business-domain-banner">
+        <span>Your <b>business domain</b> is missing — add your business website address on <b>Profile → Business domain</b>.</span>
+        <button id="business-domain-banner-go" type="button" onClick=${() => { S.view = 'profile'; renderApp(); }}>Add business domain</button>
+      </div>`}
       <${CurrentView} />
     </div>
   </div>`;

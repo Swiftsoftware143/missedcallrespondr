@@ -361,6 +361,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             post(crate::handlers::branding_handler::upload_logo)
                 .delete(crate::handlers::branding_handler::delete_logo),
         )
+        // The BUSINESS DOMAIN field on the Profile screen (David, 2026-12-14). The same value the
+        // FunnelSwift tag door may send (`provision_handler`) and the wizard's `business_domain`
+        // question writes — this is the "add it later" door. Tenant comes from the token's `aid`.
+        .route(
+            "/api/v1/settings/business-domain",
+            get(crate::handlers::business_domain_handler::get_business_domain)
+                .put(crate::handlers::business_domain_handler::put_business_domain),
+        )
         // The operator's do-not-mail list (2026-11-21): who has asked this workspace to stop mailing
         // them, an address added by hand (a request made by phone, or one watched hard-bouncing),
         // one allowed again, and the same list as a file. Every door is scoped to the caller's own

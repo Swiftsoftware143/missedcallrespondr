@@ -771,11 +771,15 @@ mod tests {
         // RE-MEASURED 2026-12-11 (kanban t_c5bfbb0a): the affiliate provisioning receiver
         // `POST /api/internal/provision` is mounted on the public router (outside `/api/v1`, its
         // HMAC is its credential) -> 174 entries / 174 distinct paths.
-        assert_eq!(lits.len(), 174, "mounted .route entries");
+        // 174 -> 175 on 2026-12-14 (kanban t_639b971b): the BUSINESS DOMAIN settings door
+        // `GET|PUT /api/v1/settings/business-domain` — a PROTECTED mount beside its branding
+        // siblings, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched and nothing became
+        // reachable without a credential.
+        assert_eq!(lits.len(), 175, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 174, "distinct mounted paths");
+        assert_eq!(uniq.len(), 175, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

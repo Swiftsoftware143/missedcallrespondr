@@ -6,8 +6,13 @@
 //!
 //!     POST /api/v1/internal/provision-free-account
 //!     x-internal-key: <shared INTERNAL_SYNC_KEY>          (fail closed on empty/unset)
-//!     { source, source_tenant_id, tag:{name,plan_slug}, contact:{...}, idempotency_key }
+//!     { source, source_tenant_id, tag:{name,plan_slug}, contact:{...}, idempotency_key, domain? }
 //!   → 201 provisioned | 200 already_exists | 403 refused | 422 invalid
+//!
+//! `domain` (optional, top level or inside `contact`) is the lead's BUSINESS DOMAIN — normalised by
+//! `crate::business_domain::normalise_domain` and stored on `tenants.business_domain`. A second call
+//! carrying it fills an account that has none; a call without it leaves the account to add the
+//! domain later (wizard question, Profile → Business domain, the claim mail says where).
 //!
 //! ## Why this route exists
 //!
@@ -60,6 +65,13 @@ pub struct ProvisionFreeAccountRequest {
     pub contact: ProvisionFreeAccountContact,
     #[serde(default)]
     pub idempotency_key: Option<String>,
+    /// OPTIONAL business domain (David, 2026-12-14): the lead's website address, e.g. `acme.com`
+    /// or `https://www.acme.com/`. Normalised by the ONE normaliser (`crate::business_domain`) and
+    /// stored on `tenants.business_domain`. Absent/blank means the account adds it later (the
+    /// wizard asks, the account settings screen has a Business domain field, the claim mail says
+    /// where). A value that is present but not a hostname is refused 422 before anything is minted.
+    #[serde(default)]
+    pub domain: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -86,6 +98,10 @@ pub struct ProvisionFreeAccountContact {
     pub company: Option<String>,
     #[serde(default)]
     pub phone: Option<String>,
+    /// The same optional business domain carried inside `contact` (a caller may send it either
+    /// way). Normalised identically, top-level `domain` wins when both are present.
+    #[serde(default)]
+    pub domain: Option<String>,
 }
 
 fn refused(reason: &str) -> Response {
@@ -104,15 +120,42 @@ fn invalid(reason: &str) -> Response {
         .into_response()
 }
 
-fn already_exists(account_id: Option<Uuid>) -> Response {
+/// The idempotent answer, plus whether this call FILLED the account's business domain (a second
+/// call carrying a domain for an account that had none). The status/account_id shape is unchanged
+/// so an existing caller cannot tell the difference; `business_domain_filled` is additive.
+fn already_exists_with_domain(account_id: Option<Uuid>, business_domain_filled: bool) -> Response {
     (
         StatusCode::OK,
         Json(json!({
             "status": "already_exists",
             "account_id": account_id.map(|a| a.to_string()).unwrap_or_default(),
+            "business_domain_filled": business_domain_filled,
         })),
     )
         .into_response()
+}
+
+/// Fill `tenants.business_domain` when it is still empty (a second provision call that carries a
+/// business domain for an account the first call minted without one). Never overwrites a domain
+/// the account already has — a stored value is the owner's own choice. Returns `true` when the
+/// row was written.
+async fn fill_business_domain_if_empty(
+    pool: &sqlx::PgPool,
+    tenant_id: Uuid,
+    domain: Option<&str>,
+) -> Result<bool, AppError> {
+    let Some(host) = domain else {
+        return Ok(false);
+    };
+    let r = sqlx::query(
+        "UPDATE tenants SET business_domain = $1, updated_at = NOW() \
+         WHERE id = $2 AND business_domain = ''",
+    )
+    .bind(host)
+    .bind(tenant_id)
+    .execute(pool)
+    .await?;
+    Ok(r.rows_affected() == 1)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -271,7 +314,82 @@ pub async fn provision_free_account(
         return Ok(invalid("no_free_plan"));
     };
 
-    // 5. Idempotent by LOWER(email): an existing account mints nothing (design §3.1 rule 3).
+    // 4b. BUSINESS DOMAIN (optional, David 2026-12-14). A top-level `domain` or a `contact.domain`
+    //     is accepted (top level wins); either goes through the ONE normaliser every door uses
+    //     (`crate::business_domain::normalise_domain`), so `acme.com` and `https://www.acme.com/x`
+    //     both store `acme.com`. Present-but-not-a-hostname is refused 422 BEFORE any write, so a
+    //     typo never mints an account with a silent empty domain. Absent/blank = the account adds
+    //     its business domain later (wizard question, Profile → Business domain, claim mail).
+    let raw_domain = req
+        .domain
+        .as_deref()
+        .or(req.contact.domain.as_deref())
+        .map(str::trim)
+        .filter(|d| !d.is_empty());
+    let business_domain: Option<String> = match raw_domain {
+        Some(raw) => match crate::business_domain::normalise_domain(raw) {
+            Some(host) => Some(host),
+            None => return Ok(invalid("invalid_domain")),
+        },
+        None => None,
+    };
+
+    // 5. Idempotency. The caller's own `idempotency_key`, when sent, is claimed in the provisioning
+    //    ledger BEFORE the mint (the same table + claim/finish/release pattern the affiliate
+    //    receiver uses, `src/affiliate_provision.rs`), so the same key twice can never mint two
+    //    accounts even if the second payload carries a different address. A second call whose key
+    //    was already spent answers `already_exists` — and FILLS `tenants.business_domain` when the
+    //    account has none yet (the first call had no domain, this one does).
+    let ledger_event: Option<String> = req
+        .idempotency_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("tag-provision-free:{k}"));
+    if let Some(event_id) = ledger_event.as_deref() {
+        let claimed: Option<String> = sqlx::query_scalar(
+            "INSERT INTO processed_provisioning_events (event_id, app, status, email) \
+             VALUES ($1, 'missedcallrespondr', 'processing', $2) \
+             ON CONFLICT (event_id) DO NOTHING RETURNING event_id",
+        )
+        .bind(event_id)
+        .bind(&email)
+        .fetch_optional(&state.pool)
+        .await?;
+        if claimed.is_none() {
+            let prior: Option<(Option<Uuid>, String)> = sqlx::query_as(
+                "SELECT tenant_id, status FROM processed_provisioning_events WHERE event_id = $1",
+            )
+            .bind(event_id)
+            .fetch_optional(&state.pool)
+            .await?;
+            if let Some((Some(tenant_id), _)) = prior {
+                let filled = fill_business_domain_if_empty(
+                    &state.pool,
+                    tenant_id,
+                    business_domain.as_deref(),
+                )
+                .await?;
+                return Ok(already_exists_with_domain(Some(tenant_id), filled));
+            }
+            if prior.is_some() {
+                // The first call with this key is still mid-flight (or died without releasing).
+                return Ok((
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "status": "in_progress",
+                        "reason": "idempotency_key_in_use",
+                    })),
+                )
+                    .into_response());
+            }
+            // The claim row vanished between the two statements (a released failed attempt). Fall
+            // through to the email check: it is the backstop that still prevents a double mint.
+        }
+    }
+
+    // 6. Idempotent by LOWER(email): an existing account mints nothing (design §3.1 rule 3) — a
+    //    call that carries a business domain FILLS it when the account has none yet.
     let existing: Option<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, tenant_id FROM users WHERE lower(email) = $1 \
          ORDER BY created_at ASC, id ASC LIMIT 1",
@@ -280,7 +398,10 @@ pub async fn provision_free_account(
     .fetch_optional(&state.pool)
     .await?;
     if let Some((_, tenant_id)) = existing {
-        return Ok(already_exists(Some(tenant_id)));
+        let filled =
+            fill_business_domain_if_empty(&state.pool, tenant_id, business_domain.as_deref())
+                .await?;
+        return Ok(already_exists_with_domain(Some(tenant_id), filled));
     }
 
     // 6. Mint through the ONE shared signup core (design §3.1 rule 4): tenants + an `account_owner`
@@ -349,7 +470,7 @@ pub async fn provision_free_account(
         Ok(ids) => ids,
         // The idempotency check runs before the mint, but two concurrent calls can still race (or a
         // second delivery can arrive while the first is mid-flight). Answer `already_exists`
-        // truthfully rather than 500-ing the caller.
+        // truthfully rather than 500-ing the caller — and fill a missing business domain too.
         Err(AppError::Conflict(_)) => {
             let account_id: Option<Uuid> = sqlx::query_scalar(
                 "SELECT tenant_id FROM users WHERE lower(email) = $1 \
@@ -358,10 +479,64 @@ pub async fn provision_free_account(
             .bind(&email)
             .fetch_optional(&state.pool)
             .await?;
-            return Ok(already_exists(account_id));
+            let filled = match account_id {
+                Some(tenant_id) => {
+                    fill_business_domain_if_empty(
+                        &state.pool,
+                        tenant_id,
+                        business_domain.as_deref(),
+                    )
+                    .await?
+                }
+                None => false,
+            };
+            return Ok(already_exists_with_domain(account_id, filled));
         }
-        Err(other) => return Err(other),
+        Err(other) => {
+            // Release the key so the caller's retry is not told "in_progress" forever. A mint that
+            // failed wrote nothing, so a retry is safe.
+            if let Some(event_id) = ledger_event.as_deref() {
+                let _ =
+                    sqlx::query("DELETE FROM processed_provisioning_events WHERE event_id = $1")
+                        .bind(event_id)
+                        .execute(&state.pool)
+                        .await;
+            }
+            return Err(other);
+        }
     };
+
+    // 7b. Store the business domain on the new tenant, and mark the ledger key spent with the
+    //     account it produced. If the domain write fails the key is released so the caller's own
+    //     retry finds the account by email and fills the domain then.
+    if let Some(host) = business_domain.as_deref() {
+        if let Err(e) =
+            sqlx::query("UPDATE tenants SET business_domain = $1, updated_at = NOW() WHERE id = $2")
+                .bind(host)
+                .bind(ids.account_id)
+                .execute(&state.pool)
+                .await
+        {
+            if let Some(event_id) = ledger_event.as_deref() {
+                let _ =
+                    sqlx::query("DELETE FROM processed_provisioning_events WHERE event_id = $1")
+                        .bind(event_id)
+                        .execute(&state.pool)
+                        .await;
+            }
+            return Err(e.into());
+        }
+    }
+    if let Some(event_id) = ledger_event.as_deref() {
+        let _ = sqlx::query(
+            "UPDATE processed_provisioning_events SET status = 'provisioned', tenant_id = $1 \
+             WHERE event_id = $2",
+        )
+        .bind(ids.account_id)
+        .bind(event_id)
+        .execute(&state.pool)
+        .await;
+    }
 
     let source = req
         .source
@@ -382,6 +557,7 @@ pub async fn provision_free_account(
         source_tenant_id = ?req.source_tenant_id,
         tag = ?req.tag.as_ref().and_then(|t| t.name.as_deref()),
         idempotency_key = ?req.idempotency_key,
+        business_domain = ?business_domain,
         phone_provided = req.contact.phone.is_some(),
         plan = %resolved_slug,
         plan_id = %plan_id,
@@ -395,6 +571,7 @@ pub async fn provision_free_account(
             "account_id": ids.account_id.to_string(),
             "plan_slug": resolved_slug,
             "login_email": email,
+            "business_domain": business_domain.clone().unwrap_or_default(),
         })),
     )
         .into_response())

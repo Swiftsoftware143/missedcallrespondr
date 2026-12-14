@@ -20,13 +20,18 @@ const Profile = () => {
     // The ERASE door (2026-11-24): the irreversible half, same reveal-then-confirm shape, its own
     // busy flag and its own sentence. The confirm button stays disabled until BOTH the password and
     // the typed word are non-empty (presence only — the server re-checks both).
-    dzArm: false, dzPw: '', dzWord: '', dzMsg: null, dzErr: null, dzBusy: false
+    dzArm: false, dzPw: '', dzWord: '', dzMsg: null, dzErr: null, dzBusy: false,
+    // BUSINESS DOMAIN (David, 2026-12-14): the workspace's business website address, seeded from
+    // /auth/me (business_domain) and saved with PUT /api/v1/settings/business-domain — the same
+    // value the FunnelSwift tag may send and the wizard's business_domain question writes.
+    bd: null, bdMsg: null, bdErr: null, bdBusy: false
   });
   // Seed the drafts ONCE from the account row (never on every render — that is what wiped typed
   // values in the sibling consoles).
   if (st.name === null) st.name = c.name || '';
   if (st.company === null) st.company = c.company || '';
   if (st.username === null) st.username = c.username || '';
+  if (st.bd === null) st.bd = c.business_domain || '';
   const pictureUrl = () => avatarSrc(c.avatar_url, st.bust);
 
   const refresh = async () => {
@@ -43,6 +48,21 @@ const Profile = () => {
       st.notice = 'Saved';
     } catch (e) { st.error = 'Save failed: ' + e.message; }
     st.busy = false; renderApp();
+  };
+
+  // BUSINESS DOMAIN (David, 2026-12-14). A bare host (acme.com) is accepted: the server normalises
+  // it to one canonical hostname exactly as the FunnelSwift tag door and the wizard answer do.
+  const saveBusinessDomain = async () => {
+    st.bdBusy = true; st.bdMsg = null; st.bdErr = null; renderApp();
+    try {
+      const r = await API.put('/settings/business-domain', { business_domain: (st.bd || '').trim() });
+      st.bd = r.business_domain || '';
+      await refresh();
+      st.bdMsg = st.bd ? 'Business domain saved: ' + st.bd : 'Business domain cleared. You can add it any time.';
+    } catch (e) {
+      st.bdErr = (e && e.body && e.body.error) || (e && e.message) || 'Could not save the business domain.';
+    }
+    st.bdBusy = false; renderApp();
   };
 
   // The picture is POSTed as `multipart/form-data` (field `file`) — the fleet-wide upload
@@ -252,6 +272,20 @@ const Profile = () => {
     <h2 class="text-xl font-bold mb-4">Profile</h2>
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}
     ${st.notice && html`<div class="card" style="border-left:4px solid #059669"><p class="text-sm text-gray-700">${st.notice}</p></div>`}
+    <!-- BUSINESS DOMAIN (David, 2026-12-14). The FunnelSwift tag may pass the lead's business domain
+         and the wizard asks for it, but neither is guaranteed — this card is where the owner adds it
+         any time. Same value, same normaliser, as the tag door and the wizard answer. -->
+    <div class="card" id="business-domain-card">
+      <h3 class="font-semibold mb-3">Business domain</h3>
+      <div class="space-y-3" style="max-width:420px">
+        <p class="text-sm text-gray-600">Your business website address, for example <b>yourbusiness.com</b>. Enter it here if it was not added when the account was created — you can change it at any time.</p>
+        ${st.bdErr && html`<p class="text-sm text-red-700" id="bd-msg" role="status" aria-live="polite">${st.bdErr}</p>`}
+        ${!st.bdErr && st.bdMsg && html`<p class="text-sm" style="color:#15803d" id="bd-msg" role="status" aria-live="polite">${st.bdMsg}</p>`}
+        <div><label class="text-sm font-medium block mb-1" for="bd-input">Business domain</label>
+          <input id="bd-input" class="input" aria-label="Business domain" placeholder="yourbusiness.com" value=${st.bd || ''} onInput=${e => { st.bd = e.target.value; }} /></div>
+        <button id="save-business-domain" class="btn btn-sm" disabled=${st.bdBusy} onClick=${saveBusinessDomain}>Save business domain</button>
+      </div>
+    </div>
     <div class="card">
       <h3 class="font-semibold mb-3">Your details</h3>
       <div class="flex items-start gap-5">

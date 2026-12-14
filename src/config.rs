@@ -351,6 +351,11 @@ pub struct MeResponse {
     /// back to the `is_default` row rather than inventing a position.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
+    /// The workspace's BUSINESS DOMAIN (`tenants.business_domain`, canonical hostname; "" when not
+    /// set yet — David, 2026-12-14). Always serialised: the console's first-sign-in notice reads
+    /// it to say the business domain is missing and point at the Profile screen's field.
+    #[serde(default)]
+    pub business_domain: String,
 }
 
 #[derive(Debug, Deserialize)]

@@ -126,12 +126,14 @@ Header: x-internal-key: <the shared INTERNAL_SYNC_KEY>
 { "source":"funnelswift", "source_tenant_id":"…",
   "tag":{"name":"MissedCall Respondr — Free","plan_slug":"free"},
   "contact":{"email":"…","first_name":"…","last_name":"…","company":"…","phone":"…"},
-  "idempotency_key":"<lead uuid>:missedcallrespondr" }
+  "idempotency_key":"<lead uuid>:missedcallrespondr",
+  "domain":"acme.com" }
 
-201 { "status":"provisioned",    "account_id":"…", "plan_slug":"free", "login_email":"…" }
-200 { "status":"already_exists", "account_id":"…" }
+201 { "status":"provisioned",    "account_id":"…", "plan_slug":"free", "login_email":"…", "business_domain":"acme.com" }
+200 { "status":"already_exists", "account_id":"…", "business_domain_filled":true|false }
 403 { "status":"refused",        "reason":"provisioning_disabled" }
-422 { "status":"invalid",        "reason":"placeholder_email" | "no_free_plan" }
+422 { "status":"invalid",        "reason":"placeholder_email" | "no_free_plan" | "invalid_domain" }
+409 { "status":"in_progress",    "reason":"idempotency_key_in_use" }
 ```
 
 Rules that matter operationally:
@@ -161,6 +163,21 @@ Rules that matter operationally:
   in `admin_settings.email_last_send`.
 * **Nothing is deleted when a tag is removed** on the FunnelSwift side. Removing a tag never
   cancels an account.
+* **Business domain (optional, `domain` or `contact.domain`)**: the lead's website address,
+  normalised by one normaliser (`src/business_domain.rs`) to a canonical hostname — `acme.com` and
+  `https://www.acme.com/x` both store `acme.com` — and kept on `tenants.business_domain`. A value
+  that is present but not a hostname is refused `422 invalid_domain` BEFORE anything is minted. A
+  second call carrying a domain FILLS it when the account has none (`200 already_exists`,
+  `business_domain_filled: true`); a stored domain is never overwritten by a later tag. When the tag
+  sends no domain the account still works: the onboarding wizard asks for the **business domain**
+  (default question, optional, admin-editable under Onboarding), the account settings screen has a
+  **Business domain** field (`PUT /api/v1/settings/business-domain`), and the claim mail plus the
+  first-sign-in banner say where to add it.
+* **Idempotency key**: when FunnelSwift sends `idempotency_key`, it is claimed in
+  `processed_provisioning_events` (`event_id = 'tag-provision-free:<key>'`) before the mint and
+  marked `provisioned` with the account id after; a repeated delivery answers `200 already_exists`
+  and mints nothing, and an in-flight one answers `409 in_progress`. The `lower(email)` check stays
+  as the backstop for calls that send no key.
 
 ## Plans, tiers and the plan feature registry
 

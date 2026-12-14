@@ -1453,7 +1453,7 @@ async fn post_answers(
         .get("complete")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let submitted = body
+    let submitted_raw = body
         .get("answers")
         .and_then(Value::as_object)
         .ok_or_else(|| {
@@ -1464,12 +1464,43 @@ async fn post_answers(
         .await?
         .ok_or_else(|| AppError::NotFound("no onboarding form is published".into()))?;
     let questions = questions_for(&state.pool, version.id).await?;
+
+    // BUSINESS DOMAIN (David, 2026-12-14). The questionnaire's `business_domain` question
+    // (maps_to `business.business_domain`) is normalised by the ONE normaliser every door uses
+    // (`crate::business_domain::normalise_domain`) so a bare host (`acme.com`) is accepted the
+    // same way the FunnelSwift tag door accepts it, and the canonical `https://acme.com` is what
+    // the url-typed question validates and stores. The bare hostname is also written to
+    // `tenants.business_domain` (with the answer, in the same transaction) so the account settings
+    // screen and `/auth/me` see it immediately.
+    let mut submitted = submitted_raw.clone();
+    let mut wizard_domain: Option<String> = None;
+    for q in questions
+        .iter()
+        .filter(|q| q.maps_to.as_deref() == Some("business.business_domain"))
+    {
+        let Some(value) = submitted_raw.get(&q.key) else {
+            continue;
+        };
+        let raw = value.as_str().map(str::trim).unwrap_or("");
+        if raw.is_empty() {
+            continue;
+        }
+        let host = crate::business_domain::normalise_domain(raw).ok_or_else(|| {
+            AppError::Unprocessable(format!(
+                "{}: enter a business website address, for example yourbusiness.com",
+                q.key
+            ))
+        })?;
+        wizard_domain = Some(host.clone());
+        submitted.insert(q.key.clone(), Value::String(format!("https://{host}")));
+    }
+
     let stored = prefill_answers(&state.pool, tenant, version.id, &questions).await?;
     let mut merged = Map::new();
     for (_, key, _, value) in &stored {
         merged.insert(key.clone(), value.clone());
     }
-    for (key, value) in submitted {
+    for (key, value) in &submitted {
         merged.insert(key.clone(), value.clone());
     }
 
@@ -1527,6 +1558,17 @@ async fn post_answers(
         .bind(value)
         .execute(&mut *tx)
         .await?;
+    }
+
+    // The wizard's business domain answer lands on the workspace row in the SAME transaction as
+    // the answer itself: the settings screen and `/api/v1/auth/me` read `tenants.business_domain`,
+    // not the onboarding answer.
+    if let Some(host) = wizard_domain.as_deref() {
+        sqlx::query("UPDATE tenants SET business_domain = $1, updated_at = now() WHERE id = $2")
+            .bind(host)
+            .bind(tenant)
+            .execute(&mut *tx)
+            .await?;
     }
 
     // Completion is only ever written when nothing required is missing (checked above).
