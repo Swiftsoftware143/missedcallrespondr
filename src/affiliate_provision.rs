@@ -13,12 +13,16 @@
 //!   make this handler read a single field, and an install with no secret configured refuses every
 //!   call (fail closed) instead of accepting an unauthenticated account mint.
 //!
-//! ATTRIBUTION LIVES ON THE ACCOUNT
-//!   `tenants.referred_by_affiliate_id`, write-once. Never on a `users` row: one address is one
-//!   account here and an account has several users (a per-user column loses the attribution the
-//!   moment a teammate is invited). Every writer passes the same
-//!   `WHERE referred_by_affiliate_id IS NULL` guard, so the FIRST touch wins and a second affiliate
-//!   can never overwrite it.
+//! ATTRIBUTION LIVES ON THE (PERSON, PRODUCT) PAIR (kanban t_d776d77d; David, 2026-12-14: ONE
+//! PERSON, ONE RECORD, ONE AFFILIATE PER SOFTWARE)
+//!   `affiliate_attributions(person_email, product, affiliate_id)` — UNIQUE (person_email,
+//!   product), write-once (`INSERT … ON CONFLICT DO NOTHING`, no UPDATE arm anywhere), so a later
+//!   affiliate can never overwrite the first on the same product and an affiliate credited for one
+//!   software takes no credit for another. `person_email` is the one person record (the address is
+//!   the same identity `users_email_lower_key` declares unique) — the same email signing up for a
+//!   second product links to that person, never a second customer row. `tenants
+//!   .referred_by_affiliate_id` stays as a MIRROR for this app's own product, written under its
+//!   `WHERE … IS NULL` guard; the money path reads ONLY the `missedcallrespondr` pair row.
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -46,6 +50,88 @@ const EVENT_FREE_ACCOUNT: &str = "provision.free_account";
 
 /// This app's slug in the flagship's `target_app` vocabulary (`tag_handler` / `app_provision`).
 pub const APP_SLUG: &str = "missedcallrespondr";
+
+/// The software this app sells — the one product whose free account this app mints.
+pub const PRODUCT_MISSEDCALL: &str = "missedcallrespondr";
+
+/// The family's software slugs (the flagship's `affiliate_products.source_app` vocabulary).
+/// Attribution is recorded PER product: an affiliate credited for one takes no credit for another.
+const FLEET_PRODUCTS: &[&str] = &[
+    "adaswift",
+    "coreswift",
+    "funnelswift",
+    "incentiveswift",
+    "missedcallrespondr",
+    "workflowswift",
+];
+
+/// Resolve the software an attribution is FOR: the caller's `target_app`, normalized (trimmed,
+/// lowercased). Absent means this app's own product. A slug outside the family's vocabulary is
+/// REFUSED rather than stored: a typo must not split one product's attribution into two rows.
+/// The one tolerated alias is the short name `missedcall`, which older senders used for this app.
+fn resolve_product(target_app: Option<&str>) -> Result<String, AppError> {
+    let raw = target_app
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let Some(raw) = raw else {
+        return Ok(PRODUCT_MISSEDCALL.to_string());
+    };
+    if raw == "missedcall" {
+        return Ok(PRODUCT_MISSEDCALL.to_string());
+    }
+    if FLEET_PRODUCTS.contains(&raw.as_str()) {
+        Ok(raw)
+    } else {
+        Err(AppError::Validation(format!(
+            "target_app '{raw}' is not a software this fleet sells — attribution is recorded per \
+             product, and an unknown product is refused rather than stored against the wrong one"
+        )))
+    }
+}
+
+/// Record the ONE attribution for the (person, product) pair. `true` = this call wrote the row;
+/// `false` = a row already existed and NOTHING was changed — first touch wins, the existing
+/// affiliate is never overwritten. The unique index on (person_email, product) is the guard and
+/// there is no UPDATE arm anywhere: a later affiliate cannot replace the first on the same product.
+async fn record_attribution(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    email: &str,
+    product: &str,
+    affiliate_id: Uuid,
+    tenant_id: Option<Uuid>,
+    source: &str,
+) -> Result<bool, AppError> {
+    let inserted: Option<(Uuid,)> = sqlx::query_as(
+        "INSERT INTO affiliate_attributions (person_email, product, affiliate_id, tenant_id, source) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (person_email, product) DO NOTHING \
+         RETURNING id",
+    )
+    .bind(email)
+    .bind(product)
+    .bind(affiliate_id)
+    .bind(tenant_id)
+    .bind(source)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(inserted.is_some())
+}
+
+/// Is this (person, product) pair already attributed?
+async fn attribution_exists(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    email: &str,
+    product: &str,
+) -> Result<bool, AppError> {
+    let found: Option<(i32,)> = sqlx::query_as(
+        "SELECT 1 FROM affiliate_attributions WHERE person_email = $1 AND product = $2 LIMIT 1",
+    )
+    .bind(email)
+    .bind(product)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(found.is_some())
+}
 
 /// Length-independent compare, so a wrong MAC cannot be found one byte at a time.
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -112,7 +198,9 @@ struct ProvisionBody {
     /// found) and left UNATTRIBUTED, which is exactly what the contract asks for.
     #[serde(default)]
     affiliate_id: Option<Uuid>,
-    /// Routing guard: a call meant for a sibling app must never mint an account here.
+    /// The software this attribution is FOR. Absent = this app's own product. A sibling product's
+    /// referral records its own (person, product) row and mints NO account here; an unknown slug is
+    /// refused (422).
     #[serde(default)]
     target_app: Option<String>,
     /// The workspace label when the flagship knows it (company name).
@@ -274,15 +362,6 @@ pub async fn handle_provision(
         }
     }
 
-    if let Some(target) = req.target_app.as_deref() {
-        let target = target.trim().to_ascii_lowercase();
-        if !target.is_empty() && target != APP_SLUG && target != "missedcall" {
-            return Err(AppError::Validation(format!(
-                "target_app '{target}' is not this app ({APP_SLUG}) — nothing was created"
-            )));
-        }
-    }
-
     let event_id = header(&headers, "idempotency-key")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
@@ -364,6 +443,13 @@ pub async fn handle_provision(
         )));
     }
 
+    // ── 5b. WHICH SOFTWARE this attribution is for (kanban t_d776d77d) ─────────────────────────
+    // Attribution is stored on the (person, product) pair, so the product is resolved BEFORE the
+    // claim and carried into every write. Absent `target_app` means the software this app sells;
+    // an unknown slug is refused (422) rather than stored against the wrong product.
+    let product = resolve_product(req.target_app.as_deref())?;
+    let is_missedcall = product == PRODUCT_MISSEDCALL;
+
     // ── 6. Claim the event id. The primary key IS the idempotency guard. ───────────────────────
     let claimed: Option<(String,)> = sqlx::query_as(
         "INSERT INTO processed_provisioning_events (event_id, app, status, email) \
@@ -398,36 +484,46 @@ pub async fn handle_provision(
             .await?;
 
     if let Some((_user_id, tenant_id)) = existing {
-        let current: Option<(Option<Uuid>,)> =
-            sqlx::query_as("SELECT referred_by_affiliate_id FROM tenants WHERE id = $1")
-                .bind(tenant_id)
-                .fetch_optional(&state.pool)
-                .await?;
-        let current = current.and_then(|(v,)| v);
-
-        let status = match (current, req.affiliate_id) {
-            // Attributed already: first touch wins, whatever affiliate is asking now.
-            (Some(_), _) => "already_attributed",
-            // Unattributed account and a referral arrived: attach it, guarded so a concurrent
-            // writer cannot be overwritten (the guard IS the write-once promise).
-            (None, Some(affiliate_id)) => {
-                let updated = sqlx::query(
-                    "UPDATE tenants SET referred_by_affiliate_id = $1, referred_at = NOW(), \
-                      updated_at = NOW() \
-                      WHERE id = $2 AND referred_by_affiliate_id IS NULL",
-                )
-                .bind(affiliate_id)
-                .bind(tenant_id)
-                .execute(&state.pool)
-                .await?;
-                if updated.rows_affected() == 1 {
-                    "attributed"
-                } else {
-                    "already_attributed"
+        // THE PAIR DECIDES (kanban t_d776d77d; David 2026-12-14: ONE PERSON, ONE RECORD, ONE
+        // AFFILIATE PER SOFTWARE): an existing attribution for THIS (person, product) answers
+        // `already_attributed` whatever affiliate is asking now — first touch wins on the pair.
+        // A referral for a DIFFERENT product gets its own row, so the same person can be credited
+        // to a different affiliate for a different software. The same email is the same person
+        // (`users_email_lower_key` is UNIQUE): this branch never mints a second customer record.
+        let mut tx = state.pool.begin().await?;
+        let status = if let Some(affiliate_id) = req.affiliate_id {
+            if record_attribution(
+                &mut tx,
+                &email,
+                &product,
+                affiliate_id,
+                Some(tenant_id),
+                "provision",
+            )
+            .await?
+            {
+                // The account column stays a MIRROR for the software this app sells, guarded so
+                // a concurrent writer cannot overwrite the first attribution.
+                if is_missedcall {
+                    sqlx::query(
+                        "UPDATE tenants SET referred_by_affiliate_id = $1, referred_at = NOW(), \
+                          updated_at = NOW() \
+                          WHERE id = $2 AND referred_by_affiliate_id IS NULL",
+                    )
+                    .bind(affiliate_id)
+                    .bind(tenant_id)
+                    .execute(&mut *tx)
+                    .await?;
                 }
+                "attributed"
+            } else {
+                "already_attributed"
             }
-            // No referral in this call (organic) and no attribution on the account: nothing to do.
-            (None, None) => "already_exists",
+        } else if attribution_exists(&mut tx, &email, &product).await? {
+            "already_attributed"
+        } else {
+            // No referral in this call (organic) and no attribution on the pair: nothing to do.
+            "already_exists"
         };
 
         sqlx::query(
@@ -436,20 +532,67 @@ pub async fn handle_provision(
         .bind(status)
         .bind(tenant_id)
         .bind(&event_id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
 
         tracing::info!(
             event = "affiliate_provision_existing",
             event_id = %event_id,
             status = status,
-            tenant = %tenant_id
+            tenant = %tenant_id,
+            product = %product
         );
         return Ok((
             StatusCode::OK,
             Json(json!({
                 "status": status,
                 "account_id": tenant_id.to_string(),
+                "product": product,
+                "created": false,
+            })),
+        )
+            .into_response());
+    }
+
+    // ── 7a2. A software this app does not sell: the person is a shared record and the
+    // attribution is a per-product fact, so the row is recorded against the existing person and
+    // NO MissedCall Respondr account is minted (there is nothing here to sell them). One email =
+    // one person; this arm never creates a second customer row.
+    if !is_missedcall {
+        let mut tx = state.pool.begin().await?;
+        let status = match req.affiliate_id {
+            Some(affiliate_id) => {
+                if record_attribution(&mut tx, &email, &product, affiliate_id, None, "provision")
+                    .await?
+                {
+                    "attributed"
+                } else {
+                    "already_attributed"
+                }
+            }
+            None => "no_affiliate",
+        };
+
+        sqlx::query("UPDATE processed_provisioning_events SET status = $1 WHERE event_id = $2")
+            .bind(status)
+            .bind(&event_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        tracing::info!(
+            event = "affiliate_provision_other_product",
+            event_id = %event_id,
+            status = status,
+            product = %product,
+            "attribution recorded for a product this app does not sell; no account minted"
+        );
+        return Ok((
+            StatusCode::OK,
+            Json(json!({
+                "status": status,
+                "product": product,
                 "created": false,
             })),
         )
@@ -500,6 +643,17 @@ pub async fn handle_provision(
         let mut tx = state.pool.begin().await?;
 
         if let Some(affiliate_id) = req.affiliate_id {
+            // The pair row IS the attribution (kanban t_d776d77d); the guarded UPDATE below keeps
+            // `tenants.referred_by_affiliate_id` as the mirror for this app's own product only.
+            record_attribution(
+                &mut tx,
+                &email,
+                &product,
+                affiliate_id,
+                Some(tenant_id),
+                "provision",
+            )
+            .await?;
             sqlx::query(
                 "UPDATE tenants SET referred_by_affiliate_id = $1, referred_at = NOW(), \
                   updated_at = NOW() \
@@ -593,20 +747,40 @@ pub async fn handle_provision(
         .into_response())
 }
 
-/// The attribution a charge must carry, read from the ACCOUNT at charge time (§"At checkout").
+/// The attribution a charge must carry, read from the (person, product) PAIR at charge time.
 ///
-/// `(affiliate_id, app_slug)` or `None`. The caller sends NEITHER gateway field when this is
-/// `None` — an empty string is a value to some gateways, and a blank merchant reference reads as a
-/// real one.
+/// `(affiliate_id, app_slug)` or `None`. THE PAIR IS THE SOURCE OF TRUTH (kanban t_d776d77d): the
+/// money path reads ONLY the `(owner email, 'missedcallrespondr')` row, so an affiliate credited
+/// for another software can never ride this app's charge. `tenants.referred_by_affiliate_id` is
+/// only a fallback mirror for an account that predates the pair table. The caller sends NEITHER
+/// gateway field when this is `None` — an empty string is a value to some gateways, and a blank
+/// merchant reference reads as a real one.
 pub async fn attribution_for_checkout(
     db: &PgPool,
     tenant_id: Uuid,
 ) -> Result<Option<(String, String)>, AppError> {
-    let row: Option<(Option<Uuid>,)> =
-        sqlx::query_as("SELECT referred_by_affiliate_id FROM tenants WHERE id = $1")
-            .bind(tenant_id)
-            .fetch_optional(db)
-            .await?;
+    let row: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "WITH owner AS ( \
+             SELECT lower(email) AS person_email \
+               FROM users \
+              WHERE tenant_id = $1 \
+              ORDER BY CASE WHEN role = 'account_owner' THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, \
+                       created_at ASC \
+              LIMIT 1 \
+         ) \
+         SELECT COALESCE( \
+             (SELECT a.affiliate_id \
+                FROM affiliate_attributions a \
+                JOIN owner o ON a.person_email = o.person_email \
+               WHERE a.product = $2 \
+               ORDER BY a.created_at ASC \
+               LIMIT 1), \
+             (SELECT t.referred_by_affiliate_id FROM tenants t WHERE t.id = $1))",
+    )
+    .bind(tenant_id)
+    .bind(PRODUCT_MISSEDCALL)
+    .fetch_optional(db)
+    .await?;
     Ok(row
         .and_then(|(v,)| v)
         .map(|affiliate| (affiliate.to_string(), APP_SLUG.to_string())))
@@ -831,5 +1005,24 @@ mod tests {
         let body = br#"{"a":1}"#;
         let (ts, sig) = sign("k", body).expect("sign");
         assert!(signature_ok("k", &ts, body, &sig));
+    }
+
+    #[test]
+    fn product_defaults_to_this_app_and_refuses_an_unknown_slug() {
+        assert_eq!(resolve_product(None).unwrap(), "missedcallrespondr");
+        assert_eq!(resolve_product(Some("  ")).unwrap(), "missedcallrespondr");
+        // Case and padding are normalised, so one product is one key.
+        assert_eq!(
+            resolve_product(Some(" MissedCallRespondr ")).unwrap(),
+            "missedcallrespondr"
+        );
+        assert_eq!(
+            resolve_product(Some("missedcall")).unwrap(),
+            "missedcallrespondr"
+        );
+        assert_eq!(resolve_product(Some("ADASwift")).unwrap(), "adaswift");
+        // An unknown slug is refused rather than stored (no silent split of a product's rows).
+        assert!(resolve_product(Some("missedcall-respondr")).is_err());
+        assert!(resolve_product(Some("not_an_app")).is_err());
     }
 }
