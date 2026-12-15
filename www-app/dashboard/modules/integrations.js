@@ -3,7 +3,7 @@
 import { html, API, S, viewState, renderApp, avatarSrc, utcTime, utcDate } from './core.js';
 
 const Integrations = () => {
-  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null, targets: [], targetsForm: false, targetsBusy: null, integrations: [], integrationsForm: false, integrationsBusy: null, catalog: null, deliveriesFor: null, deliveries: null, testBusy: false, testMsg: null });
+  const st = viewState('integrations', { providers: [], keys: [], hubStatus: null, keyInput: {}, baseInput: {}, pkInput: {}, busy: null, probe: null, error: null, notice: null, push: {}, pushRes: null, pushBusy: false, hubSync: null, hubLists: [], syncBusy: false, syncMsg: null, targets: [], targetsForm: false, targetsBusy: null, integrations: [], integrationsForm: false, integrationsBusy: null, catalog: null, deliveriesFor: null, deliveries: null, testBusy: false, testMsg: null, openKey: null, catFilter: '' });
   const load = async () => {
     try { const p = await API.get('/available-providers'); st.providers = Array.isArray(p) ? p : (p.providers || []); }
     catch (e) { st.error = 'Could not load providers: ' + e.message; }
@@ -65,6 +65,7 @@ const Integrations = () => {
       if (v && v.ok === true) st.notice = nm + ' connected — the key was accepted.';
       else if (v && v.ok === null) st.notice = nm + ' key saved. ' + ((v && v.message) || 'No live connection test available for this provider yet');
       else st.notice = nm + ' key saved, but the connection test failed: ' + ((v && v.message) || 'no detail');
+      st.openKey = null;
     }
     catch (e) { st.error = (p.name || p.key) + ': ' + e.message; }
     st.busy = null; load();
@@ -82,41 +83,68 @@ const Integrations = () => {
     catch (e) { st.probe = { key: p.key, ok: false, message: e.message }; }
     st.busy = null; renderApp();
   };
-  const controls = (p) => {
+  // ── INTEGRATION CENTER (David fleet rule 2026-12-15) ───────────────────────────────────────
+  // A catalogue grid modelled on Global Control: header + subtitle, live "N connected" count,
+  // category filter, provider cards (name, category, "Sign up at ..." where the catalogue carries a
+  // signup_url, Connect). Clicking Connect opens the provider's config form IN PLACE — provider
+  // name, category, one-line description, labelled fields, Save / Cancel, Test where supported.
+  // The catalogue is DATA-BACKED (GET /available-providers -> available_providers) and coming_soon
+  // rows are NOT rendered: only integrations this app actually spends appear, with no dead buttons.
+  const hostOf = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const canTest = (p) => p.key === 'coreswift' || p.key === 'twilio';
+  const closeConfig = () => { st.openKey = null; st.error = null; st.probe = null; renderApp(); };
+  const configForm = (p) => {
     const k = keyFor(p.key);
     const connected = isConnected(p);
     const pr = st.probe && st.probe.key === p.key ? st.probe : null;
-    // kanban t_3bdea5eb - a provider the app cannot spend is served with coming_soon=true
-    // (GET /available-providers). LABEL, don't hide: the card stays visible but offers NO key
-    // input and NO Connect/Test button, so a customer cannot paste a credential nothing reads.
-    if (p.coming_soon) {
-      return html`<div class="mt-3 space-y-2">
-        <div class="flex items-center gap-2"><span class="badge badge-gray">Coming Soon</span></div>
-        <p class="text-xs text-gray-500">This integration is coming soon — there is nothing to connect yet, so no key is needed.</p>
-      </div>`;
-    }
-    return html`<div class="mt-3 space-y-2">
-      <div class="flex items-center gap-2">
-        <span class="badge ${connected ? 'badge-green' : 'badge-yellow'}">${connected ? 'Connected' : 'Not connected'}</span>
-        ${connected && k ? html`<span class="text-xs text-gray-400">key ${k.api_key}</span>` : ''}
-        ${connected && p.key === 'coreswift' && st.hubStatus && st.hubStatus.base_url ? html`<span class="text-xs text-gray-400">→ ${st.hubStatus.base_url}</span>` : ''}
+    return html`<div class="ic-config" data-config=${p.key} style="border-top:1px solid var(--border);margin-top:8px;padding-top:10px;display:flex;flex-direction:column;gap:8px">
+      <div>
+        <div class="font-semibold ic-config-name">${p.icon ? p.icon + ' ' : ''}${p.name || p.key}</div>
+        <div class="text-xs text-gray-500"><span class="ic-config-category">${p.category || 'Other'}</span> · ${p.description || ''}</div>
       </div>
-      ${connected ? html`<div class="flex gap-2">
-          <button class="btn btn-sm btn-outline" disabled=${st.busy === p.key} onClick=${() => test(p)}>Test connection</button>
-          <button class="btn btn-sm btn-red" disabled=${st.busy === p.key} onClick=${() => disconnect(p)}>Disconnect</button>
-        </div>`
-      : html`<div class="space-y-2">
-          <input class="input" aria-label=${(p.name || p.key) + ' API key'} type="password" placeholder=${(p.name || p.key) + ' API key'} value=${st.keyInput[p.key] || ''} onInput=${e => st.keyInput[p.key] = e.target.value} />
-          ${p.key === 'twilio' ? html`<p class="text-xs text-gray-500">Twilio needs both halves of the credential: paste your Account SID and Auth Token as one value, <code>ACxxxxxxxx:your-auth-token</code>. The pair is checked against Twilio before it is saved.</p>` : ''}
-          ${p.key === 'telnyx' ? html`<input class="input" aria-label="Telnyx account public key (optional)" placeholder="Account public key (optional — only for your OWN Telnyx account)" value=${st.pkInput[p.key] || ''} onInput=${e => st.pkInput[p.key] = e.target.value} />` : ''}
-          ${p.key === 'telnyx' ? html`<p class="text-xs text-gray-500">On your own Telnyx account only, also paste the <strong>account public key</strong> (Account Settings &rarr; Keys &amp; Credentials &rarr; Public Key) so incoming calls and texts are verified against your account. Leave it blank to keep the platform's signing key.</p>` : ''}
-          ${p.requires_base_url ? html`<input class="input" aria-label="Base URL (optional)" placeholder="Base URL (optional — defaults to the platform URL)" value=${st.baseInput[p.key] || ''} onInput=${e => st.baseInput[p.key] = e.target.value} />` : ''}
-          <div class="flex gap-2">
-            <button class="btn btn-sm" disabled=${st.busy === p.key} onClick=${() => connect(p)}>Connect</button>
-            <button class="btn btn-sm btn-outline" disabled=${st.busy === p.key} onClick=${() => test(p)}>Test connection</button>
-          </div>
-        </div>`}
-      ${pr ? html`<div class="text-xs ${pr.ok ? 'text-green-700' : 'text-amber-700'}">${pr.message || (pr.ok ? 'OK' : 'Failed')}</div>` : ''}
+      ${connected && html`<div class="text-xs text-gray-500">Connected${k ? ' — key ' + k.api_key : ''}${p.key === 'coreswift' && st.hubStatus && st.hubStatus.base_url ? ' → ' + st.hubStatus.base_url : ''}</div>`}
+      ${!connected && html`<div>
+        <label class="text-sm font-medium block mb-1" for="ic-key-${p.key}">${(p.name || p.key)} API key</label>
+        <input id="ic-key-${p.key}" class="input" aria-label=${(p.name || p.key) + ' API key'} type="password" placeholder=${(p.name || p.key) + ' API key'} value=${st.keyInput[p.key] || ''} onInput=${e => st.keyInput[p.key] = e.target.value} />
+      </div>`}
+      ${!connected && p.key === 'twilio' && html`<p class="text-xs text-gray-500">Twilio needs both halves of the credential: paste your Account SID and Auth Token as one value, <code>ACxxxxxxxx:your-auth-token</code>. The pair is checked against Twilio before it is saved.</p>`}
+      ${!connected && p.key === 'telnyx' && html`<div>
+        <label class="text-sm font-medium block mb-1" for="ic-pk-${p.key}">Telnyx account public key (optional)</label>
+        <input id="ic-pk-${p.key}" class="input" aria-label="Telnyx account public key (optional)" placeholder="Account public key (optional — only for your OWN Telnyx account)" value=${st.pkInput[p.key] || ''} onInput=${e => st.pkInput[p.key] = e.target.value} />
+        <p class="text-xs text-gray-500 mt-1">On your own Telnyx account only, also paste the <strong>account public key</strong> (Account Settings &rarr; Keys &amp; Credentials &rarr; Public Key) so incoming calls and texts are verified against your account. Leave it blank to keep the platform's signing key.</p>
+      </div>`}
+      ${!connected && p.requires_base_url && html`<div>
+        <label class="text-sm font-medium block mb-1" for="ic-base-${p.key}">Base URL (optional)</label>
+        <input id="ic-base-${p.key}" class="input" aria-label="Base URL (optional)" placeholder="Base URL (optional — defaults to the platform URL)" value=${st.baseInput[p.key] || ''} onInput=${e => st.baseInput[p.key] = e.target.value} />
+      </div>`}
+      ${!connected && html`<div class="text-xs text-gray-500">Where to get this key: ${p.signup_url ? html`<a href=${p.signup_url} target="_blank" rel="noopener">${hostOf(p.signup_url)}</a>` : 'the provider dashboard'}</div>`}
+      <div class="flex gap-2" style="flex-wrap:wrap">
+        ${!connected && html`<button type="button" class="btn btn-sm ic-save" disabled=${st.busy === p.key} onClick=${() => connect(p)}>${st.busy === p.key ? 'Saving…' : 'Save'}</button>`}
+        <button type="button" class="btn btn-sm btn-outline ic-cancel" onClick=${closeConfig}>Cancel</button>
+        ${canTest(p) && connected && html`<button type="button" class="btn btn-sm btn-outline ic-test" disabled=${st.busy === p.key} onClick=${() => test(p)}>Test connection</button>`}
+        ${connected && html`<button type="button" class="btn btn-sm btn-red ic-disconnect" disabled=${st.busy === p.key} onClick=${() => disconnect(p)}>Disconnect</button>`}
+      </div>
+      ${pr && html`<div class="text-xs ${pr.ok ? 'text-green-700' : 'text-amber-700'} ic-test-result">${pr.message || (pr.ok ? 'OK' : 'Failed')}</div>`}
+    </div>`;
+  };
+  const card = (p) => {
+    const connected = isConnected(p);
+    const open = st.openKey === p.key;
+    return html`<div class="card ic-card" data-provider=${p.key} style="margin-bottom:0;display:flex;flex-direction:column;gap:6px">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-semibold" style="margin:0">${p.icon ? p.icon + ' ' : ''}${p.name || p.key}</h3>
+        <span class="badge badge-gray ic-category">${p.category || 'Other'}</span>
+      </div>
+      <p class="text-sm text-gray-600" style="margin:0">${p.description || ''}</p>
+      <div class="flex items-center gap-2" style="flex-wrap:wrap">
+        <span class="badge ${connected ? 'badge-green' : 'badge-yellow'} ic-status">${connected ? 'Connected' : 'Not connected'}</span>
+        ${p.signup_url && html`<a class="text-xs ic-signup" data-signup=${p.key} href=${p.signup_url} target="_blank" rel="noopener">Sign up at ${hostOf(p.signup_url)}</a>`}
+      </div>
+      ${open
+        ? configForm(p)
+        : html`<div class="flex gap-2" style="margin-top:4px">
+            <button type="button" class="btn btn-sm ic-connect" data-connect=${p.key} onClick=${() => { st.openKey = p.key; st.error = null; st.probe = null; renderApp(); }}>${connected ? 'Manage' : 'Connect'}</button>
+          </div>`}
     </div>`;
   };
   // Manual "push now" — POST /integrations/coreswift/push is the same code path the automatic
@@ -267,84 +295,34 @@ const Integrations = () => {
     catch (e) { st.error = e.message; }
     st.integrationsBusy = null; load();
   };
-  const list = ordered();
+  // Only the integrations this app ACTUALLY USES: coming_soon rows are dropped from the grid.
+  const list = ordered().filter(p => !p.coming_soon);
   const core = list.find(p => p.key === 'coreswift');
-  const rest = list.filter(p => p.key !== 'coreswift');
-  return html`<div>
-    <div class="flex items-center justify-between mb-4">
-      <h2 class="text-xl font-bold">Integrations</h2>
-      <button class="btn btn-sm btn-outline" onClick=${() => load()}>Refresh</button>
+  const nConnected = list.filter(isConnected).length;
+  const cats = [];
+  list.forEach(p => { const c = (p.category || '').trim(); if (c && cats.indexOf(c) < 0) cats.push(c); });
+  const shown = list.filter(p => !st.catFilter || (p.category || '') === st.catFilter);
+  return html`<div id="integration-center">
+    <div class="flex items-start justify-between mb-2" style="flex-wrap:wrap;gap:8px">
+      <div>
+        <h2 class="text-xl font-bold">Integration Center</h2>
+        <p class="text-sm text-gray-600" style="margin:2px 0 0">Connect the services this workspace actually uses — telephony, email delivery and your CRM. Save a credential once and the app uses it everywhere that provider is called.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="ic-connected-count" class="badge badge-blue" style="font-size:13px;padding:5px 10px">${nConnected} connected</span>
+        <button class="btn btn-sm btn-outline" onClick=${() => load()}>Refresh</button>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 mb-3" id="ic-category-filter" style="flex-wrap:wrap">
+      <button type="button" class="btn btn-sm ${!st.catFilter ? '' : 'btn-outline'}" data-cat="" aria-pressed=${!st.catFilter} onClick=${() => { st.catFilter = ''; renderApp(); }}>All (${list.length})</button>
+      ${cats.map(c => html`<button type="button" class="btn btn-sm ${st.catFilter === c ? '' : 'btn-outline'}" data-cat=${c} aria-pressed=${st.catFilter === c} onClick=${() => { st.catFilter = st.catFilter === c ? '' : c; renderApp(); }}>${c} (${list.filter(p => (p.category || '') === c).length})</button>`)}
     </div>
     ${st.error ? html`<div class="card" style="border-left:4px solid #dc2626"><b class="text-red-700">Error</b><p class="text-sm text-gray-600 mt-.5">${st.error}</p></div>` : ''}
     ${st.notice ? html`<div class="card" style="border-left:4px solid #059669"><p class="text-sm text-gray-600">${st.notice}</p></div>` : ''}
-    ${core ? html`<div class="card" style="border:2px solid #2563eb">
-      <div class="flex items-start justify-between gap-4" style="flex-wrap:wrap">
-        <div style="flex:1">
-          <h3 class="font-semibold text-lg">🔗 ${core.name || 'CoreSwift CRM'} <span class="badge badge-blue">Recommended</span></h3>
-          <p class="text-sm text-gray-600 mt-1">${core.description || 'Push leads into CoreSwift CRM'}</p>
-          <p class="text-xs text-gray-500 mt-1">Every caller you capture here lands in CoreSwift automatically — the single home for all of your leads.</p>
-          ${controls(core)}
-        </div>
-        <div style="min-width:210px;max-width:100%" class="text-right">
-          <div class="text-sm font-semibold text-blue-700">One CRM for every tool you connect</div>
-          <a class="btn btn-sm" style="display:inline-block;margin-top:8px;text-decoration:none" href="https://coreswiftcrm.com/?utm_source=missedcallrespondr&utm_medium=integration_center" target="_blank" rel="noopener">Get CoreSwift CRM →</a>
-          <div class="mt-2"><a class="text-xs text-blue-600" id="billing-link" href="#" onClick=${e => { e.preventDefault(); S.view = 'billing'; renderApp(); }}>See plans & upgrade</a></div>
-        </div>
-      </div>
-    </div>` : ''}
-    ${core && st.hubStatus && st.hubStatus.connected ? html`<div class="card" style="border-left:4px solid #2563eb">
-      <h3 class="font-semibold">Lead sync into CoreSwift</h3>
-      <p class="text-sm text-gray-600 mt-1">When this is on, every caller and lead you capture here is sent to CoreSwift automatically — into the list you pick, carrying this product's own tag. When it is off, nothing leaves this app.</p>
-      ${st.hubSync ? html`<div class="space-y-3 mt-3">
-        <label class="flex items-center gap-2 text-sm font-medium">
-          <input type="checkbox" id="coreswift-sync-enabled" aria-label="Send new leads to CoreSwift automatically" checked=${st.hubSync.enabled} onChange=${e => { st.hubSync.enabled = e.target.checked; renderApp(); }} />
-          Send new leads to CoreSwift automatically
-        </label>
-        <div>
-          <label class="text-sm font-medium block mb-1" for="coreswift-sync-list">CoreSwift list</label>
-          <select class="input" id="coreswift-sync-list" aria-label="CoreSwift list" value=${st.hubSync.list_id || ''} onChange=${e => { st.hubSync.list_id = e.target.value; renderApp(); }}>
-            <option value="">No list — just the contact</option>
-            ${(st.hubLists || []).map(l => html`<option value=${l.id}>${l.name || l.id}</option>`)}
-            ${st.hubSync.list_id && !(st.hubLists || []).some(l => l.id === st.hubSync.list_id) ? html`<option value=${st.hubSync.list_id}>${st.hubSync.list_id} (current)</option>` : ''}
-          </select>
-          ${(st.hubLists || []).length === 0 ? html`<p class="text-xs text-gray-500 mt-1">No lists found in your CoreSwift account yet — create one there and press Refresh, or leave this on "No list".</p>` : ''}
-        </div>
-        <div>
-          <label class="text-sm font-medium block mb-1" for="coreswift-sync-tags">Extra tags for every synced lead (comma separated)</label>
-          <input class="input" id="coreswift-sync-tags" aria-label="Extra tags for every synced lead" placeholder="e.g. MissedCall Prospect" value=${st.hubSync.tags} onInput=${e => { st.hubSync.tags = e.target.value; }} />
-          <p class="text-xs text-gray-500 mt-1">Each lead also carries its own tags. A tag CoreSwift does not have yet is created there automatically.</p>
-        </div>
-        ${mappingEditor()}
-        <div class="flex items-center gap-3">
-          <button class="btn btn-sm" id="coreswift-sync-save" disabled=${st.syncBusy} onClick=${saveSync}>${st.syncBusy ? 'Saving…' : 'Save lead sync'}</button>
-          ${st.syncMsg && html`<span class="text-xs ${st.syncMsg.ok ? 'text-green-700' : 'text-red-600'}">${st.syncMsg.text}</span>`}
-        </div>
-      </div>` : ''}
-    </div>` : ''}
-    ${core && st.hubStatus && st.hubStatus.connected ? html`<div class="card" style="border-left:4px solid #059669">
-      <h3 class="font-semibold">Push a lead to CoreSwift now</h3>
-      <p class="text-sm text-gray-600 mt-1">The same push the automatic capture path uses, for a lead you captured by hand.</p>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mt-3">
-        <input class="input" aria-label="Name" placeholder="Name" value=${st.push.name || ''} onInput=${e => { st.push.name = e.target.value; }} />
-        <input class="input" aria-label="Company" placeholder="Company" value=${st.push.company || ''} onInput=${e => { st.push.company = e.target.value; }} />
-        <input class="input" aria-label="Phone" placeholder="Phone" value=${st.push.phone || ''} onInput=${e => { st.push.phone = e.target.value; }} />
-        <input class="input" aria-label="Email" placeholder="Email" value=${st.push.email || ''} onInput=${e => { st.push.email = e.target.value; }} />
-        <input class="input" aria-label="Tags (comma separated)" placeholder="Tags (comma separated)" value=${st.push.tags || ''} onInput=${e => { st.push.tags = e.target.value; }} />
-        <input class="input" aria-label="CoreSwift list id (optional)" placeholder="CoreSwift list id (optional)" value=${st.push.list_id || ''} onInput=${e => { st.push.list_id = e.target.value; }} />
-        <input class="input" aria-label="Notes" placeholder="Notes" value=${st.push.notes || ''} onInput=${e => { st.push.notes = e.target.value; }} />
-      </div>
-      <div class="flex items-center gap-3 mt-3">
-        <button class="btn btn-sm btn-green" disabled=${st.pushBusy} onClick=${pushNow}>Push now</button>
-        ${st.pushRes && html`<span class="text-xs ${st.pushRes.ok ? 'text-green-700' : 'text-red-600'}">${st.pushRes.ok ? 'Pushed' : 'Failed'}</span>`}
-      </div>
-      ${st.pushRes && html`<pre class="text-xs bg-gray-50 border rounded p-2 mt-2 overflow-auto" style="max-height:160px">${st.pushRes.text}</pre>`}
-    </div>` : ''}
-    ${rest.length === 0 && !core ? html`<div class="card text-center text-gray-400 py-8">No providers available yet.</div>` : ''}
-    ${rest.map(p => html`<div class="card">
-      <h3 class="font-semibold">${p.icon ? p.icon + ' ' : ''}${p.name || p.key}</h3>
-      <p class="text-sm text-gray-600 mt-1">${p.description || ''}</p>
-      ${controls(p)}
-    </div>`)}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="ic-grid" style="margin-bottom:16px">
+      ${shown.map(card)}
+    </div>
+    ${shown.length === 0 && html`<div class="card text-center text-gray-400 py-8">No integrations match this category.</div>`}
     <div class="card">
       <div class="flex items-center justify-between"><h3 class="font-semibold">Integration targets (webhooks)</h3><button class="btn btn-sm btn-green" onClick=${() => openTargetForm(null)}>+ Add webhook</button></div>
       <p class="text-sm text-gray-600 mt-1">Send an event to your own URL. The app posts each captured event you tick to the webhook.</p>

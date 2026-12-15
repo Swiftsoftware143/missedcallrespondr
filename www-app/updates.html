@@ -4,10 +4,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MissedCall Respondr — What&rsquo;s new</title>
+<script>
+/* Theme read BEFORE paint — no flash of the wrong theme on load (fleet rule 2026-12-15). The shared
+   localStorage key `mc_theme` carries the choice across every MissedCall surface; with no stored
+   choice the OS preference decides (prefers-color-scheme). */
+(function () {
+  try {
+    var t = localStorage.getItem('mc_theme');
+    if (!t) t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
+})();
+</script>
 <meta name="description" content="Everything that has recently shipped in MissedCall Respondr.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="alternate icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
   :root{--indigo:#4f46e5;--indigo-light:#a5b4fc;--bg-dark:#0E0F12;--bg-card:#16181D;--border:#2A2D38;--text-primary:#F1F5F9;--text-secondary:#CBD5E1;--text-muted:#94A3B8;--success:#22C55E}
+  /* Day palette (fleet rule 2026-12-15): the same token names, swapped by html[data-theme="light"].
+     No rule below knows which theme is active. */
+  html[data-theme="light"]{color-scheme:light;--bg-dark:#f6f7fb;--bg-card:#ffffff;--bg-elevated:#eef0f6;--border:#dde1ea;--text-primary:#16181d;--text-secondary:#4b5563;--text-muted:#77808f;--indigo-light:#4f46e5}
+  html[data-theme="dark"]{color-scheme:dark}
+  .theme-toggle{position:fixed;left:16px;bottom:16px;z-index:9999;display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.18);font-family:inherit}
+  .theme-toggle:hover{border-color:var(--indigo)}
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;background:var(--bg-dark);color:var(--text-primary);line-height:1.6;min-height:100vh}
   a{color:var(--indigo-light)}
@@ -75,5 +93,9 @@
     <span>&copy; 2026 MissedCall Respondr</span>
   </footer>
 </div>
+<button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle day/night mode"><span id="theme-toggle-icon" aria-hidden="true">🌙</span><span id="theme-toggle-label">Night mode</span></button>
+<script>
+(function(){var b=document.getElementById('theme-toggle');if(!b)return;function p(){var d=document.documentElement.getAttribute('data-theme')==='dark';var i=document.getElementById('theme-toggle-icon');var l=document.getElementById('theme-toggle-label');if(i)i.textContent=d?'☀️':'🌙';if(l)l.textContent=d?'Day mode':'Night mode';}b.addEventListener('click',function(){var n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);try{localStorage.setItem('mc_theme',n);}catch(e){}p();});p();})();
+</script>
 </body>
 </html>

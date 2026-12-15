@@ -122,6 +122,25 @@ html[data-theme="dark"] .badge-gray{background:#2a2d3a;color:#9aa0a6}
 .nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .nav-item:hover{background:var(--surface-2);color:var(--text-primary)}
 .nav-item.active{background:var(--accent-btn);color:#fff}
+/* Console navigation (David fleet rule 2026-12-15): one sidebar, two modes via a segmented toggle.
+   [ My Workspace ] = flat list of 3 labelled sections. [ Admin ] = accordion of 6 pillars, admin
+   accounts only. Neither mode ever shows the other's entries. */
+.seg{display:flex;gap:4px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:3px;margin:0 4px 12px}
+.seg-btn{flex:1;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;line-height:1.2;white-space:nowrap}
+.seg-btn:hover{color:var(--text-primary)}
+.seg-btn.active{background:var(--accent-btn);color:#fff}
+.nav-section-label{padding:10px 12px 4px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:var(--text-muted)}
+.nav-sep{height:1px;background:var(--border);margin:8px 6px}
+.acc-head{display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;border:0;border-radius:8px;background:transparent;color:var(--text-primary);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.acc-head:hover{background:var(--surface-2)}
+.acc-head .acc-chev{margin-left:auto;font-size:10px;color:var(--text-muted)}
+.acc-body{padding:0 0 4px 8px}
+.acc-note{padding:6px 12px 8px;font-size:12px;color:var(--text-muted)}
+.avatar-btn{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:10px;background:transparent;color:var(--text-primary);font-family:inherit;cursor:pointer;text-align:left}
+.avatar-btn:hover{background:var(--surface-2)}
+.avatar-menu{background:var(--surface-3);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-2);padding:4px;margin-top:4px}
+.avatar-menu button{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text-primary);font-family:inherit;font-size:13px;cursor:pointer}
+.avatar-menu button:hover{background:var(--surface-2)}
 .table{width:100%;border-collapse:collapse}
 .table th{text-align:left;padding:10px 12px;font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;border-bottom:2px solid var(--border)}
 .table td{padding:10px 12px;font-size:14px;border-bottom:1px solid var(--border);color:var(--text-primary)}
@@ -611,37 +630,104 @@ const App = () => {
   // /auth/profile and PUT /auth/password would write to the OPERATOR's own user row: the Profile
   // view is removed from an impersonated session, and a banner names the impersonated tenant.
   const impTenant = (API.user && API.user.impersonated) ? (API.user.tenant || 'a tenant') : null;
-  const nav = [
-    { id: 'overview', label: 'Overview', icon: '📊' },
-    { id: 'calls', label: 'Calls', icon: '📞' },
-    { id: 'phoneNumbers', label: 'Phone Numbers', icon: '📱' },
-    { id: 'rules', label: 'Response Rules', icon: '⚙️' },
-    // Business setup (card t_62537e2a): the onboarding questionnaire, driven entirely by the
-    // version the admin published. No question is hard-coded in this app.
-    { id: 'onboarding', label: 'Business setup', icon: '📝' },
-    { id: 'templates', label: 'Templates', icon: '📋' },
-    { id: 'messages', label: 'Messages', icon: '💬' },
-    { id: 'followups', label: 'Follow-ups', icon: '⏰' },
-    { id: 'calendar', label: 'Calendar', icon: '📅' },
-    { id: 'contacts', label: 'Contacts', icon: '👥' },
-    { id: 'lists', label: 'Lists', icon: '🗂️' },
-    { id: 'tickets', label: 'Tickets', icon: '🎫' },
-    { id: 'inbox', label: 'Inbox', icon: '📬' },
-    { id: 'workspaces', label: 'Workspaces', icon: '🗂️' },
-    { id: 'integrations', label: 'Integrations', icon: '🔗' },
-    { id: 'team', label: 'Your team', icon: '🤝' },
-    { id: 'branding', label: 'Email Branding', icon: '🎨' },
-    { id: 'donotmail', label: 'Do Not Mail', icon: '🚫' },
-    { id: 'apikeys', label: 'API Keys', icon: '🔑' },
-    { id: 'voiceai', label: 'Voice AI', icon: '🗣️' },
-    { id: 'roi', label: 'ROI', icon: '📊' },
-    { id: 'billing', label: 'Plan & Billing', icon: '💳' },
-    { id: 'profile', label: 'Profile', icon: '👤' },
-    { id: 'mcp', label: 'MCP', icon: '🤖' }
-  ].filter(n => !(impTenant && n.id === 'profile'));
+  // ---- CONSOLE NAVIGATION (David fleet rule 2026-12-15) ----------------------------------------
+  // ONE sidebar, TWO modes behind a segmented toggle: [ My Workspace ] | [ Admin ]. Platform admins
+  // see both modes; every other account never sees the toggle (and every /api/v1/admin/* route
+  // refuses a non-admin 403 server-side — this is presentation only). Each mode renders ONLY its
+  // own menu. Profile lives in the avatar menu, never in the nav. Clicking any entry scrolls to the
+  // top. The Admin accordion starts collapsed with the active group open (none active -> all shut).
+  const ADMIN_ROLES = ['admin', 'super_admin', 'agency_admin'];
+  const isAdmin = !!(API.user && ADMIN_ROLES.indexOf(API.user.role) >= 0 && !impTenant);
+  const mode = (isAdmin && S.consoleMode === 'admin') ? 'admin' : 'workspace';
+  const go = (id) => { S.view = id; renderApp(); try { window.scrollTo(0, 0); } catch (e) {} };
+  const openAdminView = (id) => { window.location.href = 'https://admin.missedcallrespondr.com/?view=' + encodeURIComponent(id); };
+  const userMenu = [
+    { id: 'sec-overview', label: 'Overview (daily)', items: [
+      { id: 'overview', label: 'Overview', icon: '📊' },
+      { id: 'calls', label: 'Calls', icon: '📞' },
+      { id: 'messages', label: 'Messages', icon: '💬' },
+      { id: 'inbox', label: 'Inbox', icon: '📬' },
+      { id: 'followups', label: 'Follow-ups', icon: '⏰' },
+      { id: 'calendar', label: 'Calendar', icon: '📅' },
+      { id: 'tickets', label: 'Tickets', icon: '🎫' }
+    ] },
+    { id: 'sec-workspace', label: 'Workspace & Brand', items: [
+      // Business setup (card t_62537e2a): the onboarding questionnaire, driven entirely by the
+      // version the admin published. No question is hard-coded in this app.
+      { id: 'phoneNumbers', label: 'Phone Numbers', icon: '📱' },
+      { id: 'rules', label: 'Response Rules', icon: '⚙️' },
+      { id: 'onboarding', label: 'Business setup', icon: '📝' },
+      { id: 'templates', label: 'Templates', icon: '📋' },
+      { id: 'contacts', label: 'Contacts', icon: '👥' },
+      { id: 'lists', label: 'Lists', icon: '🗂️' },
+      { id: 'voiceai', label: 'Voice AI', icon: '🗣️' },
+      { id: 'branding', label: 'Email Branding', icon: '🎨' },
+      { id: 'donotmail', label: 'Do Not Mail', icon: '🚫' },
+      { id: 'team', label: 'Your team', icon: '🤝' },
+      { id: 'workspaces', label: 'Workspaces', icon: '🗂️' },
+      { id: 'integrations', label: 'Integration Center', icon: '🔗' }
+    ] },
+    { id: 'sec-developer', label: 'Developer & Account', items: [
+      { id: 'apikeys', label: 'API Keys', icon: '🔑' },
+      { id: 'mcp', label: 'MCP', icon: '🤖' },
+      { id: 'roi', label: 'ROI', icon: '📈' },
+      { id: 'billing', label: 'Plan & Billing', icon: '💳' }
+    ] }
+  ];
+  // The 6 admin pillars. Entries open the operator console (admin.missedcallrespondr.com) at that
+  // screen — the admin console reads ?view=<id> on boot and scrolls it into the sidebar's accordion.
+  const adminPillars = [
+    { id: 'pil-overview', label: 'Overview & Ops', items: [
+      { id: 'ops', label: 'Operator Console', icon: '🛠' },
+      { id: 'site-config', label: 'Site Config', icon: '🌐' },
+      { id: 'feedback', label: 'Feedback', icon: '💬' }
+    ] },
+    { id: 'pil-engagement', label: 'Campaigns & Engagement', items: [
+      { id: 'campaigns', label: 'Campaigns', icon: '📣' },
+      { id: 'rules', label: 'Response Rules', icon: '⚙️' },
+      { id: 'templates', label: 'Templates', icon: '📋' },
+      { id: 'onboarding', label: 'Onboarding', icon: '📝' },
+      { id: 'follow-ups', label: 'Follow-Ups', icon: '⏰' },
+      { id: 'calendar', label: 'Calendar', icon: '📅' },
+      { id: 'leads', label: 'Leads', icon: '🎯' },
+      { id: 'deals', label: 'Deals', icon: '💰' }
+    ] },
+    // MissedCall Respondr ships NO loyalty / rewards module (no points, tiers or reward routes).
+    // The pillar stays visible and says so, rather than pretending with a dead entry.
+    { id: 'pil-loyalty', label: 'Loyalty & Rewards', items: [], note: 'Not used by MissedCall Respondr — this app has no loyalty or rewards module.' },
+    { id: 'pil-audience', label: 'Audience & Comms', items: [
+      { id: 'contacts', label: 'Contacts', icon: '👥' },
+      { id: 'lists', label: 'Lists', icon: '📇' },
+      { id: 'tags', label: 'Tags', icon: '🏷️' },
+      { id: 'sms', label: 'SMS Compliance', icon: '📱' },
+      { id: 'tickets', label: 'Tickets', icon: '🎫' },
+      { id: 'clients', label: 'Clients', icon: '🤝' }
+    ] },
+    { id: 'pil-billing', label: 'Tenants & Billing', items: [
+      { id: 'tenants', label: 'Tenants', icon: '🗂️' },
+      { id: 'plans', label: 'Plans & Features', icon: '💳' },
+      { id: 'provisioning', label: 'Provisioning', icon: '🏷' },
+      { id: 'payment-providers', label: 'Payment Providers', icon: '💳' },
+      { id: 'my-plan', label: 'Plan & Pricing', icon: '🧾' }
+    ] },
+    { id: 'pil-system', label: 'System & Support', items: [
+      { id: 'email-provider', label: 'Email Provider', icon: '📧' },
+      { id: 'email-templates', label: 'Email Templates', icon: '📨' },
+      { id: 'branding', label: 'Email Branding', icon: '🎨' },
+      { id: 'workspaces', label: 'Workspaces', icon: '🗃️' },
+      { id: 'team', label: 'Your Team', icon: '👥' },
+      { id: 'core', label: 'CoreSwift', icon: '🔗' },
+      { id: 'api-keys', label: 'API Keys', icon: '🔑' },
+      { id: 'mcp', label: 'MCP', icon: '🔌' },
+      { id: 'portfolio', label: 'Portfolio', icon: '🏢' }
+    ] }
+  ];
   const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
+  const activePillar = adminPillars.filter(p => p.items.some(it => it.id === S.view))[0];
+  const pillarOpen = (p) => (S.adminPillar === undefined) ? !!(activePillar && activePillar.id === p.id) : (S.adminPillar === p.id);
+  const togglePillar = (p) => { S.adminPillar = pillarOpen(p) ? null : p.id; renderApp(); };
   return html`<div class="flex">
     <aside class="sidebar">
       <div class="flex items-center gap-2 px-3 py-4 mb-2">
@@ -650,14 +736,38 @@ const App = () => {
           : html`<span class="text-2xl">📞</span>`}
         <span class="nav-txt font-bold text-gray-800">MissedCall</span>
       </div>
-      <nav class="flex-1 space-y-1" aria-label="Console sections">
-        ${nav.map(n => html`<button type="button" class="nav-item ${S.view===n.id?'active':''}" aria-current=${S.view===n.id?'page':'false'} onClick=${() => { S.view = n.id; renderApp(); }}><span aria-hidden="true">${n.icon}</span><span class="nav-txt">${n.label}</span></button>`)}
+      ${isAdmin && html`<div class="seg" id="mode-switcher" role="tablist" aria-label="Console mode">
+        <button type="button" id="mode-workspace" role="tab" aria-selected=${mode === 'workspace'} class="seg-btn ${mode === 'workspace' ? 'active' : ''}" onClick=${() => { S.consoleMode = 'workspace'; S.avatarOpen = false; renderApp(); try { window.scrollTo(0, 0); } catch (e) {} }}>My Workspace</button>
+        <button type="button" id="mode-admin" role="tab" aria-selected=${mode === 'admin'} class="seg-btn ${mode === 'admin' ? 'active' : ''}" onClick=${() => { S.consoleMode = 'admin'; S.adminPillar = undefined; S.avatarOpen = false; renderApp(); try { window.scrollTo(0, 0); } catch (e) {} }}>Admin</button>
+      </div>`}
+      <nav class="flex-1" aria-label="Console sections">
+        ${mode === 'workspace' && userMenu.map(sec => html`<div class="nav-section" data-section=${sec.id}>
+          <div class="nav-section-label nav-txt">${sec.label}</div>
+          ${sec.items.map(n => html`<button type="button" class="nav-item ${S.view===n.id?'active':''}" aria-current=${S.view===n.id?'page':'false'} onClick=${() => go(n.id)}><span aria-hidden="true">${n.icon}</span><span class="nav-txt">${n.label}</span></button>`)}
+        </div>`)}
+        ${mode === 'admin' && adminPillars.map(p => html`<div class="acc-group" data-pillar=${p.id}>
+          <button type="button" class="acc-head" aria-expanded=${pillarOpen(p) ? 'true' : 'false'} onClick=${() => togglePillar(p)}>
+            <span>${p.label}</span><span class="acc-chev">${pillarOpen(p) ? '▾' : '▸'}</span>
+          </button>
+          ${pillarOpen(p) && html`<div class="acc-body">
+            ${p.items.length === 0 ? html`<div class="acc-note">${p.note || 'Nothing here yet.'}</div>`
+              : p.items.map(n => html`<button type="button" class="nav-item" onClick=${() => openAdminView(n.id)}><span aria-hidden="true">${n.icon}</span><span class="nav-txt">${n.label}</span></button>`)}
+          </div>`}
+        </div>`)}
       </nav>
-      <!-- The signed-in person, by NAME like every other app's sidebar (cron 2026-10-18). This used
-           to print the raw email address here while the overview said "Welcome back, <name>", so the
-           one place a customer looks to confirm who they are showed an address instead of their name.
-           The email stays reachable as the tooltip, and remains the fallback when no name is set. -->
-      <div class="text-xs text-gray-400 px-3 py-2 truncate" title=${c.email || ''}>${c.name || c.email || ''}</div>
+      <!-- The signed-in person, by NAME like every other app's sidebar (cron 2026-10-18), and the
+           avatar menu that now carries PROFILE (David fleet rule 2026-12-15: profile lives in the
+           avatar menu, not the nav). -->
+      <div style="position:relative" class="px-1 pb-1">
+        <button type="button" id="avatar-menu-btn" class="avatar-btn" aria-haspopup="menu" aria-expanded=${S.avatarOpen ? 'true' : 'false'} title=${c.email || ''} onClick=${() => { S.avatarOpen = !S.avatarOpen; renderApp(); }}>
+          <span style="width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${(String(c.name || c.email || 'A')).charAt(0).toUpperCase()}</span>
+          <span class="nav-txt" style="min-width:0;font-size:12px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.name || c.email || ''}</span>
+          <span class="acc-chev" style="margin-left:auto">▾</span>
+        </button>
+        ${S.avatarOpen && html`<div class="avatar-menu" id="avatar-menu" role="menu">
+          ${!impTenant && html`<button type="button" id="avatar-profile" role="menuitem" onClick=${() => { S.avatarOpen = false; go('profile'); }}>Profile</button>`}
+        </div>`}
+      </div>
       <!-- The account LEVEL (kanban t_9cd2c8f2): the REAL plan tier from GET /auth/me, never the
            literal word "User" (the FunnelSwift defect). Falls back to "Free" only when the server
            has not answered yet. -->

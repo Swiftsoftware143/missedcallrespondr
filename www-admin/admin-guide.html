@@ -177,6 +177,7 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#system-overview">How this guide works</a></li>
     <li><a href="#signing-in">Signing in, and who may do what</a></li>
     <li><a href="#dashboard">The dashboard</a></li>
+    <li><a href="#console-navigation">Console navigation &mdash; Workspace | Admin</a></li>
     <li><a href="#quick-reference">The screens at a glance</a></li>
     <li><a href="#response-rules">Response rules &mdash; what happens when a call is missed</a></li>
     <li><a href="#phone-numbers">Phone numbers</a></li>
@@ -274,27 +275,63 @@ html[data-theme="dark"] code{color:#fda4af}
   list is a bug worth reporting, not something to explain away.</p>
 
   <h2 id="quick-reference">The screens at a glance</h2>
+  <p>
+    The operator console organises every screen into the six-pillar accordion described above. One
+    screen appears once; nothing is listed twice.
+  </p>
   <ul>
-    <li><strong>Dashboard</strong> &mdash; totals and recent activity.</li>
-    <li><strong>Phone Numbers</strong> &mdash; the numbers this company answers calls on.</li>
-    <li><strong>Response Rules</strong> &mdash; what a text-back says, and when it fires.</li>
-    <li><strong>Calls</strong> &mdash; every call, with the text that was sent and the follow-up it
-      created.</li>
-    <li><strong>Follow-Ups</strong> &mdash; the call-backs that are due.</li>
-    <li><strong>Contacts</strong> &mdash; the people who called, with their own fields, notes and tags.</li>
-    <li><strong>Templates</strong> and <strong>Campaigns</strong> &mdash; the wording of a message, and a
-      message sent to a list.</li>
-    <li><strong>Deals</strong>, <strong>Leads</strong>, <strong>Lists</strong>, <strong>Tags</strong> &mdash;
-      the working parts of a company's pipeline.</li>
-    <li><strong>Tickets</strong> &mdash; support requests from the company's own clients.</li>
-    <li><strong>Calendar</strong> &mdash; follow-ups and campaign sends on a month grid.</li>
-    <li><strong>CoreSwift</strong> &mdash; the CRM that leads are pushed into.</li>
-    <li><strong>Onboarding</strong>, <strong>Feedback</strong>, <strong>Portfolio</strong> &mdash; the
-      questions a new company answers, what companies tell us, and the operator's own businesses.</li>
-    <li><strong>Plan &amp; Pricing</strong>, <strong>Your Team</strong>, <strong>API Keys</strong>,
-      <strong>Email Branding</strong>, <strong>My Account</strong> &mdash; the account itself.</li>
-    <li><strong>Operator-only</strong> &mdash; Tenants, Plans &amp; Features, Provisioning, Payment
-      Providers, Email Templates, Email Provider, Site Config.</li>
+    <li><strong>Overview &amp; Ops</strong> &mdash; Operator Console, Dashboard, Site Config, Feedback.</li>
+    <li><strong>Campaigns &amp; Engagement</strong> &mdash; Campaigns, Response Rules, Templates,
+      Onboarding, Follow-Ups, Calendar, Leads, Deals.</li>
+    <li><strong>Loyalty &amp; Rewards</strong> &mdash; not used by MissedCall Respondr: this app has no
+      loyalty or rewards module (no points, tiers or reward routes), so the pillar says so instead of
+      pointing at a screen that does not exist.</li>
+    <li><strong>Audience &amp; Comms</strong> &mdash; Contacts, Lists, Tags, SMS Compliance, Tickets,
+      Clients.</li>
+    <li><strong>Tenants &amp; Billing</strong> &mdash; Tenants, Plans &amp; Features, Provisioning,
+      Payment Providers, Plan &amp; Pricing.</li>
+    <li><strong>System &amp; Support</strong> &mdash; Email Provider, Email Templates, Email Branding,
+      Workspaces, Your Team, CoreSwift, API Keys, MCP, Portfolio.</li>
+    <li><strong>My Account</strong> (the operator's own profile) is not in the nav: it lives in the
+      <strong>avatar menu</strong> under the operator's name.</li>
+  </ul>
+
+  <h2 id="console-navigation">Console navigation &mdash; Workspace | Admin</h2>
+  <p>
+    The sidebar is a mode switcher. At the top of the sidebar is a segmented toggle:
+    <strong>My Workspace</strong> | <strong>Admin</strong>. My Workspace opens the customer console
+    (app.missedcallrespondr.com) that the company's own people use; <strong>Admin</strong> is this
+    operator console. Each mode shows only its own menu.
+  </p>
+  <p>
+    What the operator controls here:
+  </p>
+  <ul>
+    <li><strong>The Admin menu is an accordion of six pillars</strong> &mdash; Overview &amp; Ops;
+      Campaigns &amp; Engagement; Loyalty &amp; Rewards; Audience &amp; Comms; Tenants &amp; Billing;
+      System &amp; Support. Groups are collapsed by default and the group holding the screen you are
+      on opens itself. Clicking a heading opens or closes its group.</li>
+    <li><strong>Who sees Admin.</strong> Only a platform administrator account
+      (<code>admin</code>, <code>super_admin</code>, <code>agency_admin</code>) can sign in to this
+      console at all; every operator-only route answers <code>403 Platform admin role required</code>
+      to any other account, whether or not a menu was shown to it. In the customer console the toggle
+      is drawn only for those roles &mdash; a regular account never sees it.</li>
+    <li><strong>Profile goes to the avatar menu.</strong> Click the operator name under the sidebar to
+      get <em>My Account</em>; it is deliberately not a nav entry.</li>
+    <li><strong>No duplicate entries.</strong> Every screen is reachable from exactly one place in the
+      accordion.</li>
+    <li><strong>Clicking any menu entry scrolls the page to the top</strong>, so a long screen never
+      opens half-way down.</li>
+    <li><strong>Deep links.</strong> The customer console's Admin entries open this console at a
+      specific screen with <code>?view=&lt;id&gt;</code> (for example
+      <code>https://admin.missedcallrespondr.com/?view=tenants</code>), and that screen's pillar opens
+      automatically.</li>
+    <li><strong>Integration Center.</strong> The customer-facing Integration Center is the catalogue the
+      workspace connects providers from. It is data-backed (<code>available_providers</code>, served by
+      <code>GET /api/v1/available-providers</code>): name, category, sign-up link and sort order are
+      rows, not code, and rows flagged <code>coming_soon</code> are not offered to customers. To add a
+      connector, insert the row (key, name, description, category, signup_url) &mdash; the grid picks
+      it up on the next load.</li>
   </ul>
 
   <h2 id="response-rules">Response rules &mdash; what happens when a call is missed</h2>

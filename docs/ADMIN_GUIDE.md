@@ -17,6 +17,46 @@ transcribes or plays a voicemail, and no console screen and no guide may claim o
 - **Admin Web App:** Served via app backend on port 8088
 - **Repo:** the MissedCall Respondr source tree
 
+## Console Navigation — Workspace | Admin (fleet rule 2026-12-15)
+
+The console sidebar is a **mode switcher**, not a stacked list.
+
+- **Segmented toggle at the top of the sidebar:** `[ My Workspace ] | [ Admin ]`. My Workspace opens
+  the customer console (`app.missedcallrespondr.com`); Admin is the operator console
+  (`admin.missedcallrespondr.com`). Each mode shows only its own menu. Platform administrators see
+  both modes; a regular account never sees the toggle, and every operator-only API route still
+  answers `403 Platform admin role required` to a non-admin.
+- **User menu:** a flat list in three labelled sections — *Overview (daily)* (Overview, Calls,
+  Messages, Inbox, Follow-ups, Calendar, Tickets), *Workspace & Brand* (Phone Numbers, Response
+  Rules, Business setup, Templates, Contacts, Lists, Voice AI, Email Branding, Do Not Mail, Your
+  team, Workspaces, Integration Center), *Developer & Account* (API Keys, MCP, ROI, Plan &
+  Billing). No accordion.
+- **Admin menu:** an accordion of six pillars — Overview & Ops; Campaigns & Engagement; Loyalty &
+  Rewards; Audience & Comms; Tenants & Billing; System & Support. Each screen appears exactly once.
+  Groups are collapsed by default and the group holding the current screen opens itself.
+  *Loyalty & Rewards* carries no entries: MissedCall Respondr has no loyalty/rewards module, and the
+  pillar says so rather than showing a dead link.
+- **Profile** lives in the **avatar menu** (click the operator's name under the sidebar → My
+  Account), never in the nav.
+- Clicking any menu entry **scrolls the page to the top**.
+- Deep link: `?view=<id>` on the admin console opens that screen and opens its pillar.
+
+## Integration Center (fleet rule 2026-12-15)
+
+The customer-facing Integration Center is a catalogue grid: header + subtitle, a live
+*N connected* count, a category filter (All / CRM / Telephony / Email) and one card per connector
+that MissedCall Respondr actually uses — CoreSwift (CRM), Telnyx and Twilio (Telephony), Mailgun,
+SendGrid and Sendiio (Email). Each card shows name, category, one-line description, status and a
+*Sign up at …* link where the provider publishes one. **Connect** opens the provider's configuration
+form **in place** (provider name, category, description, labelled fields, Save / Cancel, Test where
+supported — CoreSwift and Twilio).
+
+The catalogue is data-backed: `available_providers` (served by `GET /api/v1/available-providers`)
+carries `category`, `signup_url` and `sort_order` since migration
+`000111_provider_catalogue_category_and_signup.sql`. Rows with `coming_soon = true` are not shown,
+and there are no dead Connect buttons. To add a connector: insert the row (key, name, description,
+category, signup_url) — the grid picks it up on the next load with no frontend change.
+
 ## Email Templates
 
 All transactional emails use the `email_templates` table with `{{variable}}` placeholder support.

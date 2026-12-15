@@ -424,9 +424,13 @@ pub async fn list_available_providers(
     // (customer dashboard Integrations view) or a labelled refusal (operator console) instead of a
     // key box for a provider this app cannot spend (migrations/000036_provider_coming_soon.sql,
     // kanban t_3bdea5eb). The row stays visible and `is_active` stays true — LABEL, don't hide.
+    // Integration Center (David fleet rule 2026-12-15): category + signup_url + sort_order ride the
+    // same response so the console's filter chips and "Sign up at …" links are DATA-BACKED — a new
+    // connector is a row in available_providers, never a frontend edit.
     let rows = sqlx::query(
-        "SELECT key, name, description, requires_base_url, requires_metadata, icon, coming_soon
-         FROM available_providers ORDER BY name ",
+        "SELECT key, name, description, requires_base_url, requires_metadata, icon, coming_soon,
+                category, signup_url, sort_order
+         FROM available_providers ORDER BY sort_order, name ",
     )
     .fetch_all(&state.pool)
     .await?;
@@ -440,6 +444,9 @@ pub async fn list_available_providers(
         let req_meta: Value = row.get("requires_metadata");
         let icon_val: Option<String> = row.get("icon");
         let coming_soon: bool = row.get("coming_soon");
+        let category: String = row.get("category");
+        let signup_url: Option<String> = row.get("signup_url");
+        let sort_order: i32 = row.get("sort_order");
         providers.push(Value::Object(serde_json::Map::from_iter([
             (String::from("key"), Value::String(key)),
             (String::from("name"), Value::String(name)),
@@ -448,6 +455,9 @@ pub async fn list_available_providers(
             (String::from("requires_metadata"), req_meta),
             (String::from("icon"), Value::from(icon_val)),
             (String::from("coming_soon"), Value::Bool(coming_soon)),
+            (String::from("category"), Value::String(category)),
+            (String::from("signup_url"), Value::from(signup_url)),
+            (String::from("sort_order"), Value::from(sort_order)),
         ])));
     }
 

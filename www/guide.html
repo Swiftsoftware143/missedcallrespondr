@@ -202,7 +202,8 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <li><a href="#tickets">Tickets</a></li>
     <li><a href="#templates">Message Templates</a></li>
     <li><a href="#messages">Messages</a></li>
-    <li><a href="#integrations">Integrations</a></li>
+    <li><a href="#console-navigation">Console navigation</a></li>
+    <li><a href="#integrations">Integration Center</a></li>
     <li><a href="#settings">Profile &amp; Account</a></li>
     <li><a href="#email-branding">Email Branding</a></li>
     <li><a href="#team">Your team</a></li>
@@ -811,13 +812,47 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     </p>
   </div>
 
-  <!-- Integrations -->
-  <h2 id="integrations">Integrations</h2>
+    <!-- Console navigation -->
+  <h2 id="console-navigation">Console navigation — My Workspace and Admin</h2>
   <p>
-    <strong>Integrations</strong> is the provider catalogue for this account. Each card shows a status
-    badge — <strong>Connected</strong> or <strong>Not connected</strong> — and the controls that apply
-    to it. The catalogue is read live, so a provider added on the platform appears here without waiting for
-    an update.
+    The sidebar is a <strong>mode switcher</strong>, not a stacked list. Platform administrators see a
+    segmented toggle at the top of the sidebar — <strong>My Workspace</strong> | <strong>Admin</strong>
+    — and each mode shows only its own menu. A regular account never sees the toggle.
+  </p>
+  <ul>
+    <li><strong>My Workspace</strong> is a flat menu in three labelled sections: <em>Overview
+      (daily)</em> (Overview, Calls, Messages, Inbox, Follow-ups, Calendar, Tickets),
+      <em>Workspace &amp; Brand</em> (Phone Numbers, Response Rules, Business setup, Templates, Contacts,
+      Lists, Voice AI, Email Branding, Do Not Mail, Your team, Workspaces, Integration Center) and
+      <em>Developer &amp; Account</em> (API Keys, MCP, ROI, Plan &amp; Billing).</li>
+    <li><strong>Admin</strong> (administrators only) is an accordion of six pillars: <em>Overview &amp;
+      Ops</em>, <em>Campaigns &amp; Engagement</em>, <em>Loyalty &amp; Rewards</em>, <em>Audience &amp;
+      Comms</em>, <em>Tenants &amp; Billing</em> and <em>System &amp; Support</em>. Groups start
+      collapsed and the group holding the screen you are on opens itself; clicking an entry opens that
+      screen in the operator console. MissedCall Respondr has no loyalty or rewards module, so that
+      pillar says so rather than pointing at a dead link.</li>
+    <li><strong>Profile</strong> lives in the avatar menu (click your name at the bottom of the
+      sidebar), not in the nav.</li>
+    <li>Clicking any menu entry scrolls the page back to the top.</li>
+    <li>Admin screens refuse a non-admin account server-side (HTTP 403) even if its URL or API is
+      called directly — the toggle only decides what is drawn.</li>
+  </ul>
+
+<!-- Integrations -->
+  <h2 id="integrations">Integration Center</h2>
+  <p>
+    <strong>Integration Center</strong> is the provider catalogue for this workspace. The header shows a
+    live <strong>N connected</strong> count, and the category filter (All / CRM / Telephony / Email)
+    narrows the grid to the kind of service you are connecting. Each card carries the provider's name,
+    its category, a one-line description, a <strong>Connected</strong> or <strong>Not connected</strong>
+    badge and — where the provider publishes a sign-up page — a <strong>Sign up at …</strong> link that
+    opens it in a new tab.
+  </p>
+  <p>
+    Only the integrations this app actually uses are listed: telephony (Telnyx, Twilio), email delivery
+    (Mailgun, SendGrid, Sendiio) and the CRM (CoreSwift). The catalogue is read live from the platform,
+    so a connector added later appears here without an update, and providers marked as not yet available
+    are not shown at all — there are no "coming soon" cards and no button that does nothing.
   </p>
 
   <h3>Available Providers</h3>
@@ -825,30 +860,34 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <thead>
       <tr>
         <th>Provider</th>
+        <th>Category</th>
         <th>Purpose</th>
       </tr>
     </thead>
     <tbody>
-      <tr><td>CoreSwift CRM</td><td>Push leads into CoreSwift CRM. Pinned first as <em>Recommended</em>, and the integration every captured call flows into.</td></tr>
-      <tr><td>Telnyx</td><td>Telnyx is the default. It's included with every plan: we run the Telnyx account, so calls, SMS and number management work without any key of your own. On Pro and above you can instead bring your own Telnyx account (BYOK) and paste its API key.</td></tr>
-      <tr><td>Twilio</td><td>Twilio is optional and bring-your-own (BYOK): connect your own Twilio account only if you prefer it. Paste your Twilio Account SID and Auth Token — they are checked with Twilio before they are saved.</td></tr>
-      <tr><td>Mailgun, SendGrid, Sendiio</td><td>Transactional and campaign email delivery.</td></tr>
-      <tr><td>OpenAI, DeepSeek</td><td>AI models for content generation.</td></tr>
-      <tr><td>Nexweave</td><td>Personalized video/image generation.</td></tr>
-      <tr><td>SAM.gov</td><td>Federal contracting opportunities.</td></tr>
+      <tr><td>CoreSwift CRM</td><td>CRM</td><td>Push leads into CoreSwift CRM — the integration every captured call flows into.</td></tr>
+      <tr><td>Telnyx</td><td>Telephony</td><td>Telnyx is the default. It's included with every plan: we run the Telnyx account, so calls, SMS and number management work without any key of your own. On Pro and above you can instead bring your own Telnyx account (BYOK) and paste its API key.</td></tr>
+      <tr><td>Twilio</td><td>Telephony</td><td>Twilio is optional and bring-your-own (BYOK): connect your own Twilio account only if you prefer it. Paste your Twilio Account SID and Auth Token — they are checked with Twilio before they are saved.</td></tr>
+      <tr><td>Mailgun, SendGrid, Sendiio</td><td>Email</td><td>Transactional and campaign email delivery.</td></tr>
     </tbody>
   </table>
 
   <h3>Connecting a Provider</h3>
   <ol>
-    <li>Paste the provider's API key into the field on its card.</li>
-    <li>Telnyx takes its API key. Twilio takes your Account SID and Auth Token — paste them as one value, <code>ACxxxxxxxx:your-auth-token</code>. The exact clicks for finding both are below.</li>
-    <li>Click <strong>Connect</strong>. A provider that can use another endpoint also shows an
-      optional <em>Base URL</em> field.</li>
-    <li>Click <strong>Test connection</strong> to run the live probe. CoreSwift is probed against the
-      hub and Twilio against Twilio's own account API, each reporting whether the key was accepted;
-      for the other providers the platform answers that no live test is available yet.</li>
-    <li>Click <strong>Disconnect</strong> to remove the stored key.</li>
+    <li>Click <strong>Connect</strong> on the provider's card. The configuration form opens
+      <strong>in place</strong>, on that card — provider name, category, its one-line description and
+      the fields that provider needs. The rest of the grid stays where it is.</li>
+    <li>Paste the provider's API key into the labelled field. Telnyx takes its API key (and, on your
+      own Telnyx account, an optional account public key). Twilio takes your Account SID and Auth
+      Token — paste them as one value, <code>ACxxxxxxxx:your-auth-token</code>. The exact clicks for
+      finding both are below.</li>
+    <li>Click <strong>Save</strong>. A provider that can use another endpoint also shows an optional
+      <em>Base URL</em> field. The key is saved and the live probe is run straight away.</li>
+    <li>Click <strong>Test connection</strong> (shown for the providers that support a live test —
+      CoreSwift and Twilio) to run the probe again at any time: CoreSwift is probed against the hub
+      and Twilio against Twilio's own account API, each reporting whether the key was accepted.</li>
+    <li>Click <strong>Cancel</strong> to close the form without saving, or <strong>Manage</strong> and
+      then <strong>Disconnect</strong> to remove a stored key.</li>
   </ol>
   <p>
     Once CoreSwift is connected its card also shows the hub URL and a
@@ -856,7 +895,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     capture path uses for a lead you captured by hand.
   </p>
 
-  <h3 id="telnyx-key">Finding your Telnyx API key, click by click</h3>
+<h3 id="telnyx-key">Finding your Telnyx API key, click by click</h3>
   <p>
     The Telnyx card asks for <strong>your API key</strong>, a long code that starts with
     <code>KEY</code>. On the included plan the platform runs the Telnyx account and reads its own
