@@ -4599,6 +4599,177 @@ pub fn registry(pool: PgPool) -> Registry {
                 }
             },
         )
+        // THE LEGAL LIBRARY DOOR (fleet standard 2026-12-15, kanban t_229ffb56): the account's legal
+        // text stored once, inherited by every campaign, overridable per campaign. Two reads and two
+        // writes — the same routes the console uses, so a console action is reachable by API key
+        // AND by MCP.
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}list_legal_library"),
+                "The account's Legal Library: the three documents (campaign_rules, privacy_policy, \
+                 sms_terms) with their titles, bodies and acknowledgement lines (`ack_line`), plus \
+                 which presentation this account gets (`link` for admin/portfolio accounts, `popup` \
+                 for every other account). Store the text once here — every campaign inherits it. \
+                 Workspace-scoped, read-only.",
+            )
+            .title("Legal library")
+            .schema(json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, _args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        crate::handlers::legal_handler::mcp_library(&pool, tenant, "")
+                            .await
+                            .map_err(app_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            ToolSpec::read(
+                &format!("{TOOL_PREFIX}get_legal_document"),
+                "The RESOLVED legal text for this account — or for one campaign when `campaign_id` \
+                 is given. Resolution order: campaign override -> account default -> unset; `source` \
+                 says which one answered. `doc_key` narrows to one document (campaign_rules, \
+                 privacy_policy, sms_terms, ack_line); omit it for every document. Read-only.",
+            )
+            .title("Get legal document")
+            .schema(json!({
+                "type": "object",
+                "properties": {
+                    "doc_key": str_prop("One document kind: campaign_rules, privacy_policy, sms_terms, ack_line (optional)"),
+                    "campaign_id": str_prop("Resolve for this campaign, honouring a per-campaign override (optional)")
+                },
+                "additionalProperties": false
+            }))
+            .min_role(Role::ReadOnly),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let campaign_id = opt_uuid(&args, "campaign_id")?;
+                        let doc_key = opt_str(&args, "doc_key")?;
+                        let v = crate::handlers::legal_handler::mcp_resolved(
+                            &pool, tenant, "", campaign_id,
+                        )
+                        .await
+                        .map_err(app_error)?;
+                        if let Some(key) = doc_key {
+                            let k = key.trim().to_ascii_lowercase();
+                            let docs = v["docs"].as_array().cloned().unwrap_or_default();
+                            let found = docs
+                                .into_iter()
+                                .find(|d| d["doc_key"].as_str() == Some(k.as_str()))
+                                .ok_or(ToolError::NotFound)?;
+                            return Ok(json!({
+                                "account": v["account"],
+                                "presentation": v["presentation"],
+                                "campaign_id": v["campaign_id"],
+                                "doc": found,
+                            }));
+                        }
+                        Ok(v)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "set_legal_document",
+                "Set legal document",
+                "Save ONE account default in the Legal Library (store once; every campaign that has \
+                 not overridden this document inherits it immediately). `doc_key` is the document \
+                 kind (campaign_rules, privacy_policy, sms_terms — or a new lowercase key); `body` \
+                 is the legal text; optional `title` and `ack_line` (the sentence shown beside the \
+                 consent control). A single row is written for this workspace, version increments.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "doc_key": str_prop("Document kind: campaign_rules, privacy_policy, sms_terms (required)"),
+                        "body": str_prop("The legal text (required)"),
+                        "title": str_prop("Optional title shown above the text"),
+                        "ack_line": str_prop("Optional acknowledgement sentence shown beside the consent control")
+                    },
+                    "required": ["doc_key", "body"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let doc_key = ctx.str_arg(&args, "doc_key")?.to_string();
+                        let body = ctx.str_arg(&args, "body")?.to_string();
+                        let title = opt_str(&args, "title")?;
+                        let ack_line = opt_str(&args, "ack_line")?;
+                        crate::handlers::legal_handler::mcp_set_doc(
+                            &pool,
+                            tenant,
+                            None,
+                            &doc_key,
+                            title.as_deref(),
+                            &body,
+                            ack_line.as_deref(),
+                        )
+                        .await
+                        .map_err(app_error)
+                    })
+                }
+            },
+        )
+        .with_fn(
+            write(
+                "set_campaign_legal_override",
+                "Set campaign legal override",
+                "Set or CLEAR a per-campaign override of one legal document. With `body` the one \
+                 campaign gets its own text (everything else keeps the account default); omit \
+                 `body` (or send null) to CLEAR the override and return the campaign to the account \
+                 default. `doc_key` must be one of campaign_rules, privacy_policy, sms_terms, \
+                 ack_line. A foreign campaign id answers not_found.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "campaign_id": str_prop("The campaign id (required)"),
+                        "doc_key": str_prop("campaign_rules, privacy_policy, sms_terms or ack_line (required)"),
+                        "body": str_prop("The override text; omit or null to clear the override")
+                    },
+                    "required": ["campaign_id", "doc_key"],
+                    "additionalProperties": false
+                }),
+            ),
+            {
+                let pool = pool.clone();
+                move |ctx, args| {
+                    let pool = pool.clone();
+                    Box::pin(async move {
+                        let tenant = own_tenant(&ctx)?;
+                        let campaign_id = ctx.uuid_arg(&args, "campaign_id")?;
+                        let doc_key = ctx.str_arg(&args, "doc_key")?.to_string();
+                        let body = opt_str(&args, "body")?;
+                        crate::handlers::legal_handler::mcp_set_override(
+                            &pool,
+                            tenant,
+                            campaign_id,
+                            &doc_key,
+                            body.as_deref(),
+                        )
+                        .await
+                        .map_err(app_error)
+                    })
+                }
+            },
+        )
 }
 
 /// Build the door. A registry or config problem is a STARTUP failure, never a degraded door.
@@ -4643,7 +4814,7 @@ mod tests {
         registry(pool)
     }
 
-    const READS: [&str; 25] = [
+    const READS: [&str; 27] = [
         "missedcall_list_numbers",
         "missedcall_list_calls",
         "missedcall_list_messages",
@@ -4673,9 +4844,12 @@ mod tests {
         "missedcall_get_checkout_rails",
         // The campaign mapper's read half (card t_62537e2a's sibling, inventoried late).
         "missedcall_get_campaign_mapping",
+        // The Legal Library's read half (fleet standard 2026-12-15, kanban t_229ffb56).
+        "missedcall_list_legal_library",
+        "missedcall_get_legal_document",
     ];
 
-    const WRITES: [&str; 50] = [
+    const WRITES: [&str; 52] = [
         "missedcall_create_contact",
         "missedcall_update_contact",
         "missedcall_archive_contact",
@@ -4729,6 +4903,9 @@ mod tests {
         "missedcall_set_booking_settings",
         // The campaign mapper's write half (inventoried late, live since the campaigns card).
         "missedcall_set_campaign_mapping",
+        // The Legal Library's write half (fleet standard 2026-12-15, kanban t_229ffb56).
+        "missedcall_set_legal_document",
+        "missedcall_set_campaign_legal_override",
     ];
 
     /// Every statement that addresses an existing row must carry the tenant filter as a LITERAL. A
@@ -4874,6 +5051,7 @@ mod tests {
                 "missedcall_get_booking_settings",
                 "missedcall_get_campaign_mapping",
                 "missedcall_get_checkout_rails",
+                "missedcall_get_legal_document",
                 "missedcall_list_booked_conversations",
                 "missedcall_list_calendar_events",
                 "missedcall_list_calls",
@@ -4884,6 +5062,7 @@ mod tests {
                 "missedcall_list_deals",
                 "missedcall_list_followups",
                 "missedcall_list_leads",
+                "missedcall_list_legal_library",
                 "missedcall_list_lists",
                 "missedcall_list_message_templates",
                 "missedcall_list_messages",
@@ -4900,7 +5079,9 @@ mod tests {
                 "missedcall_respond_to_call",
                 "missedcall_roi_calculator",
                 "missedcall_set_booking_settings",
+                "missedcall_set_campaign_legal_override",
                 "missedcall_set_campaign_mapping",
+                "missedcall_set_legal_document",
                 "missedcall_update_calendar_event",
                 "missedcall_update_campaign",
                 "missedcall_update_client",
@@ -5014,8 +5195,8 @@ mod tests {
         );
         assert_eq!(
             names_of(Role::Workspace).len(),
-            75,
-            "a workspace key sees all 75 tools"
+            79,
+            "a workspace key sees all 79 tools"
         );
     }
 

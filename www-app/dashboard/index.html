@@ -351,6 +351,8 @@ window.appGuidePages = {
   // the widget AUTO-OPENS its panel over the screen it describes, and on the account screen that
   // panel sat on top of the Save button. With no key for it, `getCurrentEntry()` returns null on
   // Profile, so the widget hides its toggle and closes — nothing covers the form.
+  // LEGAL LIBRARY (fleet standard 2026-12-15, kanban t_229ffb56): the guide's "?" must not vanish.
+  legal:        { title: "Legal Library", desc: "Your account's legal text, stored once \u2014 campaign rules, privacy policy and SMS & voice terms, each with the acknowledgement line shown beside an opt-in consent. Every campaign inherits these defaults; a campaign only carries its own copy when you override it there, and editing a default updates every campaign still pointing at it.", actions: ["Edit a document and press Save \u2014 every campaign using the account default shows the new text at once", "Fill in the acknowledgement line shown beside the opt-in consent", "Press View to read the text in a pop-up (a plain link to the shared legal page on admin/portfolio accounts)"] },
 };
 </script>
 <script src="/inline-guide-widget.js?v=20261106a"></script>
@@ -377,6 +379,8 @@ import { DoNotMail } from './modules/do-not-mail.min.js';
 import { ApiKeys } from './modules/api-keys.min.js';
 import { VoiceAi } from './modules/voice-ai.min.js';
 import { Roi } from './modules/roi.min.js';
+// Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56).
+import { Legal } from './modules/legal.min.js';
 import { Billing } from './modules/billing.min.js';
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
@@ -663,6 +667,8 @@ const App = () => {
       { id: 'voiceai', label: 'Voice AI', icon: '🗣️' },
       { id: 'branding', label: 'Email Branding', icon: '🎨' },
       { id: 'donotmail', label: 'Do Not Mail', icon: '🚫' },
+      // Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56).
+      { id: 'legal', label: 'Legal Library', icon: '⚖️' },
       { id: 'team', label: 'Your team', icon: '🤝' },
       { id: 'workspaces', label: 'Workspaces', icon: '🗂️' },
       { id: 'integrations', label: 'Integration Center', icon: '🔗' }
@@ -722,7 +728,7 @@ const App = () => {
       { id: 'portfolio', label: 'Portfolio', icon: '🏢' }
     ] }
   ];
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   const activePillar = adminPillars.filter(p => p.items.some(it => it.id === S.view))[0];

@@ -173,6 +173,14 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     // readable here and no other address can be touched. GET renders the page; POST is the RFC 8058
     // one-click form (same effect, no page).
     "/api/v1/public/unsubscribe/:token",
+    // --- the account's Legal Library, read at the point of use (2026-12-15, kanban t_229ffb56) ----
+    // A pop-up beside a consent control carries no session by definition. The caller names the
+    // account by its slug and optionally one campaign, and gets back only the legal text that
+    // account saved (never another account's, never a draft). This entry is ALSO what gives the
+    // anonymous router the SERVICE DB scope: `db_scope_middleware` keys on this same list, and a
+    // RLS-protected read with no scope returns zero rows. Narrow: one doc kind, one account, read
+    // only — the account default is edited behind the session-gated `/api/v1/legal-library` arms.
+    "/api/v1/public/legal/:doc_key",
     // --- telephony receiver whose own SIGNATURE is the credential ------------------------------
     // Telnyx posts call-control and message-delivery events here with no session. The receiver is
     // the app's inbound telephony door; it is mounted on the anonymous router because Telnyx cannot
@@ -656,12 +664,14 @@ mod tests {
         // 2026-11-16 (card t_03c38b20) re-counted it against the list.
         // 20 -> 21 on 2026-11-29 (kanban t_f6841613): `/api/v1/twilio/webhook`, the second
         // telephony receiver, whose credential is Twilio's own X-Twilio-Signature.
-        assert_eq!(super::PUBLIC_ROUTES.len(), 21, "PUBLIC_ROUTES size");
+        // 21 -> 22 on 2026-12-15 (kanban t_229ffb56): `/api/v1/public/legal/:doc_key`, the
+        // per-account Legal Library's anonymous read — the pop-up at the point of use.
+        assert_eq!(super::PUBLIC_ROUTES.len(), 22, "PUBLIC_ROUTES size");
         assert_eq!(super::INTERNAL_ROUTES.len(), 3, "INTERNAL_ROUTES size");
-        // The 24 anonymous mounts: 21 deliberate + 3 key receivers.
+        // The 25 anonymous mounts: 22 deliberate + 3 key receivers.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            24
+            25
         );
         // 135 entries / 135 distinct paths (the "sign out every other device" door
         // `POST /api/v1/auth/logout-all` joined on 2026-11-01 — a PROTECTED mount beside
@@ -775,11 +785,17 @@ mod tests {
         // `GET|PUT /api/v1/settings/business-domain` — a PROTECTED mount beside its branding
         // siblings, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched and nothing became
         // reachable without a credential.
-        assert_eq!(lits.len(), 175, "mounted .route entries");
+        // 175 -> 181 on 2026-12-15 (kanban t_229ffb56): the per-account Legal Library — the
+        // anonymous read `GET /api/v1/public/legal/:doc_key` (PUBLIC_ROUTES 21 -> 22), the four
+        // PROTECTED mounts (`GET /api/v1/legal-library`, `GET /api/v1/legal-library/resolved`,
+        // `PUT /api/v1/legal-library/:doc_key`, `PUT|DELETE /api/v1/campaigns/:id/legal-override/
+        // :doc_key`) and the ONE shared legal page `GET /legal/:doc_key` (outside `/api/v1`, one
+        // page per doc kind, never per campaign).
+        assert_eq!(lits.len(), 181, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 175, "distinct mounted paths");
+        assert_eq!(uniq.len(), 181, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

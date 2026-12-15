@@ -332,6 +332,25 @@ html[data-theme="dark"] code{color:#fda4af}
       rows, not code, and rows flagged <code>coming_soon</code> are not offered to customers. To add a
       connector, insert the row (key, name, description, category, signup_url) &mdash; the grid picks
       it up on the next load.</li>
+    <li><strong>Legal Library (fleet standard 2026-12-15).</strong> The account's legal text is stored
+      ONCE, in the customer console at <em>Workspace &amp; Brand &rarr; Legal Library</em>: campaign
+      rules, privacy policy, SMS &amp; voice terms, each with the acknowledgement line shown beside
+      an opt-in consent. Every campaign inherits these defaults (nothing is copied into a campaign);
+      the Campaigns editor shows the inherited text read-only and offers <em>Override for this
+      item</em> &mdash; the override box starts empty, and <em>Remove override</em> returns the
+      campaign to the account default. Editing a default updates every campaign still pointing at
+      it. Admin and portfolio accounts get a plain link to ONE shared legal page per document kind
+      (<code>/legal/&lt;doc_key&gt;?account=&lt;slug&gt;</code>: <code>campaign_rules</code>,
+      <code>privacy_policy</code>, <code>sms_terms</code>); every other account reads the same text
+      in a pop-up at the point of use. API: <code>GET /api/v1/legal-library</code>,
+      <code>GET /api/v1/legal-library/resolved[?campaign_id=]</code>,
+      <code>PUT /api/v1/legal-library/:doc_key</code>,
+      <code>PUT|DELETE /api/v1/campaigns/:id/legal-override/:doc_key</code>; anonymous read
+      <code>GET /api/v1/public/legal/:doc_key?account=&lt;slug&gt;</code>. MCP tools:
+      <code>missedcall_list_legal_library</code>, <code>missedcall_get_legal_document</code>,
+      <code>missedcall_set_legal_document</code>,
+      <code>missedcall_set_campaign_legal_override</code>. Table
+      <code>legal_documents</code> (migration 000112), override columns on <code>campaigns</code>.</li>
   </ul>
 
   <h2 id="response-rules">Response rules &mdash; what happens when a call is missed</h2>

@@ -57,6 +57,37 @@ carries `category`, `signup_url` and `sort_order` since migration
 and there are no dead Connect buttons. To add a connector: insert the row (key, name, description,
 category, signup_url) — the grid picks it up on the next load with no frontend change.
 
+## Legal Library — store once, inherit, override per item (fleet standard 2026-12-15)
+
+Each account stores its legal text **once** in the customer console at
+*Workspace & Brand → Legal Library*: **campaign rules**, **privacy policy** and **SMS & voice terms**,
+each with the **acknowledgement line** shown beside an opt-in consent.
+Table `legal_documents` (migration `000112_legal_library.sql`), one row per
+`(tenant_id, doc_key)`; `doc_key` is free text so a new document kind is a row, not a migration.
+
+- **Inheritance.** A campaign never carries a copy of the account default. Resolution order is
+  `campaign override → account default → unset` (`source` in the API says which answered). Editing the
+  account default is ONE update on one row: every campaign still inheriting it shows the new text
+  immediately. New campaigns inherit automatically — no copy-paste step.
+- **Per-campaign override.** `campaigns.legal_override_campaign_rules` /
+  `legal_override_privacy_policy` / `legal_override_sms_terms` / `legal_override_ack_line` are
+  NULLABLE; NULL = inherit. They hold a value only after the user explicitly overrides that ONE
+  campaign (Campaigns → Edit → *Legal text for this campaign* → *Override for this item*; the box
+  starts empty). *Remove override* sets the column back to NULL.
+- **Presentation.** Admin and portfolio accounts (`workspaces::handlers::protected_marker` + a
+  platform-admin session) receive `presentation: "link"` and a plain link to the ONE shared legal
+  page per document kind: `/legal/<doc_key>?account=<slug>` (nginx proxies `/legal/` to the app).
+  Every other account gets `presentation: "popup"` and reads the resolved text in a pop-up at the
+  point of use. There is no served page per campaign or per reward — one page per doc kind.
+- **Routes.** `GET /api/v1/legal-library`, `GET /api/v1/legal-library/resolved[?campaign_id=]`,
+  `PUT /api/v1/legal-library/:doc_key`,
+  `PUT|DELETE /api/v1/campaigns/:id/legal-override/:doc_key` (all session- or API-key-gated;
+  owner/admin roles only for writes), `GET /api/v1/public/legal/:doc_key?account=<slug>` (anonymous,
+  named in `PUBLIC_ROUTES`), `GET /legal/:doc_key` (the shared HTML page, outside `/api/v1`).
+- **MCP.** `missedcall_list_legal_library`, `missedcall_get_legal_document`,
+  `missedcall_set_legal_document`, `missedcall_set_campaign_legal_override`.
+- **Guides.** Customer: `www-app/guide.html` → *Legal Library*; admin: `www-admin/admin-guide.html`.
+
 ## Email Templates
 
 All transactional emails use the `email_templates` table with `{{variable}}` placeholder support.

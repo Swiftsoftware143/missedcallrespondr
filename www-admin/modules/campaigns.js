@@ -3,14 +3,55 @@
 import { h, render, html, useState, useEffect, S, API, viewState, renderApp, setRenderApp, loadMe, loadFollowUpDue, loadTicketOpen, utcIso, utcDate, utcStamp, plural, creditCell, showUpgradePrompt, PLATFORM_ADMIN_ROLES, TENANT_APP, feedbackToast, openFeedbackModal } from './core.js';
 
 const Campaigns = () => {
-  const st = viewState('campaigns', { list: [], tags: [], showModal: false, editItem: null });
+  const st = viewState('campaigns', { list: [], tags: [], showModal: false, editItem: null, legal: null, legalForm: {}, legalError: null, legalBusy: false, viewLegal: null });
   const load = async () => { try { const data = await API.get('/campaigns'); st.list = Array.isArray(data) ? data : []; } catch(e) { console.error(e); }
     try { const t = await API.get('/tags'); st.tags = Array.isArray(t) ? t : []; } catch(e) { console.error(e); }
     try { st.usage = await API.get('/campaigns/usage'); } catch(e) { st.usage = null; }
     renderApp(); };
   if (!st._loaded) { st._loaded = true; load(); }
-  const show = (item) => { st.editItem = item; st.formSeeded = false; st.showModal = true; renderApp(); };
-  const hide = () => { st.showModal = false; renderApp(); };
+  // ── Legal text for THIS campaign (fleet standard 2026-12-15, kanban t_229ffb56) ─────────────
+  // The account's Legal Library stores the text once; a campaign INHERITS the account default
+  // (read-only here) and only ever carries its own copy when the user explicitly overrides it.
+  // Opening the editor loads the RESOLVED documents: source "account" = inherited, "override" =
+  // this campaign's own text. The override box starts EMPTY — the default is never copied in.
+  const loadLegal = async (item) => {
+    st.legal = null; st.legalError = null; st.viewLegal = null; st.legalForm = {};
+    try {
+      const q = item && item.id ? ('?campaign_id=' + encodeURIComponent(item.id)) : '';
+      const doc = await API.get('/legal-library/resolved' + q);
+      st.legal = doc;
+      (doc.docs || []).forEach(d => { st.legalForm[d.doc_key] = { editing: false, body: '' }; });
+    } catch(e) { st.legalError = e.message; }
+    renderApp();
+  };
+  const toggleLegalEdit = (key) => {
+    const f = st.legalForm[key] || (st.legalForm[key] = { editing: false, body: '' });
+    f.editing = !f.editing; if (f.editing) f.body = '';   // never copy the inherited default in
+    renderApp();
+  };
+  const saveOverride = async (d) => {
+    const f = st.legalForm[d.doc_key] || { body: '' };
+    if (!(f.body || '').trim()) { alert('Type the text for this campaign, or Cancel to keep the account default.'); return; }
+    if (!st.editItem || !st.editItem.id) { alert('Save the campaign first, then set its legal override.'); return; }
+    st.legalBusy = true; st.legalError = null; renderApp();
+    try {
+      await API.put('/campaigns/' + st.editItem.id + '/legal-override/' + d.doc_key, { body: f.body });
+      await loadLegal(st.editItem);
+    } catch(e) { st.legalError = e.message; }
+    st.legalBusy = false; renderApp();
+  };
+  const clearOverride = async (d) => {
+    if (!st.editItem || !st.editItem.id) return;
+    if (!confirm('Remove this campaign\'s override and go back to the account default?')) return;
+    st.legalBusy = true; st.legalError = null; renderApp();
+    try {
+      await API.del('/campaigns/' + st.editItem.id + '/legal-override/' + d.doc_key);
+      await loadLegal(st.editItem);
+    } catch(e) { st.legalError = e.message; }
+    st.legalBusy = false; renderApp();
+  };
+  const show = (item) => { st.editItem = item; st.formSeeded = false; st.showModal = true; loadLegal(item); };
+  const hide = () => { st.showModal = false; st.viewLegal = null; renderApp(); };
   const save = async (data) => {
     try { if(st.editItem) await API.put('/campaigns/' + st.editItem.id, data); else await API.post('/campaigns', data); st.showModal = false; load(); } catch(e){ alert(e.message); }
   };
@@ -91,6 +132,64 @@ const Campaigns = () => {
             <div><label class="text-sm font-medium block mb-1">Name</label><input class="input" value=${f.name} onInput=${e => { f.name = e.target.value; }} /></div>
             <div><label class="text-sm font-medium block mb-1">Kind</label><select class="input" value=${f.kind} onChange=${e => { f.kind = e.target.value; }}><option value="manual">Manual</option><option value="drip">Drip</option><option value="blast">Blast</option></select></div>
             <div><label class="text-sm font-medium block mb-1">Linked Tag</label><select class="input" value=${f.tag} onChange=${e => { f.tag = e.target.value; }}><option value="">— None —</option>${st.tags.map(t => html`<option value=${t.name}>${t.name}</option>`)}</select><p class="text-xs text-gray-400 mt-1">Leads carrying this tag (name) auto-route into this campaign's list + CoreSwift.</p></div>
+            ${(() => {
+              // LEGAL TEXT FOR THIS CAMPAIGN (fleet standard 2026-12-15, kanban t_229ffb56): inherited
+              // read-only from the account Legal Library; an override is opt-in and starts empty.
+              const head = () => html`<h4 class="text-sm font-semibold mb-1">Legal text for this campaign</h4>`;
+              if (st.legalError) return html`<div class="border-t pt-3 mt-1" id="campaign-legal">${head()}<div class="text-red-500 text-xs">${st.legalError}</div></div>`;
+              if (!st.legal) return html`<div class="border-t pt-3 mt-1" id="campaign-legal">${head()}<div class="text-gray-400 text-xs py-2">Loading legal text…</div></div>`;
+              const ackDoc = (st.legal.docs || []).find(x => (x.ack_line || '').trim());
+              const ackSrc = ackDoc ? (ackDoc.ack_source || 'account') : 'unset';
+              const ackVal = ackDoc ? ackDoc.ack_line : '';
+              const af = st.legalForm['ack_line'] || (st.legalForm['ack_line'] = { editing: false, body: '' });
+              return html`<div class="border-t pt-3 mt-1" id="campaign-legal">
+                <h4 class="text-sm font-semibold mb-1">Legal text for this campaign</h4>
+                <p class="text-xs text-gray-500 mb-2">Your account's Legal Library stores each document once; this campaign inherits the account default unless you override it here. Editing the account default updates this campaign too while it is inherited.</p>
+                ${(st.legal.docs || []).map(d => {
+                  const lf = st.legalForm[d.doc_key] || (st.legalForm[d.doc_key] = { editing: false, body: '' });
+                  return html`<div class="mb-3" id=${'campaign-legal-' + d.doc_key}>
+                    <div class="flex items-center justify-between">
+                      <span class="text-sm font-medium">${d.label}</span>
+                      <span class="badge ${d.source === 'override' ? 'badge-yellow' : (d.source === 'account' ? 'badge-green' : '')}" id=${'campaign-legal-src-' + d.doc_key}>${d.source === 'override' ? 'Overridden for this campaign' : (d.source === 'account' ? 'Inherited from account' : 'Not set')}</span>
+                    </div>
+                    <div class="text-xs text-gray-600 mt-1" style="white-space:pre-wrap;max-height:84px;overflow:auto" id=${'campaign-legal-body-' + d.doc_key}>${d.body || 'No text yet — set it in the account Legal Library.'}</div>
+                    ${d.source === 'override' && html`<div class="text-xs text-amber-600 mt-1">This campaign has its own text; editing the account default will not change it.</div>`}
+                    <div class="flex gap-2 mt-1">
+                      ${st.legal.presentation === 'link' && d.link
+                        ? html`<a class="text-xs underline" id=${'campaign-legal-link-' + d.doc_key} href=${d.link} target="_blank" rel="noopener">Open the shared legal page</a>`
+                        : html`<button type="button" class="btn btn-sm btn-outline" id=${'campaign-legal-view-' + d.doc_key} onClick=${() => { st.viewLegal = d; renderApp(); }}>View</button>`}
+                      ${!lf.editing && html`<button type="button" class="btn btn-sm btn-outline" id=${'campaign-legal-override-' + d.doc_key} onClick=${() => toggleLegalEdit(d.doc_key)}>Override for this item</button>`}
+                    </div>
+                    ${lf.editing && html`<div class="mt-2">
+                      <textarea class="input" id=${'campaign-legal-input-' + d.doc_key} rows="3" value=${lf.body} placeholder="Type this campaign's own text — the account default is NOT copied in." onInput=${e => { lf.body = e.target.value; }}></textarea>
+                      <div class="flex gap-2 justify-end mt-1">
+                        <button type="button" class="btn btn-sm btn-outline" onClick=${() => toggleLegalEdit(d.doc_key)}>Cancel</button>
+                        <button type="button" class="btn btn-sm" id=${'campaign-legal-save-' + d.doc_key} disabled=${st.legalBusy} onClick=${() => saveOverride(d)}>Save override</button>
+                      </div>
+                    </div>`}
+                    ${d.source === 'override' && !lf.editing && html`<div class="mt-1"><button type="button" class="btn btn-sm btn-outline" id=${'campaign-legal-clear-' + d.doc_key} disabled=${st.legalBusy} onClick=${() => clearOverride(d)}>Remove override (back to account default)</button></div>`}
+                  </div>`;
+                })}
+                <div class="mb-2" id="campaign-legal-ack_line">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-medium">Opt-in acknowledgement line</span>
+                    <span class="badge ${ackSrc === 'override' ? 'badge-yellow' : (ackSrc === 'account' ? 'badge-green' : '')}">${ackSrc === 'override' ? 'Overridden for this campaign' : (ackSrc === 'account' ? 'Inherited from account' : 'Not set')}</span>
+                  </div>
+                  <div class="text-xs text-gray-600 mt-1" id="campaign-legal-ack-line">${ackVal || 'No acknowledgement line yet — set it in the account Legal Library.'}</div>
+                  <div class="flex gap-2 mt-1">
+                    ${!af.editing && html`<button type="button" class="btn btn-sm btn-outline" id="campaign-legal-override-ack_line" onClick=${() => toggleLegalEdit('ack_line')}>Override for this item</button>`}
+                  </div>
+                  ${af.editing && html`<div class="mt-2">
+                    <textarea class="input" id="campaign-legal-input-ack_line" rows="2" value=${af.body} placeholder="Type this campaign's own acknowledgement line — the account default is NOT copied in." onInput=${e => { af.body = e.target.value; }}></textarea>
+                    <div class="flex gap-2 justify-end mt-1">
+                      <button type="button" class="btn btn-sm btn-outline" onClick=${() => toggleLegalEdit('ack_line')}>Cancel</button>
+                      <button type="button" class="btn btn-sm" disabled=${st.legalBusy} onClick=${() => saveOverride({ doc_key: 'ack_line' })}>Save override</button>
+                    </div>
+                  </div>`}
+                  ${ackSrc === 'override' && !af.editing && html`<div class="mt-1"><button type="button" class="btn btn-sm btn-outline" disabled=${st.legalBusy} onClick=${() => clearOverride({ doc_key: 'ack_line' })}>Remove override (back to account default)</button></div>`}
+                </div>
+              </div>`;
+            })()}
             <div class="flex gap-2 justify-end mt-4"><button class="btn btn-outline" onClick=${() => { hide(); }}>Cancel</button><button class="btn" onClick=${() => { const metadata = ((st.editItem && st.editItem.metadata) || {}); metadata.coreswift = { ...(metadata.coreswift||{}), tag_id: f.tag || null }; save({name: f.name, kind: f.kind, metadata}); }}>${st.editItem ? 'Save' : 'Add'}</button></div>
           </div>`; })()}
       </div>
@@ -133,6 +232,15 @@ const Campaigns = () => {
             <div class="flex gap-2 justify-end"><button class="btn btn-outline" onClick=${() => closeMap()}>Close</button><button class="btn btn-green" onClick=${() => saveMap()}>Save mapping</button></div>
           </div>`;
         })()}
+      </div>
+    </div>`}
+    ${st.viewLegal && html`<div class="modal" id="campaign-legal-modal" onClick=${e => e.target === e.currentTarget && (st.viewLegal = null, renderApp())}>
+      <div class="modal-content" style="max-width:760px">
+        <h3 class="text-lg font-bold mb-1" id="campaign-legal-modal-title">${st.viewLegal.label}</h3>
+        <p class="text-xs text-gray-500 mb-3">Resolved for this campaign: ${st.viewLegal.source === 'override' ? 'its own override' : 'the account default'}.</p>
+        <div id="campaign-legal-modal-body" style="white-space:pre-wrap;max-height:52vh;overflow:auto" class="text-sm">${st.viewLegal.body || 'No text yet.'}</div>
+        ${st.viewLegal.ack_line && html`<p class="text-sm mt-3" style="border-left:3px solid #2563eb;padding-left:10px">${st.viewLegal.ack_line}</p>`}
+        <div class="flex justify-end mt-4"><button class="btn btn-sm btn-outline" onClick=${() => { st.viewLegal = null; renderApp(); }}>Close</button></div>
       </div>
     </div>`}
   </div>`;

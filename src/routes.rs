@@ -82,6 +82,16 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/public/plans",
             get(crate::handlers::plans_handler::list_active_plans),
         )
+        // The per-account Legal Library's anonymous read (fleet standard 2026-12-15, kanban
+        // t_229ffb56). A pop-up at the point of use carries no session by definition: it names the
+        // account by its slug (and optionally the campaign, for a per-campaign override) and gets
+        // back only the text that account saved — never another account's, never a draft. Named in
+        // `crate::auth::route_policy::PUBLIC_ROUTES` (which is also what gives it the SERVICE DB
+        // scope: the public router's arm in `db_scope_middleware` keys on that same list).
+        .route(
+            "/api/v1/public/legal/:doc_key",
+            get(crate::handlers::legal_handler::public_legal),
+        )
         // A visitor who cannot sign in writes to the team (2026-11-06). Every "email support@…"
         // sentence this app printed named an address on a domain that publishes NO mail exchanger
         // (measured: MX = 0 for this app's domain and every sibling's, nothing on :25), so a
@@ -844,6 +854,27 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/campaigns/:id/pause",
             post(crate::handlers::campaigns_handler::pause),
         )
+        // Per-campaign legal override (fleet standard 2026-12-15, kanban t_229ffb56). The account
+        // default lives once in `legal_documents`; these two arms set or clear the override on ONE
+        // campaign. Clearing returns the campaign to the account default (no copy ever written).
+        .route(
+            "/api/v1/campaigns/:id/legal-override/:doc_key",
+            put(crate::handlers::legal_handler::set_override)
+                .delete(crate::handlers::legal_handler::clear_override),
+        )
+        // The account's Legal Library: the three defaults + acknowledgement lines, stored once.
+        .route(
+            "/api/v1/legal-library",
+            get(crate::handlers::legal_handler::list_library),
+        )
+        .route(
+            "/api/v1/legal-library/resolved",
+            get(crate::handlers::legal_handler::resolved_library),
+        )
+        .route(
+            "/api/v1/legal-library/:doc_key",
+            put(crate::handlers::legal_handler::save_doc),
+        )
         // Tickets
         .route(
             "/api/v1/tickets",
@@ -1225,6 +1256,16 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // handler is reachable from here: every tool reads one whitelisted table scoped by the
         // token's workspace, and the registry contains no write tool.
         .route_service("/mcp", Arc::clone(&mcp).router())
+        // The ONE shared legal page per document kind (fleet standard 2026-12-15, kanban
+        // t_229ffb56) — `/legal/privacy_policy?account=<slug>`, `/legal/campaign_rules?...`,
+        // `/legal/sms_terms?...`. Outside `/api/v1`, so the credential boundary never sees it
+        // (`is_guarded_path` is false) and the handler takes the SERVICE DB scope itself. Admin
+        // and portfolio accounts get a plain link to this page; every other account reads the same
+        // text in a pop-up at the point of use. One page per DOC KIND — never per campaign.
+        .route(
+            "/legal/:doc_key",
+            get(crate::handlers::legal_handler::shared_legal_page),
+        )
         .merge(public_routes)
         .merge(protected_routes)
         .with_state(state)

@@ -1,0 +1,833 @@
+//! Per-account Legal Library — the fleet standard of 2026-12-15 (kanban t_229ffb56).
+//!
+//! The contract is `/opt/swift/docs/legal-library-fleet-standard-20261215.md`. In one sentence: an
+//! account stores its legal text ONCE (`legal_documents`, one row per `(tenant_id, doc_key)`), a
+//! new campaign INHERITS the account default (no copy is ever written into the campaign), a
+//! per-campaign override is possible and lives only on the campaign that was explicitly overridden
+//! (`campaigns.legal_override_*`, NULL = inherit), and editing the account default is ONE UPDATE
+//! that every non-overridden campaign reflects immediately.
+//!
+//! Resolution order, everywhere: campaign override -> account default -> unset. Never another
+//! account's text and never a hard-coded legal sentence in code.
+//!
+//! Presentation: admin and portfolio accounts get a plain LINK to the ONE shared legal page per
+//! doc kind (`GET /legal/:doc_key`); every other account opens the text as a POP-UP at the point
+//! of use. There is no page per campaign or per reward — one page per doc kind, full stop.
+//!
+//! Every console action here is reachable by an API key too: the routes sit on the normally gated
+//! router, so a `mcr_` key resolves to the same `Claims` a session carries (ui-action-parity).
+
+use axum::{
+    extract::{Extension, Path, Query, State},
+    http::{header, StatusCode},
+    response::{Html, IntoResponse, Response},
+    Json,
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use crate::{config::Claims, error::AppError, state::AppState};
+
+/// The document kinds this app ships: campaign rules / SMS & voice terms, privacy policy, SMS
+/// terms. `doc_key` is free text in the table, so a new kind is a row, never a migration.
+pub const DOC_KEYS: [&str; 3] = ["campaign_rules", "privacy_policy", "sms_terms"];
+
+/// The reserved override key for the acknowledgement sentence (the line beside a consent control).
+pub const ACK_KEY: &str = "ack_line";
+
+const MAX_TITLE: usize = 200;
+const MAX_BODY: usize = 20000;
+const MAX_ACK: usize = 500;
+
+/// Human label for a doc kind. Chrome only — never legal text.
+pub fn label_of(doc_key: &str) -> String {
+    match doc_key {
+        "campaign_rules" => "Campaign rules".to_string(),
+        "privacy_policy" => "Privacy Policy".to_string(),
+        "sms_terms" => "SMS & Voice Terms".to_string(),
+        ACK_KEY => "Opt-in acknowledgement".to_string(),
+        other => other.replace('_', " "),
+    }
+}
+
+/// The four per-campaign override columns, by doc key. `None` = this key has no campaign column
+/// (a new doc kind is stored once at the account level; overrides cover the four shipped kinds).
+fn override_column(doc_key: &str) -> Option<&'static str> {
+    match doc_key {
+        "campaign_rules" => Some("legal_override_campaign_rules"),
+        "privacy_policy" => Some("legal_override_privacy_policy"),
+        "sms_terms" => Some("legal_override_sms_terms"),
+        ACK_KEY => Some("legal_override_ack_line"),
+        _ => None,
+    }
+}
+
+/// May this session change the legal library? The account owner, a tenant company admin, and the
+/// platform operators. A plain member may read but not edit — legal text is an account-level act.
+fn may_edit(claims: &Claims) -> bool {
+    crate::auth::middleware::is_platform_admin(&claims.role)
+        || matches!(claims.role.as_str(), "account_owner" | "company_admin")
+}
+
+/// A doc key the API accepts: lowercase letters, digits and underscore, 1..=64 characters.
+fn clean_doc_key(raw: &str) -> Result<String, AppError> {
+    let k = raw.trim().to_ascii_lowercase();
+    if k.is_empty()
+        || k.len() > 64
+        || !k
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    {
+        return Err(AppError::Unprocessable(
+            "doc_key must be lowercase letters, digits or underscore (1-64 characters).".into(),
+        ));
+    }
+    Ok(k)
+}
+
+fn check_len(field: &str, value: &str, max: usize) -> Result<(), AppError> {
+    if value.chars().count() > max {
+        return Err(AppError::Unprocessable(format!(
+            "{field} is longer than {max} characters."
+        )));
+    }
+    Ok(())
+}
+
+/// The account behind a tenant id: (name, slug).
+async fn account_of(pool: &PgPool, tenant: Uuid) -> Result<(String, String), AppError> {
+    let row = sqlx::query("SELECT name, slug FROM tenants WHERE id = $1")
+        .bind(tenant)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound("account not found".into()))?;
+    Ok((row.get::<String, _>("name"), row.get::<String, _>("slug")))
+}
+
+/// Admin and portfolio accounts get a plain LINK to the shared legal page; every other account
+/// gets the pop-up. The portfolio marker is the account's own name/slug (the sister companies keep
+/// their account — the same predicate the workspace and purge doors use), plus any platform admin
+/// session.
+fn portfolio_account(name: &str, slug: &str, role: &str) -> bool {
+    crate::workspaces::handlers::protected_marker(name, slug).is_some()
+        || crate::auth::middleware::is_platform_admin(role)
+}
+
+#[derive(Clone)]
+struct Doc {
+    doc_key: String,
+    title: String,
+    body: String,
+    ack_line: Option<String>,
+    version: i32,
+    updated_at: DateTime<Utc>,
+    updated_by: Option<Uuid>,
+}
+
+const DOC_COLS: &str = "doc_key, title, body, ack_line, version, updated_at, updated_by";
+
+fn doc_from_row(row: &sqlx::postgres::PgRow) -> Doc {
+    Doc {
+        doc_key: row.get::<String, _>("doc_key"),
+        title: row.get::<String, _>("title"),
+        body: row.get::<String, _>("body"),
+        ack_line: row.get::<Option<String>, _>("ack_line"),
+        version: row.get::<i32, _>("version"),
+        updated_at: row.get::<DateTime<Utc>, _>("updated_at"),
+        updated_by: row.get::<Option<Uuid>, _>("updated_by"),
+    }
+}
+
+fn empty_doc(doc_key: &str) -> Doc {
+    Doc {
+        doc_key: doc_key.to_string(),
+        title: String::new(),
+        body: String::new(),
+        ack_line: None,
+        version: 0,
+        updated_at: Utc::now(),
+        updated_by: None,
+    }
+}
+
+/// Every legal document this account has, the three shipped kinds first (an absent row is returned
+/// as an empty doc, never dropped) and any extra kinds after them.
+async fn load_docs(pool: &PgPool, tenant: Uuid) -> Result<Vec<Doc>, AppError> {
+    let sql =
+        format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key");
+    let rows = sqlx::query(&sql).bind(tenant).fetch_all(pool).await?;
+    let mut found: Vec<Doc> = rows.iter().map(doc_from_row).collect();
+    let mut out: Vec<Doc> = Vec::new();
+    for key in DOC_KEYS {
+        if let Some(pos) = found.iter().position(|d| d.doc_key == key) {
+            out.push(found.remove(pos));
+        } else {
+            out.push(empty_doc(key));
+        }
+    }
+    out.extend(found);
+    Ok(out)
+}
+
+async fn load_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Result<Doc, AppError> {
+    let sql =
+        format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2");
+    let row = sqlx::query(&sql)
+        .bind(tenant)
+        .bind(doc_key)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row
+        .as_ref()
+        .map(doc_from_row)
+        .unwrap_or_else(|| empty_doc(doc_key)))
+}
+
+/// The per-campaign override columns, for one campaign in one account. `None` = the campaign does
+/// not exist in this account (404, never a 403 that confirms a foreign id).
+struct CampaignOverrides {
+    campaign_rules: Option<String>,
+    privacy_policy: Option<String>,
+    sms_terms: Option<String>,
+    ack_line: Option<String>,
+}
+
+impl CampaignOverrides {
+    fn column(&self, doc_key: &str) -> Option<&String> {
+        match doc_key {
+            "campaign_rules" => self.campaign_rules.as_ref(),
+            "privacy_policy" => self.privacy_policy.as_ref(),
+            "sms_terms" => self.sms_terms.as_ref(),
+            ACK_KEY => self.ack_line.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+async fn load_campaign_overrides(
+    pool: &PgPool,
+    tenant: Uuid,
+    campaign_id: Uuid,
+) -> Result<Option<CampaignOverrides>, AppError> {
+    let row = sqlx::query(
+        "SELECT legal_override_campaign_rules, legal_override_privacy_policy, \
+                legal_override_sms_terms, legal_override_ack_line \
+           FROM campaigns WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(campaign_id)
+    .bind(tenant)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|r| CampaignOverrides {
+        campaign_rules: r.get::<Option<String>, _>("legal_override_campaign_rules"),
+        privacy_policy: r.get::<Option<String>, _>("legal_override_privacy_policy"),
+        sms_terms: r.get::<Option<String>, _>("legal_override_sms_terms"),
+        ack_line: r.get::<Option<String>, _>("legal_override_ack_line"),
+    }))
+}
+
+/// One resolved document: campaign override -> account default -> unset.
+fn resolve_doc(doc: &Doc, over: Option<&CampaignOverrides>) -> Value {
+    let override_body = over.and_then(|o| o.column(&doc.doc_key)).cloned();
+    let override_ack = over.and_then(|o| o.ack_line.clone());
+    let (body, source) = match &override_body {
+        Some(b) => (b.clone(), "override"),
+        None if !doc.body.trim().is_empty() => (doc.body.clone(), "account"),
+        None => (String::new(), "unset"),
+    };
+    let (ack_line, ack_source) = match &override_ack {
+        Some(a) => (Some(a.clone()), "override"),
+        None => match &doc.ack_line {
+            Some(a) if !a.trim().is_empty() => (Some(a.clone()), "account"),
+            _ => (None, "unset"),
+        },
+    };
+    json!({
+        "doc_key": doc.doc_key,
+        "label": label_of(&doc.doc_key),
+        "title": if doc.title.trim().is_empty() { label_of(&doc.doc_key) } else { doc.title.clone() },
+        "body": body,
+        "ack_line": ack_line,
+        "source": source,
+        "ack_source": ack_source,
+        "override_present": override_body.is_some(),
+        "version": doc.version,
+        "updated_at": doc.updated_at,
+    })
+}
+
+fn doc_json(doc: &Doc) -> Value {
+    json!({
+        "doc_key": doc.doc_key,
+        "label": label_of(&doc.doc_key),
+        "title": doc.title,
+        "body": doc.body,
+        "ack_line": doc.ack_line,
+        "has_default": !doc.body.trim().is_empty(),
+        "version": doc.version,
+        "updated_at": doc.updated_at,
+        "updated_by": doc.updated_by,
+    })
+}
+
+fn link_for(doc_key: &str, slug: &str) -> String {
+    format!("/legal/{doc_key}?account={slug}")
+}
+
+// ── GET /api/v1/legal-library ───────────────────────────────────────────────────────────────────
+/// The account's legal library: the three defaults + acknowledgement lines (editable, stored once),
+/// the account identity, and which presentation this account gets (link for admin/portfolio, popup
+/// for everyone else).
+pub async fn list_library(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    let (name, slug) = account_of(&state.pool, claims.aid).await?;
+    let portfolio = portfolio_account(&name, &slug, &claims.role);
+    let docs = load_docs(&state.pool, claims.aid).await?;
+    let items: Vec<Value> = docs
+        .iter()
+        .map(|d| {
+            let mut v = doc_json(d);
+            v["link"] = json!(if portfolio {
+                Some(link_for(&d.doc_key, &slug))
+            } else {
+                None
+            });
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "account": { "id": claims.aid, "name": name, "slug": slug, "portfolio": portfolio },
+        "presentation": if portfolio { "link" } else { "popup" },
+        "doc_keys": DOC_KEYS,
+        "docs": items,
+    })))
+}
+
+// ── GET /api/v1/legal-library/resolved[?campaign_id=] ───────────────────────────────────────────
+#[derive(Deserialize)]
+pub struct ResolvedQuery {
+    pub campaign_id: Option<Uuid>,
+}
+
+/// Every document resolved for this account — or for one campaign when `campaign_id` is given.
+/// This is what the campaign editor reads to show the inherited default (read-only) and whether a
+/// per-campaign override exists.
+pub async fn resolved_library(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Query(q): Query<ResolvedQuery>,
+) -> Result<Json<Value>, AppError> {
+    let (name, slug) = account_of(&state.pool, claims.aid).await?;
+    let portfolio = portfolio_account(&name, &slug, &claims.role);
+    let over = match q.campaign_id {
+        Some(id) => Some(
+            load_campaign_overrides(&state.pool, claims.aid, id)
+                .await?
+                .ok_or_else(|| AppError::NotFound("campaign not found".into()))?,
+        ),
+        None => None,
+    };
+    let docs = load_docs(&state.pool, claims.aid).await?;
+    let items: Vec<Value> = docs
+        .iter()
+        .map(|d| {
+            let mut v = resolve_doc(d, over.as_ref());
+            v["link"] = json!(if portfolio {
+                Some(link_for(&d.doc_key, &slug))
+            } else {
+                None
+            });
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "account": { "id": claims.aid, "name": name, "slug": slug, "portfolio": portfolio },
+        "presentation": if portfolio { "link" } else { "popup" },
+        "campaign_id": q.campaign_id,
+        "docs": items,
+    })))
+}
+
+// ── PUT /api/v1/legal-library/:doc_key ──────────────────────────────────────────────────────────
+#[derive(Deserialize)]
+pub struct SaveDocBody {
+    pub title: Option<String>,
+    pub body: String,
+    pub ack_line: Option<String>,
+}
+
+/// Save ONE account default. A single UPDATE/INSERT on one row, so every campaign still pointing
+/// at the account default reflects the change immediately (version increments).
+pub async fn save_doc(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(doc_key): Path<String>,
+    Json(req): Json<SaveDocBody>,
+) -> Result<Json<Value>, AppError> {
+    if !may_edit(&claims) {
+        return Err(AppError::Forbidden(
+            "Only the account owner or an admin can change the legal library.".into(),
+        ));
+    }
+    let key = clean_doc_key(&doc_key)?;
+    let body = req.body.trim().to_string();
+    let title = req.title.unwrap_or_default().trim().to_string();
+    let ack = req
+        .ack_line
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    check_len("title", &title, MAX_TITLE)?;
+    check_len("body", &body, MAX_BODY)?;
+    if let Some(a) = &ack {
+        check_len("ack_line", a, MAX_ACK)?;
+    }
+    let row = sqlx::query(
+        "INSERT INTO legal_documents \
+            (tenant_id, doc_key, title, body, ack_line, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 1, $6, now(), now()) \
+         ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
+            title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
+            version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
+            updated_at = now() \
+         RETURNING doc_key, title, body, ack_line, version, updated_at, updated_by",
+    )
+    .bind(claims.aid)
+    .bind(&key)
+    .bind(&title)
+    .bind(&body)
+    .bind(&ack)
+    .bind(claims.sub)
+    .fetch_one(&state.pool)
+    .await?;
+    let doc = doc_from_row(&row);
+    Ok(Json(json!({ "doc": doc_json(&doc) })))
+}
+
+// ── PUT /api/v1/campaigns/:id/legal-override/:doc_key ───────────────────────────────────────────
+#[derive(Deserialize)]
+pub struct OverrideBody {
+    pub body: String,
+}
+
+/// Set a per-campaign override. Only THIS campaign gets the value; nothing else changes.
+pub async fn set_override(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((campaign_id, doc_key)): Path<(Uuid, String)>,
+    Json(req): Json<OverrideBody>,
+) -> Result<Json<Value>, AppError> {
+    if !may_edit(&claims) {
+        return Err(AppError::Forbidden(
+            "Only the account owner or an admin can override the legal text for a campaign.".into(),
+        ));
+    }
+    let key = clean_doc_key(&doc_key)?;
+    let col = override_column(&key).ok_or_else(|| {
+        AppError::Unprocessable(format!(
+            "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
+             sms_terms and ack_line can be overridden per campaign."
+        ))
+    })?;
+    let text = req.body.trim().to_string();
+    if text.is_empty() {
+        return Err(AppError::Unprocessable(
+            "The override text cannot be empty — clear the override to go back to the account default."
+                .into(),
+        ));
+    }
+    check_len("body", &text, MAX_BODY)?;
+    let sql = format!(
+        "UPDATE campaigns SET {col} = $3, updated_at = now() \
+          WHERE id = $1 AND tenant_id = $2 RETURNING id"
+    );
+    let updated = sqlx::query(&sql)
+        .bind(campaign_id)
+        .bind(claims.aid)
+        .bind(&text)
+        .fetch_optional(&state.pool)
+        .await?;
+    if updated.is_none() {
+        return Err(AppError::NotFound("campaign not found".into()));
+    }
+    let over = load_campaign_overrides(&state.pool, claims.aid, campaign_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
+    let doc = load_doc(&state.pool, claims.aid, &key).await?;
+    let mut v = resolve_doc(&doc, Some(&over));
+    v["campaign_id"] = json!(campaign_id);
+    Ok(Json(json!({ "doc": v })))
+}
+
+// ── DELETE /api/v1/campaigns/:id/legal-override/:doc_key ────────────────────────────────────────
+/// Clear a per-campaign override: the campaign goes straight back to the account default.
+pub async fn clear_override(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((campaign_id, doc_key)): Path<(Uuid, String)>,
+) -> Result<Json<Value>, AppError> {
+    if !may_edit(&claims) {
+        return Err(AppError::Forbidden(
+            "Only the account owner or an admin can change a campaign's legal override.".into(),
+        ));
+    }
+    let key = clean_doc_key(&doc_key)?;
+    let col = override_column(&key).ok_or_else(|| {
+        AppError::Unprocessable(format!("doc_key '{key}' has no per-campaign override."))
+    })?;
+    let sql = format!(
+        "UPDATE campaigns SET {col} = NULL, updated_at = now() \
+          WHERE id = $1 AND tenant_id = $2 RETURNING id"
+    );
+    let updated = sqlx::query(&sql)
+        .bind(campaign_id)
+        .bind(claims.aid)
+        .fetch_optional(&state.pool)
+        .await?;
+    if updated.is_none() {
+        return Err(AppError::NotFound("campaign not found".into()));
+    }
+    let over = load_campaign_overrides(&state.pool, claims.aid, campaign_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
+    let doc = load_doc(&state.pool, claims.aid, &key).await?;
+    let mut v = resolve_doc(&doc, Some(&over));
+    v["campaign_id"] = json!(campaign_id);
+    Ok(Json(json!({ "doc": v })))
+}
+
+// ── public read: the account's own text, by account slug ────────────────────────────────────────
+async fn account_by_slug(
+    pool: &PgPool,
+    slug: &str,
+) -> Result<Option<(Uuid, String, String)>, AppError> {
+    let s = slug.trim().to_ascii_lowercase();
+    if s.is_empty() || s.len() > 200 {
+        return Ok(None);
+    }
+    let row = sqlx::query("SELECT id, name, slug FROM tenants WHERE lower(slug) = $1")
+        .bind(&s)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|r| {
+        (
+            r.get::<Uuid, _>("id"),
+            r.get::<String, _>("name"),
+            r.get::<String, _>("slug"),
+        )
+    }))
+}
+
+/// Resolve one public document. `account` names the account (slug); an optional `campaign_id` must
+/// belong to that account or the answer is the same neutral 404. Only the text the account saved
+/// is served — never another account's text and never a draft of an unrelated row.
+async fn public_resolved(
+    state: &AppState,
+    doc_key: &str,
+    account: &str,
+    campaign_id: Option<Uuid>,
+) -> Result<Option<Value>, AppError> {
+    let key = clean_doc_key(doc_key)?;
+    let Some((tenant, name, slug)) = account_by_slug(&state.pool, account).await? else {
+        return Ok(None);
+    };
+    let over = match campaign_id {
+        Some(cid) => match load_campaign_overrides(&state.pool, tenant, cid).await? {
+            Some(o) => Some(o),
+            None => return Ok(None),
+        },
+        None => None,
+    };
+    let doc = load_doc(&state.pool, tenant, &key).await?;
+    let resolved = resolve_doc(&doc, over.as_ref());
+    Ok(Some(json!({
+        "account": { "name": name, "slug": slug, "portfolio": portfolio_account(&name, &slug, "") },
+        "doc_key": resolved["doc_key"],
+        "title": resolved["title"],
+        "body": resolved["body"],
+        "ack_line": resolved["ack_line"],
+        "source": resolved["source"],
+        "override_present": resolved["override_present"],
+        "campaign_id": campaign_id,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct PublicLegalQuery {
+    pub account: Option<String>,
+    pub campaign_id: Option<Uuid>,
+}
+
+/// `GET /api/v1/public/legal/:doc_key?account=<slug>[&campaign_id=<uuid>]` — anonymous read of the
+/// resolved legal text at the point of use (the pop-up fetches this). Named in `PUBLIC_ROUTES`.
+pub async fn public_legal(
+    State(state): State<AppState>,
+    Path(doc_key): Path<String>,
+    Query(q): Query<PublicLegalQuery>,
+) -> Result<Json<Value>, AppError> {
+    let account = q.account.unwrap_or_default();
+    let Some(doc) = public_resolved(&state, &doc_key, &account, q.campaign_id).await? else {
+        return Err(AppError::NotFound("legal document not found".into()));
+    };
+    Ok(Json(doc))
+}
+
+/// HTML-escape legal text before it is written into the shared page.
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn page_html(title: &str, account: &str, doc_key: &str, body: &str, ack: Option<&str>) -> String {
+    let ack_html = match ack {
+        Some(a) if !a.trim().is_empty() => {
+            format!("<p class=\"ack\" id=\"legal-ack\">{}</p>", esc(a))
+        }
+        _ => String::new(),
+    };
+    format!(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+<title>{title} — {account}</title>\
+<style>body{{margin:0;background:#0b1220;color:#e2e8f0;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}\
+main{{max-width:760px;margin:0 auto;padding:32px 20px 64px}}h1{{font-size:1.6rem;margin:0 0 4px}}\
+.meta{{color:#94a3b8;font-size:.85rem;margin:0 0 24px}}\
+.body{{white-space:pre-wrap;word-wrap:break-word}}\
+.ack{{margin-top:28px;padding:12px 14px;border-left:3px solid #38bdf8;background:#111c33;border-radius:6px}}\
+footer{{margin-top:40px;color:#64748b;font-size:.8rem}}</style></head>\
+<body data-legal-doc=\"{doc_key}\" data-legal-account=\"{account}\"><main>\
+<h1 id=\"legal-title\">{title}</h1>\
+<p class=\"meta\">{account}</p>\
+<div class=\"body\" id=\"legal-body\">{body}</div>{ack_html}\
+<footer>One shared legal page per document kind — not a page per campaign.</footer>\
+</main></body></html>",
+        title = esc(title),
+        account = esc(account),
+        doc_key = esc(doc_key),
+        body = esc(body),
+        ack_html = ack_html,
+    )
+}
+
+/// `GET /legal/:doc_key?account=<slug>[&campaign_id=<uuid>]` — the ONE shared legal page per doc
+/// kind (admin & portfolio accounts get a plain link to this). Mounted outside `/api/v1`, so the
+/// API credential boundary never sees it; the handler takes the SERVICE scope itself because the
+/// anonymous router's scope middleware keys on the `/api/v1` allowlist.
+pub async fn shared_legal_page(
+    State(state): State<AppState>,
+    Path(doc_key): Path<String>,
+    Query(q): Query<PublicLegalQuery>,
+) -> Response {
+    let account = q.account.unwrap_or_default();
+    let result =
+        crate::db::service_scope(public_resolved(&state, &doc_key, &account, q.campaign_id)).await;
+    match result {
+        Ok(Some(doc)) => {
+            let title = doc["title"].as_str().unwrap_or("Legal").to_string();
+            let body = doc["body"].as_str().unwrap_or("").to_string();
+            let ack = doc["ack_line"].as_str().map(|s| s.to_string());
+            let slug = doc["account"]["slug"].as_str().unwrap_or(&account).to_string();
+            if body.trim().is_empty() {
+                let html = page_html(
+                    &title,
+                    &slug,
+                    &clean_doc_key(&doc_key).unwrap_or_else(|_| doc_key.clone()),
+                    "This account has not published this document yet.",
+                    ack.as_deref(),
+                );
+                return (StatusCode::OK, Html(html)).into_response();
+            }
+            let html = page_html(
+                &title,
+                &slug,
+                &clean_doc_key(&doc_key).unwrap_or_else(|_| doc_key.clone()),
+                &body,
+                ack.as_deref(),
+            );
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                Html(html),
+            )
+                .into_response()
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            Html(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Not found</title></head>\
+                 <body><h1>Not found</h1><p>No such legal document.</p></body></html>"
+                    .to_string(),
+            ),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::from_u16(match e {
+                AppError::Unprocessable(_) | AppError::BadRequest(_) => 400,
+                _ => 500,
+            })
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            Html(
+                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Legal</title></head>\
+                 <body><h1>Legal</h1><p>The document could not be read.</p></body></html>"
+                    .to_string(),
+            ),
+        )
+            .into_response(),
+    }
+}
+
+// ── MCP helpers (the door in src/mcp_door.rs calls these; same rules, same resolution) ─────────
+/// The account library as the MCP door returns it: the three docs + acknowledgement lines, with
+/// `presentation` and `link` per doc. Workspace-scoped by the door's own credential.
+pub async fn mcp_library(pool: &PgPool, tenant: Uuid, role: &str) -> Result<Value, AppError> {
+    let (name, slug) = account_of(pool, tenant).await?;
+    let portfolio = portfolio_account(&name, &slug, role);
+    let docs = load_docs(pool, tenant).await?;
+    let items: Vec<Value> = docs
+        .iter()
+        .map(|d| {
+            let mut v = doc_json(d);
+            v["link"] = json!(if portfolio {
+                Some(link_for(&d.doc_key, &slug))
+            } else {
+                None
+            });
+            v
+        })
+        .collect();
+    Ok(json!({
+        "account": { "id": tenant, "name": name, "slug": slug, "portfolio": portfolio },
+        "presentation": if portfolio { "link" } else { "popup" },
+        "docs": items,
+    }))
+}
+
+/// Resolved documents for the account, or for one campaign when `campaign_id` is given.
+pub async fn mcp_resolved(
+    pool: &PgPool,
+    tenant: Uuid,
+    role: &str,
+    campaign_id: Option<Uuid>,
+) -> Result<Value, AppError> {
+    let (name, slug) = account_of(pool, tenant).await?;
+    let portfolio = portfolio_account(&name, &slug, role);
+    let over = match campaign_id {
+        Some(id) => Some(
+            load_campaign_overrides(pool, tenant, id)
+                .await?
+                .ok_or_else(|| AppError::NotFound("campaign not found".into()))?,
+        ),
+        None => None,
+    };
+    let docs = load_docs(pool, tenant).await?;
+    let items: Vec<Value> = docs
+        .iter()
+        .map(|d| {
+            let mut v = resolve_doc(d, over.as_ref());
+            v["link"] = json!(if portfolio {
+                Some(link_for(&d.doc_key, &slug))
+            } else {
+                None
+            });
+            v
+        })
+        .collect();
+    Ok(json!({
+        "account": { "id": tenant, "name": name, "slug": slug, "portfolio": portfolio },
+        "presentation": if portfolio { "link" } else { "popup" },
+        "campaign_id": campaign_id,
+        "docs": items,
+    }))
+}
+
+/// Save ONE account default (an upsert on the single `(tenant, doc_key)` row).
+pub async fn mcp_set_doc(
+    pool: &PgPool,
+    tenant: Uuid,
+    updated_by: Option<Uuid>,
+    doc_key: &str,
+    title: Option<&str>,
+    body: &str,
+    ack_line: Option<&str>,
+) -> Result<Value, AppError> {
+    let key = clean_doc_key(doc_key)?;
+    let text = body.trim().to_string();
+    let title = title.unwrap_or_default().trim().to_string();
+    let ack = ack_line
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    check_len("title", &title, MAX_TITLE)?;
+    check_len("body", &text, MAX_BODY)?;
+    if let Some(a) = &ack {
+        check_len("ack_line", a, MAX_ACK)?;
+    }
+    let row = sqlx::query(
+        "INSERT INTO legal_documents \
+            (tenant_id, doc_key, title, body, ack_line, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 1, $6, now(), now()) \
+         ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
+            title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
+            version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
+            updated_at = now() \
+         RETURNING doc_key, title, body, ack_line, version, updated_at, updated_by",
+    )
+    .bind(tenant)
+    .bind(&key)
+    .bind(&title)
+    .bind(&text)
+    .bind(&ack)
+    .bind(updated_by)
+    .fetch_one(pool)
+    .await?;
+    Ok(json!({ "doc": doc_json(&doc_from_row(&row)) }))
+}
+
+/// Set (`body = Some`) or clear (`body = None`) ONE per-campaign override. Clearing returns the
+/// campaign to the account default.
+pub async fn mcp_set_override(
+    pool: &PgPool,
+    tenant: Uuid,
+    campaign_id: Uuid,
+    doc_key: &str,
+    body: Option<&str>,
+) -> Result<Value, AppError> {
+    let key = clean_doc_key(doc_key)?;
+    let col = override_column(&key).ok_or_else(|| {
+        AppError::Unprocessable(format!(
+            "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
+             sms_terms and ack_line can be overridden per campaign."
+        ))
+    })?;
+    let text = body.map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
+    if let Some(t) = &text {
+        check_len("body", t, MAX_BODY)?;
+    }
+    let sql = format!(
+        "UPDATE campaigns SET {col} = $3, updated_at = now() \
+          WHERE id = $1 AND tenant_id = $2 RETURNING id"
+    );
+    let updated = sqlx::query(&sql)
+        .bind(campaign_id)
+        .bind(tenant)
+        .bind(&text)
+        .fetch_optional(pool)
+        .await?;
+    if updated.is_none() {
+        return Err(AppError::NotFound("campaign not found".into()));
+    }
+    let over = load_campaign_overrides(pool, tenant, campaign_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
+    let doc = load_doc(pool, tenant, &key).await?;
+    let mut v = resolve_doc(&doc, Some(&over));
+    v["campaign_id"] = json!(campaign_id);
+    Ok(json!({ "doc": v }))
+}
