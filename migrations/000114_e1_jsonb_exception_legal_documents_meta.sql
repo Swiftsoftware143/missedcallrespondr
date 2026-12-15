@@ -1,0 +1,14 @@
+-- 000114_e1_jsonb_exception_legal_documents_meta.sql — E1 waiver for legal_documents.meta
+-- (migration 000113, kanban t_7869cb8e).
+--
+-- ARCHITECTURE.md §1 allows a `jsonb` column outside `*_version.body` / `integration_config` only
+-- when a migration carries `-- jsonb-exception: <table>.<column> — <reason>`. 000113 has already
+-- been applied (its sha384 is in _sqlx_migrations, so it is never edited after the fact); this
+-- waiver is therefore its own migration, harvested by scripts/arch/arch-gate.sh.
+--
+-- jsonb-exception: legal_documents.meta — structured settings for a document kind that carries
+-- settings and not only prose: cookie_settings stores banner_text, categories, retention_wording,
+-- erasure_wording and dpo_contact; prose-only kinds store {}. The key names ARE the settings
+-- schema and are validated in one place (legal_handler::clean_meta: object of string/number/boolean
+-- values, per-value and whole-object size caps), so a typed schema would have to grow a column per
+-- future document kind that the free-text doc_key design deliberately allows.
