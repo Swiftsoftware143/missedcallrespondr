@@ -7,9 +7,10 @@
 // filters them fail-CLOSED with the same role list. Profile (My Account) is deliberately NOT here —
 // it lives in the avatar menu.
 //
-// Loyalty & Rewards carries no entries: MissedCall Respondr has no loyalty/rewards module (no
-// points, tiers, referrals or reward routes in src/routes.rs), so the pillar states that instead of
-// rendering a dead entry.
+// The panels below are the real product surfaces only: no 'Loyalty & Rewards' pillar, because
+// MissedCall Respondr has no loyalty/rewards module (no points, tiers, referrals or reward routes
+// in src/routes.rs) and a pillar an app has no modules for must not appear at all (David 2026-12-15,
+// bus seq 6119).
 
 import { PLATFORM_ADMIN_ROLES } from './core.js';
 
@@ -62,11 +63,11 @@ export const ADMIN_PILLARS = [
 
 export const isPlatformAdminRole = (role) => !!role && PLATFORM_ADMIN_ROLES.indexOf(role) >= 0;
 
-// visiblePillars: drop operator-only entries for a non-admin, and drop a pillar that would be left
-// empty because of that filter (Loyalty & Rewards is kept — it is empty by design, with a note).
+// visiblePillars: drop operator-only entries for a non-admin, and drop any pillar left with no
+// entries (no empty accordion, no note-only pillar — David 2026-12-15).
 export const visiblePillars = (isAdmin) => ADMIN_PILLARS
   .map(p => ({ ...p, items: p.items.filter(n => !n.adminOnly || isAdmin) }))
-  .filter(p => p.items.length > 0 || p.note);
+  .filter(p => p.items.length > 0);
 
 // Accordion state. `adminPillar === undefined` means "no manual choice yet": the group holding the
 // current view opens itself and every other group is collapsed. Once the operator clicks a heading,
