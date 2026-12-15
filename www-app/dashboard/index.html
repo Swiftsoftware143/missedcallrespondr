@@ -739,10 +739,14 @@ const App = () => {
       { id: 'mcp', label: 'MCP', icon: '🔌' },
       { id: 'portfolio', label: 'Portfolio', icon: '🏢' }
     ] },
-    // LIBRARY — top-level group with LEGAL as a tab (fleet standard 2026-12-15). `local: true`
-    // means the entry opens a view in THIS console (not the operator console).
-    { id: 'pil-library', label: 'Library', items: [
-      { id: 'legal', label: 'Legal', icon: '⚖️', local: true }
+    // LIBRARY — the admin pillar 'Library & Content' (fleet standard 2026-12-15, bus seq 6177; the
+    // user-side menu label is the singular 'Library'). `local: true` means the entry opens a view
+    // in THIS console (not the operator console). No Media tab for this app: MissedCall Respondr is
+    // SMS/voice, it has no customer-facing image or file upload to host.
+    { id: 'pil-library', label: 'Library & Content', items: [
+      { id: 'legal', label: 'Legal', icon: '⚖️', local: true },
+      { id: 'templates', label: 'Message Templates', icon: '📋', local: true },
+      { id: 'export-templates', label: 'Export Templates', icon: '📤', local: true }
     ] }
   ];
   const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };

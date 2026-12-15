@@ -31,14 +31,37 @@ use uuid::Uuid;
 
 use crate::{config::Claims, error::AppError, state::AppState};
 
-/// The document kinds this app ships: campaign rules, privacy policy (which carries the SMS
-/// privacy notice and the 10DLC verbatim sentence), SMS & voice terms, the affiliate disclosure
-/// this app needs because it has an affiliate attribution system, the GDPR notice and the
-/// cookie-consent settings (banner text, categories, retention/erasure wording, DPO/contact —
-/// CEO approval bus seq 6140, kanban t_7869cb8e). `doc_key` is free text in the table, so a new
-/// kind is a row, never a migration.
-pub const DOC_KEYS: [&str; 6] = [
-    "campaign_rules",
+/// The campaign types this app ships — the TYPE axis of the legal library (fleet standard
+/// 2026-12-15, bus seq 6177; kanban t_1ef80c10). One 'Terms & Rules' banner per type, holding
+/// both the terms text and the FAQ Q&A list inside the same row; the value/count of a campaign
+/// never changes the terms.
+pub const CAMPAIGN_KINDS: [(&str, &str); 3] =
+    [("manual", "Manual"), ("drip", "Drip"), ("blast", "Blast")];
+
+/// The doc_key of one campaign type's 'Terms & Rules' banner.
+pub fn terms_doc_key(kind: &str) -> String {
+    format!("terms_{kind}")
+}
+
+/// The campaign kind a `terms_<kind>` doc_key belongs to (`None` for any other document).
+pub fn kind_of_terms_key(doc_key: &str) -> Option<&'static str> {
+    CAMPAIGN_KINDS
+        .iter()
+        .find(|(k, _)| terms_doc_key(k) == doc_key)
+        .map(|(k, _)| *k)
+}
+
+/// The document kinds this app ships, in the order the console shows them: one 'Terms & Rules'
+/// banner per campaign type (manual, drip, blast), then the account-wide documents — privacy
+/// policy (which carries the SMS privacy notice and the 10DLC verbatim sentence), SMS & voice
+/// terms, the affiliate disclosure this app needs because it has an affiliate attribution system,
+/// the GDPR notice and the cookie-consent settings (banner text, categories, retention/erasure
+/// wording, DPO/contact — CEO approval bus seq 6140, kanban t_7869cb8e). `doc_key` is free text
+/// in the table, so a new kind is a row, never a migration.
+pub const DOC_KEYS: [&str; 8] = [
+    "terms_manual",
+    "terms_drip",
+    "terms_blast",
     "privacy_policy",
     "sms_voice_terms",
     "affiliate_disclosure",
@@ -51,11 +74,23 @@ pub const DOC_KEYS: [&str; 6] = [
 /// ONCE into the account's own `legal_documents` rows (never read from a global constant at
 /// resolve time), so editing or clearing them is an ordinary save. `[business name]` is a
 /// placeholder the operator replaces.
-const SAMPLE_DOCS: [(&str, &str, &str, &str); 6] = [
+const SAMPLE_DOCS: [(&str, &str, &str, &str); 8] = [
     (
-        "campaign_rules",
-        "Campaign rules (sample — edit for your business)",
-        "SAMPLE CAMPAIGN RULES — edit these to match your business before you rely on them.\n\n1. This campaign is run by [business name]. By taking part you agree to these rules.\n2. Offer details, eligibility and the end date are shown in the campaign's message.\n3. [business name] may change or end the campaign at any time.\n4. Your information is handled as described in our Privacy Policy.",
+        "terms_manual",
+        "Manual campaigns — Terms & Rules (sample — edit for your business)",
+        "SAMPLE TERMS & RULES — edit these to match your business before you rely on them.\n\nThese Terms & Rules apply to every Manual campaign run by {{business_name}}. A Manual campaign is a one-off reply to a caller you answer yourself: the number of callers, or the size of the job, never changes these terms.\n\nMessage and data rates may apply. Reply STOP to opt out of texts at any time, HELP for help. Consent to receive texts is not a condition of purchase.",
+        "",
+    ),
+    (
+        "terms_drip",
+        "Drip campaigns — Terms & Rules (sample — edit for your business)",
+        "SAMPLE TERMS & RULES — edit these to match your business before you rely on them.\n\nThese Terms & Rules apply to every Drip campaign run by {{business_name}}. A Drip campaign is a scheduled series of follow-up texts sent over several days; the number of messages and the timing are set on the campaign, not in these terms.\n\nMessage frequency varies with the schedule you set. Message and data rates may apply. Reply STOP to opt out of texts at any time, HELP for help. Consent to receive texts is not a condition of purchase.",
+        "",
+    ),
+    (
+        "terms_blast",
+        "Blast campaigns — Terms & Rules (sample — edit for your business)",
+        "SAMPLE TERMS & RULES — edit these to match your business before you rely on them.\n\nThese Terms & Rules apply to every Blast campaign run by {{business_name}}. A Blast campaign sends one message to a whole list at the same time; the size of the list never changes these terms.\n\nMessage frequency varies. Message and data rates may apply. Reply STOP to opt out of texts at any time, HELP for help. Consent to receive texts is not a condition of purchase.",
         "",
     ),
     (
@@ -107,6 +142,30 @@ fn sample_meta(doc_key: &str) -> Value {
     }
 }
 
+/// The FAQ Q&A list seeded INSIDE each type's 'Terms & Rules' banner (fleet standard 2026-12-15,
+/// bus seq 6177): an ordered list of {"q","a"} pairs, written ONCE into the account's own row with
+/// the terms text, never a global constant read at serve time and never loose FAQ rows.
+fn sample_faqs(doc_key: &str) -> Value {
+    match doc_key {
+        "terms_manual" => json!([
+            {"q": "What is a Manual campaign?", "a": "A one-off text you send yourself to a caller who missed your call. Nothing is scheduled and no sequence is sent."},
+            {"q": "Will the caller get more than one text?", "a": "No. A Manual campaign sends one reply unless the caller gets back in touch with you."},
+            {"q": "How does a caller opt out?", "a": "They reply STOP and no further texts are sent to that number."}
+        ]),
+        "terms_drip" => json!([
+            {"q": "What is a Drip campaign?", "a": "A scheduled sequence of texts that follows up with a caller over several days."},
+            {"q": "How often will a caller hear from us?", "a": "As often as the schedule on the campaign says. Message frequency varies by campaign."},
+            {"q": "How does a caller stop the texts?", "a": "They reply STOP and every scheduled message to that number stops."}
+        ]),
+        "terms_blast" => json!([
+            {"q": "What is a Blast campaign?", "a": "One message sent to a whole list at the same time."},
+            {"q": "How many texts will a contact receive?", "a": "One per blast. The account decides how many blasts it runs."},
+            {"q": "How does a contact opt out?", "a": "They reply STOP and that number is removed from future blasts."}
+        ]),
+        _ => json!([]),
+    }
+}
+
 /// The reserved override key for the acknowledgement sentence (the line beside a consent control).
 pub const ACK_KEY: &str = "ack_line";
 
@@ -153,10 +212,68 @@ fn clean_meta(raw: Option<Value>, current: Value) -> Result<Value, AppError> {
     Ok(clean)
 }
 
+/// One FAQ question / answer and the whole list (a type's banner carries a short Q&A list, not a
+/// knowledge base).
+const MAX_FAQ_Q: usize = 300;
+const MAX_FAQ_A: usize = 2000;
+const MAX_FAQ_ITEMS: usize = 30;
+
+/// Normalise the FAQ list stored INSIDE a type's 'Terms & Rules' banner: an array of {"q","a"}
+/// string pairs. `None` keeps what the row already holds (a save that only edits the terms never
+/// wipes the FAQ); an explicit null clears to `[]`. Order is the admin's order — kept as typed.
+fn clean_faqs(raw: Option<Value>, current: Value) -> Result<Value, AppError> {
+    let Some(v) = raw else { return Ok(current) };
+    if v.is_null() {
+        return Ok(json!([]));
+    }
+    let Some(items) = v.as_array() else {
+        return Err(AppError::Unprocessable(
+            "faqs must be a JSON array of {\"q\": \"...\", \"a\": \"...\"} pairs.".into(),
+        ));
+    };
+    if items.len() > MAX_FAQ_ITEMS {
+        return Err(AppError::Unprocessable(format!(
+            "faqs holds at most {MAX_FAQ_ITEMS} questions."
+        )));
+    }
+    let mut out: Vec<Value> = Vec::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        let Some(obj) = item.as_object() else {
+            return Err(AppError::Unprocessable(format!(
+                "faqs[{i}] must be an object with \"q\" and \"a\"."
+            )));
+        };
+        let q = obj
+            .get("q")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let a = obj
+            .get("a")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if q.is_empty() || a.is_empty() {
+            return Err(AppError::Unprocessable(format!(
+                "faqs[{i}] needs a question and an answer."
+            )));
+        }
+        check_len("faqs.q", &q, MAX_FAQ_Q)?;
+        check_len("faqs.a", &a, MAX_FAQ_A)?;
+        out.push(json!({ "q": q, "a": a }));
+    }
+    Ok(Value::Array(out))
+}
+
 /// Human label for a doc kind. Chrome only — never legal text.
 pub fn label_of(doc_key: &str) -> String {
     match doc_key {
-        "campaign_rules" => "Campaign rules".to_string(),
+        "terms_manual" => "Manual campaigns — Terms & Rules".to_string(),
+        "terms_drip" => "Drip campaigns — Terms & Rules".to_string(),
+        "terms_blast" => "Blast campaigns — Terms & Rules".to_string(),
+        // Retired key (migration 000115 renames the row to terms_manual); kept so an old link or
+        // a legacy row still reads sensibly.
+        "campaign_rules" => "Campaign rules (legacy)".to_string(),
         "privacy_policy" => "Privacy Policy".to_string(),
         "sms_voice_terms" | "sms_terms" => "SMS & Voice Terms".to_string(),
         "affiliate_disclosure" => "Affiliate Disclosure".to_string(),
@@ -169,9 +286,13 @@ pub fn label_of(doc_key: &str) -> String {
 
 /// The four per-campaign override columns, by doc key. `None` = this key has no campaign column
 /// (a new doc kind is stored once at the account level; overrides cover the four shipped kinds).
+/// The three type banners share the campaign-rules override column: a campaign may override the
+/// 'Terms & Rules' banner of ITS OWN type, never another type's (see `CampaignOverrides`).
 fn override_column(doc_key: &str) -> Option<&'static str> {
     match doc_key {
-        "campaign_rules" => Some("legal_override_campaign_rules"),
+        "terms_manual" | "terms_drip" | "terms_blast" | "campaign_rules" => {
+            Some("legal_override_campaign_rules")
+        }
         "privacy_policy" => Some("legal_override_privacy_policy"),
         "sms_voice_terms" | "sms_terms" => Some("legal_override_sms_terms"),
         ACK_KEY => Some("legal_override_ack_line"),
@@ -237,6 +358,8 @@ struct Doc {
     body: String,
     ack_line: Option<String>,
     meta: Value,
+    /// The FAQ Q&A list that lives INSIDE a 'Terms & Rules' banner (empty for other kinds).
+    faqs: Value,
     version: i32,
     updated_at: DateTime<Utc>,
     updated_by: Option<Uuid>,
@@ -244,10 +367,10 @@ struct Doc {
 
 /// The whole SELECT for one account's legal documents (one static string — the SQL-string gate
 /// forbids building SQL with format!). Same column order as [`Doc`].
-const DOC_SELECT_ALL: &str = "SELECT doc_key, title, body, ack_line, meta, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key";
+const DOC_SELECT_ALL: &str = "SELECT doc_key, title, body, ack_line, meta, faqs, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key";
 
 /// One account's document of one kind (same columns as [`DOC_SELECT_ALL`]).
-const DOC_SELECT_ONE: &str = "SELECT doc_key, title, body, ack_line, meta, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2";
+const DOC_SELECT_ONE: &str = "SELECT doc_key, title, body, ack_line, meta, faqs, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2";
 
 /// One static UPDATE per overridable column — the column name never comes from user input.
 fn override_set_sql(col: &str) -> &'static str {
@@ -292,6 +415,7 @@ fn doc_from_row(row: &sqlx::postgres::PgRow) -> Doc {
         body: row.get::<String, _>("body"),
         ack_line: row.get::<Option<String>, _>("ack_line"),
         meta: row.get::<Value, _>("meta"),
+        faqs: row.get::<Value, _>("faqs"),
         version: row.get::<i32, _>("version"),
         updated_at: row.get::<DateTime<Utc>, _>("updated_at"),
         updated_by: row.get::<Option<Uuid>, _>("updated_by"),
@@ -305,6 +429,7 @@ fn empty_doc(doc_key: &str) -> Doc {
         body: String::new(),
         ack_line: None,
         meta: json!({}),
+        faqs: json!([]),
         version: 0,
         updated_at: Utc::now(),
         updated_by: None,
@@ -353,10 +478,11 @@ async fn ensure_seeded(pool: &PgPool, tenant: Uuid) -> Result<(), AppError> {
     for (key, title, body, ack) in SAMPLE_DOCS {
         let ack_opt: Option<&str> = if ack.is_empty() { None } else { Some(ack) };
         let meta = sample_meta(key);
+        let faqs = sample_faqs(key);
         sqlx::query(
             "INSERT INTO legal_documents \
-                (tenant_id, doc_key, title, body, ack_line, meta, version, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, 1, now(), now()) \
+                (tenant_id, doc_key, title, body, ack_line, meta, faqs, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 1, now(), now()) \
              ON CONFLICT (tenant_id, doc_key) DO NOTHING",
         )
         .bind(tenant)
@@ -365,6 +491,7 @@ async fn ensure_seeded(pool: &PgPool, tenant: Uuid) -> Result<(), AppError> {
         .bind(body)
         .bind(ack_opt)
         .bind(&meta)
+        .bind(&faqs)
         .execute(pool)
         .await?;
     }
@@ -399,11 +526,18 @@ pub async fn ack_line_for(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Option<
         .filter(|a| !a.is_empty())
 }
 
-/// The acknowledgement line for SMS: `sms_voice_terms` first, then `privacy_policy`, then
-/// `campaign_rules`. `None` = the account never set one, so the caller keeps its own compliance
-/// fallback (the SMS gate's STOP footer).
+/// The acknowledgement line for SMS: `sms_voice_terms` first, then `privacy_policy`, then the
+/// type banners (manual, drip, blast — the retired `campaign_rules` row now lives as
+/// `terms_manual`, migration 000115). `None` = the account never set one, so the caller keeps its
+/// own compliance fallback (the SMS gate's STOP footer).
 pub async fn sms_ack_line(pool: &PgPool, tenant: Uuid) -> Option<String> {
-    for key in ["sms_voice_terms", "privacy_policy", "campaign_rules"] {
+    for key in [
+        "sms_voice_terms",
+        "privacy_policy",
+        "terms_manual",
+        "terms_drip",
+        "terms_blast",
+    ] {
         if let Some(a) = ack_line_for(pool, tenant, key).await {
             return Some(a);
         }
@@ -442,9 +576,122 @@ pub async fn email_legal_footer(
     .await
 }
 
+// ── merge fields: {{terms}} / {{legal}} resolved at render time ─────────────────────────────────
+// Fleet standard 2026-12-15 (seq 6177): a campaign or message stores a TOKEN (`{{terms}}` /
+// `{{legal}}`), never a pasted copy. The server swaps in the resolved banner at render time — one
+// resolver, every consumer calls it at runtime (text-back SMS, email body, the campaign page).
+
+/// Replace the runtime merge fields a legal text may carry. `{{business_name}}` is the account's
+/// business name (the workspace name). An unknown token is left exactly as typed.
+fn apply_legal_merge_fields(text: &str, business_name: Option<&str>) -> String {
+    match business_name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(name) => text
+            .replace("{{business_name}}", name)
+            .replace("{{business name}}", name),
+        None => text.to_string(),
+    }
+}
+
+/// The FAQ list of a banner as plain text lines ("Q: ...\nA: ...") — what `{{legal}}` carries.
+fn faqs_as_text(faqs: &Value) -> String {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(items) = faqs.as_array() {
+        for it in items {
+            let q = it.get("q").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let a = it.get("a").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if !q.is_empty() && !a.is_empty() {
+                out.push(format!("Q: {q}\nA: {a}"));
+            }
+        }
+    }
+    out.join("\n\n")
+}
+
+/// The campaign kind in scope, or `manual` when the caller has none / an unknown one: `manual` is
+/// the default type (the kind every new campaign starts as in the console).
+fn token_kind(kind: Option<&str>) -> &'static str {
+    kind.map(|k| k.trim().to_ascii_lowercase())
+        .and_then(|k| {
+            CAMPAIGN_KINDS
+                .iter()
+                .find(|(known, _)| *known == k)
+                .map(|(known, _)| *known)
+        })
+        .unwrap_or("manual")
+}
+
+/// The resolved 'Terms & Rules' banner for one campaign type, read LIVE from the account's own
+/// row: the terms text ({{business_name}} filled) and — with `with_faq` — the FAQ list that lives
+/// inside the same banner. `None` when the account has no text for that type.
+pub async fn terms_banner_text(
+    pool: &PgPool,
+    tenant: Uuid,
+    kind: Option<&str>,
+    with_faq: bool,
+) -> Option<String> {
+    let doc_key = terms_doc_key(token_kind(kind));
+    crate::db::tenant_scope(tenant, async {
+        let doc = account_default_doc(pool, tenant, &doc_key).await?;
+        let name: Option<String> = sqlx::query_scalar("SELECT name FROM tenants WHERE id = $1")
+            .bind(tenant)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+        let body = apply_legal_merge_fields(doc.body.trim(), name.as_deref());
+        if body.is_empty() {
+            return None;
+        }
+        if !with_faq {
+            return Some(body);
+        }
+        let faq = faqs_as_text(&doc.faqs);
+        if faq.is_empty() {
+            Some(body)
+        } else {
+            Some(format!("{body}\n\n{faq}"))
+        }
+    })
+    .await
+}
+
+/// The merge-field tokens a message or email surface may carry: `terms` (the terms text) and
+/// `legal` (the terms text plus the FAQ list), resolved from the account's 'Terms & Rules' banner
+/// for the campaign type in scope. Empty values are omitted, so a token the account has no text
+/// for stays visible as typed. LIVE read — editing the banner changes the next render, no redeploy.
+pub async fn merge_tokens(
+    pool: &PgPool,
+    tenant: Uuid,
+    kind: Option<&str>,
+) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    if let Some(t) = terms_banner_text(pool, tenant, kind, false).await {
+        out.insert("terms".to_string(), t);
+    }
+    if let Some(l) = terms_banner_text(pool, tenant, kind, true).await {
+        out.insert("legal".to_string(), l);
+    }
+    out
+}
+
+/// Insert the legal merge tokens (`terms`, `legal`) into an email template's vars object, resolved
+/// LIVE from the account's 'Terms & Rules' banner (default campaign type). A token with no text is
+/// left out, so a template's own `{terms}` stays visible rather than rendering blank.
+pub async fn bind_merge_tokens(vars: &mut Value, pool: &PgPool, tenant: Uuid) {
+    let tokens = merge_tokens(pool, tenant, None).await;
+    if let Some(obj) = vars.as_object_mut() {
+        for (k, v) in tokens {
+            obj.insert(k, json!(v));
+        }
+    }
+}
+
 /// The per-campaign override columns, for one campaign in one account. `None` = the campaign does
 /// not exist in this account (404, never a 403 that confirms a foreign id).
 struct CampaignOverrides {
+    /// The campaign's type (campaigns.kind) — a type banner override only applies to the banner of
+    /// the campaign's OWN type.
+    kind: Option<String>,
     campaign_rules: Option<String>,
     privacy_policy: Option<String>,
     sms_voice_terms: Option<String>,
@@ -452,8 +699,18 @@ struct CampaignOverrides {
 }
 
 impl CampaignOverrides {
-    fn column(&self, doc_key: &str) -> Option<&String> {
+    /// The override that applies to one doc key. `campaign_rules` / the type banners share the one
+    /// override column, and it only applies to the banner of THIS campaign's type.
+    fn override_for(&self, doc_key: &str) -> Option<&String> {
         match doc_key {
+            "terms_manual" | "terms_drip" | "terms_blast" => {
+                let kind = token_kind(self.kind.as_deref());
+                if terms_doc_key(kind) == doc_key {
+                    self.campaign_rules.as_ref()
+                } else {
+                    None
+                }
+            }
             "campaign_rules" => self.campaign_rules.as_ref(),
             "privacy_policy" => self.privacy_policy.as_ref(),
             "sms_voice_terms" | "sms_terms" => self.sms_voice_terms.as_ref(),
@@ -469,7 +726,7 @@ async fn load_campaign_overrides(
     campaign_id: Uuid,
 ) -> Result<Option<CampaignOverrides>, AppError> {
     let row = sqlx::query(
-        "SELECT legal_override_campaign_rules, legal_override_privacy_policy, \
+        "SELECT kind, legal_override_campaign_rules, legal_override_privacy_policy, \
                 legal_override_sms_terms, legal_override_ack_line \
            FROM campaigns WHERE id = $1 AND tenant_id = $2",
     )
@@ -478,6 +735,7 @@ async fn load_campaign_overrides(
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|r| CampaignOverrides {
+        kind: r.get::<Option<String>, _>("kind"),
         campaign_rules: r.get::<Option<String>, _>("legal_override_campaign_rules"),
         privacy_policy: r.get::<Option<String>, _>("legal_override_privacy_policy"),
         sms_voice_terms: r.get::<Option<String>, _>("legal_override_sms_terms"),
@@ -485,9 +743,10 @@ async fn load_campaign_overrides(
     }))
 }
 
-/// One resolved document: campaign override -> account default -> unset.
-fn resolve_doc(doc: &Doc, over: Option<&CampaignOverrides>) -> Value {
-    let override_body = over.and_then(|o| o.column(&doc.doc_key)).cloned();
+/// One resolved document: campaign override -> account default -> unset. The runtime merge field
+/// `{{business_name}}` is filled from the account name, so a popped-up banner never shows a token.
+fn resolve_doc(doc: &Doc, over: Option<&CampaignOverrides>, business_name: Option<&str>) -> Value {
+    let override_body = over.and_then(|o| o.override_for(&doc.doc_key)).cloned();
     let override_ack = over.and_then(|o| o.ack_line.clone());
     let (body, source) = match &override_body {
         Some(b) => (b.clone(), "override"),
@@ -504,10 +763,13 @@ fn resolve_doc(doc: &Doc, over: Option<&CampaignOverrides>) -> Value {
     json!({
         "doc_key": doc.doc_key,
         "label": label_of(&doc.doc_key),
+        "kind": kind_of_terms_key(&doc.doc_key),
+        "is_banner": kind_of_terms_key(&doc.doc_key).is_some(),
         "title": if doc.title.trim().is_empty() { label_of(&doc.doc_key) } else { doc.title.clone() },
-        "body": body,
+        "body": apply_legal_merge_fields(&body, business_name),
         "ack_line": ack_line,
         "meta": doc.meta,
+        "faqs": doc.faqs,
         "source": source,
         "ack_source": ack_source,
         "override_present": override_body.is_some(),
@@ -520,10 +782,13 @@ fn doc_json(doc: &Doc) -> Value {
     json!({
         "doc_key": doc.doc_key,
         "label": label_of(&doc.doc_key),
+        "kind": kind_of_terms_key(&doc.doc_key),
+        "is_banner": kind_of_terms_key(&doc.doc_key).is_some(),
         "title": doc.title,
         "body": doc.body,
         "ack_line": doc.ack_line,
         "meta": doc.meta,
+        "faqs": doc.faqs,
         "has_default": !doc.body.trim().is_empty(),
         "version": doc.version,
         "updated_at": doc.updated_at,
@@ -594,7 +859,7 @@ pub async fn resolved_library(
     let items: Vec<Value> = docs
         .iter()
         .map(|d| {
-            let mut v = resolve_doc(d, over.as_ref());
+            let mut v = resolve_doc(d, over.as_ref(), Some(&name));
             v["link"] = json!(if portfolio {
                 Some(link_for(&d.doc_key, &slug))
             } else {
@@ -620,6 +885,9 @@ pub struct SaveDocBody {
     /// Structured settings for a doc kind that carries them (`cookie_settings`). Omitted = keep
     /// what the row already holds.
     pub meta: Option<Value>,
+    /// The FAQ Q&A list that lives INSIDE a type's 'Terms & Rules' banner: [{"q","a"}]. Omitted =
+    /// keep what the row already holds; null clears to [].
+    pub faqs: Option<Value>,
 }
 
 /// Save ONE account default. A single UPDATE/INSERT on one row, so every campaign still pointing
@@ -653,16 +921,22 @@ pub async fn save_doc(
         json!({})
     };
     let meta = clean_meta(req.meta, current_meta)?;
+    let current_faqs = if req.faqs.is_none() {
+        load_doc(&state.pool, claims.aid, &key).await?.faqs
+    } else {
+        json!([])
+    };
+    let faqs = clean_faqs(req.faqs, current_faqs)?;
     let row = sqlx::query(
         "INSERT INTO legal_documents \
-            (tenant_id, doc_key, title, body, ack_line, meta, version, updated_by, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now()) \
+            (tenant_id, doc_key, title, body, ack_line, meta, faqs, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, now(), now()) \
          ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
             title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
-            meta = EXCLUDED.meta, \
+            meta = EXCLUDED.meta, faqs = EXCLUDED.faqs, \
             version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
             updated_at = now() \
-         RETURNING doc_key, title, body, ack_line, meta, version, updated_at, updated_by",
+         RETURNING doc_key, title, body, ack_line, meta, faqs, version, updated_at, updated_by",
     )
     .bind(claims.aid)
     .bind(&key)
@@ -670,6 +944,7 @@ pub async fn save_doc(
     .bind(&body)
     .bind(&ack)
     .bind(&meta)
+    .bind(&faqs)
     .bind(claims.sub)
     .fetch_one(&state.pool)
     .await?;
@@ -698,8 +973,9 @@ pub async fn set_override(
     let key = clean_doc_key(&doc_key)?;
     let col = override_column(&key).ok_or_else(|| {
         AppError::Unprocessable(format!(
-            "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
-             sms_voice_terms and ack_line can be overridden per campaign."
+            "doc_key '{key}' has no per-campaign override — only terms_manual, terms_drip, \
+             terms_blast (the campaign's own type banner), privacy_policy, sms_voice_terms and \
+             ack_line can be overridden per campaign."
         ))
     })?;
     let text = req.body.trim().to_string();
@@ -710,6 +986,23 @@ pub async fn set_override(
         ));
     }
     check_len("body", &text, MAX_BODY)?;
+    // A type banner may only be overridden on a campaign OF THAT TYPE: the override column is
+    // shared by the three banners, so a drip override stored on a manual campaign would never
+    // apply — refuse it instead of storing a value that renders nowhere.
+    let over_now = load_campaign_overrides(&state.pool, claims.aid, campaign_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
+    if let Some(k) = kind_of_terms_key(&key) {
+        let campaign_kind = token_kind(over_now.kind.as_deref());
+        if k != campaign_kind {
+            return Err(AppError::Unprocessable(format!(
+                "'{key}' is the Terms & Rules banner for {k} campaigns; this campaign is a \
+                 {campaign_kind} campaign — override {} or set the text for {k} campaigns in \
+                 the account Legal Library.",
+                terms_doc_key(campaign_kind)
+            )));
+        }
+    }
     let updated = sqlx::query(override_set_sql(col))
         .bind(campaign_id)
         .bind(claims.aid)
@@ -723,7 +1016,8 @@ pub async fn set_override(
         .await?
         .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
     let doc = load_doc(&state.pool, claims.aid, &key).await?;
-    let mut v = resolve_doc(&doc, Some(&over));
+    let (acct_name, _) = account_of(&state.pool, claims.aid).await?;
+    let mut v = resolve_doc(&doc, Some(&over), Some(&acct_name));
     v["campaign_id"] = json!(campaign_id);
     Ok(Json(json!({ "doc": v })))
 }
@@ -756,7 +1050,8 @@ pub async fn clear_override(
         .await?
         .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
     let doc = load_doc(&state.pool, claims.aid, &key).await?;
-    let mut v = resolve_doc(&doc, Some(&over));
+    let (acct_name, _) = account_of(&state.pool, claims.aid).await?;
+    let mut v = resolve_doc(&doc, Some(&over), Some(&acct_name));
     v["campaign_id"] = json!(campaign_id);
     Ok(Json(json!({ "doc": v })))
 }
@@ -804,14 +1099,18 @@ async fn public_resolved(
         None => None,
     };
     let doc = load_doc(&state.pool, tenant, &key).await?;
-    let resolved = resolve_doc(&doc, over.as_ref());
+    let resolved = resolve_doc(&doc, over.as_ref(), Some(&name));
     Ok(Some(json!({
         "account": { "name": name, "slug": slug, "portfolio": portfolio_account(&name, &slug, "") },
         "doc_key": resolved["doc_key"],
+        "label": resolved["label"],
+        "kind": resolved["kind"],
+        "is_banner": resolved["is_banner"],
         "title": resolved["title"],
         "body": resolved["body"],
         "ack_line": resolved["ack_line"],
         "meta": resolved["meta"],
+        "faqs": resolved["faqs"],
         "source": resolved["source"],
         "override_present": resolved["override_present"],
         "campaign_id": campaign_id,
@@ -846,13 +1145,46 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn page_html(title: &str, account: &str, doc_key: &str, body: &str, ack: Option<&str>) -> String {
+/// The FAQ list of a banner as the shared page's Q&A block. Empty for a doc with no FAQ.
+fn faq_html(faqs: &Value) -> String {
+    let Some(items) = faqs.as_array() else {
+        return String::new();
+    };
+    let mut rows = String::new();
+    for it in items {
+        let q = it.get("q").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let a = it.get("a").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if q.is_empty() || a.is_empty() {
+            continue;
+        }
+        rows.push_str(&format!(
+            "<details class=\"faq\"><summary>{}</summary><p>{}</p></details>",
+            esc(q),
+            esc(a)
+        ));
+    }
+    if rows.is_empty() {
+        String::new()
+    } else {
+        format!("<h2 class=\"faq-h\">FAQ</h2>{rows}")
+    }
+}
+
+fn page_html(
+    title: &str,
+    account: &str,
+    doc_key: &str,
+    body: &str,
+    faqs: &Value,
+    ack: Option<&str>,
+) -> String {
     let ack_html = match ack {
         Some(a) if !a.trim().is_empty() => {
             format!("<p class=\"ack\" id=\"legal-ack\">{}</p>", esc(a))
         }
         _ => String::new(),
     };
+    let faq_block = faq_html(faqs);
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
@@ -866,13 +1198,14 @@ footer{{margin-top:40px;color:#64748b;font-size:.8rem}}</style></head>\
 <body data-legal-doc=\"{doc_key}\" data-legal-account=\"{account}\"><main>\
 <h1 id=\"legal-title\">{title}</h1>\
 <p class=\"meta\">{account}</p>\
-<div class=\"body\" id=\"legal-body\">{body}</div>{ack_html}\
+<div class=\"body\" id=\"legal-body\">{body}</div>{faq_block}{ack_html}\
 <footer>One shared legal page per document kind — not a page per campaign.</footer>\
 </main></body></html>",
         title = esc(title),
         account = esc(account),
         doc_key = esc(doc_key),
         body = esc(body),
+        faq_block = faq_block,
         ack_html = ack_html,
     )
 }
@@ -894,6 +1227,7 @@ pub async fn shared_legal_page(
             let title = doc["title"].as_str().unwrap_or("Legal").to_string();
             let body = doc["body"].as_str().unwrap_or("").to_string();
             let ack = doc["ack_line"].as_str().map(|s| s.to_string());
+            let faqs = doc["faqs"].clone();
             let slug = doc["account"]["slug"].as_str().unwrap_or(&account).to_string();
             if body.trim().is_empty() {
                 let html = page_html(
@@ -901,6 +1235,7 @@ pub async fn shared_legal_page(
                     &slug,
                     &clean_doc_key(&doc_key).unwrap_or_else(|_| doc_key.clone()),
                     "This account has not published this document yet.",
+                    &faqs,
                     ack.as_deref(),
                 );
                 return (StatusCode::OK, Html(html)).into_response();
@@ -910,6 +1245,7 @@ pub async fn shared_legal_page(
                 &slug,
                 &clean_doc_key(&doc_key).unwrap_or_else(|_| doc_key.clone()),
                 &body,
+                &faqs,
                 ack.as_deref(),
             );
             (
@@ -993,7 +1329,7 @@ pub async fn mcp_resolved(
     let items: Vec<Value> = docs
         .iter()
         .map(|d| {
-            let mut v = resolve_doc(d, over.as_ref());
+            let mut v = resolve_doc(d, over.as_ref(), Some(&name));
             v["link"] = json!(if portfolio {
                 Some(link_for(&d.doc_key, &slug))
             } else {
@@ -1018,6 +1354,9 @@ pub struct LegalDocInput<'a> {
     pub body: &'a str,
     pub ack_line: Option<&'a str>,
     pub meta: Option<&'a Value>,
+    /// The FAQ Q&A list of a type's 'Terms & Rules' banner ([{"q","a"}]). Omitted = keep the
+    /// stored list; null clears to [].
+    pub faqs: Option<&'a Value>,
 }
 
 /// Save ONE account default (an upsert on the single `(tenant, doc_key)` row).
@@ -1046,16 +1385,22 @@ pub async fn mcp_set_doc(
         json!({})
     };
     let meta = clean_meta(meta_in.cloned(), current_meta)?;
+    let current_faqs = if input.faqs.is_none() {
+        load_doc(pool, tenant, &key).await?.faqs
+    } else {
+        json!([])
+    };
+    let faqs = clean_faqs(input.faqs.cloned(), current_faqs)?;
     let row = sqlx::query(
         "INSERT INTO legal_documents \
-            (tenant_id, doc_key, title, body, ack_line, meta, version, updated_by, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now()) \
+            (tenant_id, doc_key, title, body, ack_line, meta, faqs, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, now(), now()) \
          ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
             title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
-            meta = EXCLUDED.meta, \
+            meta = EXCLUDED.meta, faqs = EXCLUDED.faqs, \
             version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
             updated_at = now() \
-         RETURNING doc_key, title, body, ack_line, meta, version, updated_at, updated_by",
+         RETURNING doc_key, title, body, ack_line, meta, faqs, version, updated_at, updated_by",
     )
     .bind(tenant)
     .bind(&key)
@@ -1063,6 +1408,7 @@ pub async fn mcp_set_doc(
     .bind(&text)
     .bind(&ack)
     .bind(&meta)
+    .bind(&faqs)
     .bind(updated_by)
     .fetch_one(pool)
     .await?;
@@ -1081,13 +1427,32 @@ pub async fn mcp_set_override(
     let key = clean_doc_key(doc_key)?;
     let col = override_column(&key).ok_or_else(|| {
         AppError::Unprocessable(format!(
-            "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
-             sms_voice_terms and ack_line can be overridden per campaign."
+            "doc_key '{key}' has no per-campaign override — only terms_manual, terms_drip, \
+             terms_blast (the campaign's own type banner), privacy_policy, sms_voice_terms and \
+             ack_line can be overridden per campaign."
         ))
     })?;
     let text = body.map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
     if let Some(t) = &text {
         check_len("body", t, MAX_BODY)?;
+    }
+    // Same type guard as the console route: a type banner is overridable only on a campaign of
+    // that type (the override column is shared by the three banners).
+    let over_now = load_campaign_overrides(pool, tenant, campaign_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
+    if text.is_some() {
+        if let Some(k) = kind_of_terms_key(&key) {
+            let campaign_kind = token_kind(over_now.kind.as_deref());
+            if k != campaign_kind {
+                return Err(AppError::Unprocessable(format!(
+                    "'{key}' is the Terms & Rules banner for {k} campaigns; this campaign is a \
+                     {campaign_kind} campaign — override {} or set the text for {k} campaigns \
+                     in the account Legal Library.",
+                    terms_doc_key(campaign_kind)
+                )));
+            }
+        }
     }
     let updated = sqlx::query(override_set_sql(col))
         .bind(campaign_id)
@@ -1102,7 +1467,8 @@ pub async fn mcp_set_override(
         .await?
         .ok_or_else(|| AppError::NotFound("campaign not found".into()))?;
     let doc = load_doc(pool, tenant, &key).await?;
-    let mut v = resolve_doc(&doc, Some(&over));
+    let (acct_name, _) = account_of(pool, tenant).await?;
+    let mut v = resolve_doc(&doc, Some(&over), Some(&acct_name));
     v["campaign_id"] = json!(campaign_id);
     Ok(json!({ "doc": v }))
 }

@@ -352,6 +352,7 @@ async fn perform(
                             business_name: None,
                             business_number: Some(called.to_string()),
                             business_profile: Default::default(),
+                            legal: Default::default(),
                         }
                     }
                 };

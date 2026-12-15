@@ -181,6 +181,9 @@ pub async fn send_template_email_outcome(
     // whose it is (kanban t_6a8af451).
     let stored_branding = branding::load(pool, tenant_id).await;
     bind_branding(&mut vars, stored_branding.as_ref());
+    // Legal merge tokens ({{terms}} / {{legal}}) resolved LIVE from the account's 'Terms & Rules'
+    // banner (fleet standard 2026-12-15, bus seq 6177): a template stores the token, never a copy.
+    crate::handlers::legal_handler::bind_merge_tokens(&mut vars, pool, tenant_id).await;
 
     // Load template from DB. A lookup FAILURE is no longer swallowed: `lookup_db_template`
     // logs it with this function's name and the error, then the caller falls back to the
@@ -841,6 +844,8 @@ pub async fn render_branding_preview(
     );
     let stored = branding::load(pool, tenant_id).await;
     bind_branding(&mut vars, stored.as_ref());
+    // Same legal merge tokens the send path binds — the preview shows the text a recipient gets.
+    crate::handlers::legal_handler::bind_merge_tokens(&mut vars, pool, tenant_id).await;
     let (subject, html, text) = match lookup_db_template(pool, tenant_id, "branding_preview").await
     {
         Some(t) => {

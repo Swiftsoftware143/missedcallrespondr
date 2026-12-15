@@ -4606,7 +4606,9 @@ pub fn registry(pool: PgPool) -> Registry {
         .with_fn(
             ToolSpec::read(
                 &format!("{TOOL_PREFIX}list_legal_library"),
-                "The account's Legal Library: the documents this app ships (campaign_rules, privacy_policy, \
+                "The account's Legal Library: the documents this app ships (terms_manual, terms_drip, \
+                 terms_blast — one 'Terms & Rules' banner per campaign type, the FAQ Q&A list \
+                 inside the same banner — plus privacy_policy, \
                  sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings) with their titles, bodies, \
                  acknowledgement lines (`ack_line`) and structured settings (`meta` — cookie_settings \
                  carries banner_text, categories, retention_wording, erasure_wording, dpo_contact), plus \
@@ -4639,7 +4641,8 @@ pub fn registry(pool: PgPool) -> Registry {
                 &format!("{TOOL_PREFIX}get_legal_document"),
                 "The RESOLVED legal text for this account — or for one campaign when `campaign_id` \
                  is given. Resolution order: campaign override -> account default -> unset; `source` \
-                 says which one answered. `doc_key` narrows to one document (campaign_rules, \
+                 says which one answered. `doc_key` narrows to one document (terms_manual, \
+                 terms_drip, terms_blast, \
                  privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings, \
                  ack_line); omit it for every document. Read-only.",
             )
@@ -4647,7 +4650,7 @@ pub fn registry(pool: PgPool) -> Registry {
             .schema(json!({
                 "type": "object",
                 "properties": {
-                    "doc_key": str_prop("One document kind: campaign_rules, privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings, ack_line (optional)"),
+                    "doc_key": str_prop("One document kind: terms_manual, terms_drip, terms_blast, privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings, ack_line (optional)"),
                     "campaign_id": str_prop("Resolve for this campaign, honouring a per-campaign override (optional)")
                 },
                 "additionalProperties": false
@@ -4691,23 +4694,34 @@ pub fn registry(pool: PgPool) -> Registry {
                 "Set legal document",
                 "Save ONE account default in the Legal Library (store once; every campaign that has \
                  not overridden this document inherits it immediately). `doc_key` is the document \
-                 kind (campaign_rules, privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, \
-                 cookie_settings — or a new lowercase key); `body` \
+                 kind (terms_manual, terms_drip, terms_blast — one 'Terms & Rules' banner per \
+                 campaign type, FAQ included — or privacy_policy, sms_voice_terms, \
+                 affiliate_disclosure, gdpr, cookie_settings, or a new lowercase key); `body` \
                  is the legal text; optional `title`, `ack_line` (the sentence shown beside the \
-                 consent control) and `meta` (a JSON object of settings — cookie_settings: \
+                 consent control), `meta` (a JSON object of settings — cookie_settings: \
                  banner_text, categories, retention_wording, erasure_wording, dpo_contact; omitted \
-                 keeps what the row already holds). A single row is written for this workspace, \
-                 version increments.",
+                 keeps what the row already holds) and `faqs` (the FAQ Q&A list inside a type's \
+                 banner: [{\"q\":\"...\",\"a\":\"...\"}]; omitted keeps the stored list). A single \
+                 row is written for this workspace, version increments.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "doc_key": str_prop("Document kind: campaign_rules, privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings (required)"),
+                        "doc_key": str_prop("Document kind: terms_manual, terms_drip, terms_blast, privacy_policy, sms_voice_terms, affiliate_disclosure, gdpr, cookie_settings (required)"),
                         "body": str_prop("The legal text (required)"),
                         "title": str_prop("Optional title shown above the text"),
                         "ack_line": str_prop("Optional acknowledgement sentence shown beside the consent control"),
                         "meta": {
                             "type": "object",
                             "description": "Optional structured settings for this document kind (cookie_settings: banner_text, categories, retention_wording, erasure_wording, dpo_contact). Omitted keeps the current settings."
+                        },
+                        "faqs": {
+                            "type": "array",
+                            "description": "Optional FAQ Q&A list stored INSIDE a campaign type's 'Terms & Rules' banner: [{\"q\":\"...\",\"a\":\"...\"}]. Omitted keeps the stored list; null clears it.",
+                            "items": {
+                                "type": "object",
+                                "properties": { "q": { "type": "string" }, "a": { "type": "string" } },
+                                "required": ["q", "a"]
+                            }
                         }
                     },
                     "required": ["doc_key", "body"],
@@ -4725,6 +4739,7 @@ pub fn registry(pool: PgPool) -> Registry {
                         let title = opt_str(&args, "title")?;
                         let ack_line = opt_str(&args, "ack_line")?;
                         let meta = args.get("meta").filter(|v| !v.is_null()).cloned();
+                        let faqs = args.get("faqs").cloned();
                         crate::handlers::legal_handler::mcp_set_doc(
                             &pool,
                             tenant,
@@ -4735,6 +4750,7 @@ pub fn registry(pool: PgPool) -> Registry {
                                 body: &body,
                                 ack_line: ack_line.as_deref(),
                                 meta: meta.as_ref(),
+                                faqs: faqs.as_ref(),
                             },
                         )
                         .await
@@ -4750,13 +4766,14 @@ pub fn registry(pool: PgPool) -> Registry {
                 "Set or CLEAR a per-campaign override of one legal document. With `body` the one \
                  campaign gets its own text (everything else keeps the account default); omit \
                  `body` (or send null) to CLEAR the override and return the campaign to the account \
-                 default. `doc_key` must be one of campaign_rules, privacy_policy, sms_voice_terms, \
-                 ack_line. A foreign campaign id answers not_found.",
+                 default. `doc_key` must be one of terms_manual, terms_drip, terms_blast (the \
+                 campaign's OWN type banner), privacy_policy, sms_voice_terms, ack_line. A foreign \
+                 campaign id answers not_found.",
                 json!({
                     "type": "object",
                     "properties": {
                         "campaign_id": str_prop("The campaign id (required)"),
-                        "doc_key": str_prop("campaign_rules, privacy_policy, sms_voice_terms or ack_line (required — affiliate_disclosure, gdpr and cookie_settings are account-level only)"),
+                        "doc_key": str_prop("terms_manual, terms_drip, terms_blast, privacy_policy, sms_voice_terms or ack_line (required — affiliate_disclosure, gdpr and cookie_settings are account-level only)"),
                         "body": str_prop("The override text; omit or null to clear the override")
                     },
                     "required": ["campaign_id", "doc_key"],

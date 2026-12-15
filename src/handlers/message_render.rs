@@ -46,6 +46,11 @@ pub struct RuleVars {
     /// so a text can say "Book at {{business.booking_link}}" and fill in from the wizard. Missing
     /// keys leave the placeholder exactly as typed.
     pub business_profile: std::collections::HashMap<String, String>,
+    /// The legal merge tokens (`terms`, `legal`) resolved LIVE from the account's 'Terms & Rules'
+    /// banner for the campaign type in scope — a message stores the TOKEN `{{terms}}` / `{{legal}}`,
+    /// never a pasted copy (fleet standard 2026-12-15, bus seq 6177). Empty = no text yet, so the
+    /// token stays visible as typed.
+    pub legal: std::collections::HashMap<String, String>,
 }
 
 /// What the caller-name placeholder becomes when no name is known.
@@ -102,6 +107,19 @@ fn value_for(key: &str, vars: &RuleVars) -> Option<String> {
                 .unwrap_or_else(|| UNKNOWN_CALLER.to_string()),
         ),
         "businessname" => vars.business_name.clone().filter(|v| !v.trim().is_empty()),
+        // The legal merge tokens: a message stores `{{terms}}` / `{{legal}}`, never a copy of the
+        // text. Resolved live from the account's 'Terms & Rules' banner of the campaign type in
+        // scope (manual when none) — see legal_handler::merge_tokens.
+        "terms" => vars
+            .legal
+            .get("terms")
+            .cloned()
+            .filter(|v| !v.trim().is_empty()),
+        "legal" => vars
+            .legal
+            .get("legal")
+            .cloned()
+            .filter(|v| !v.trim().is_empty()),
         "businessnumber" => vars
             .business_number
             .clone()
@@ -239,6 +257,11 @@ pub async fn resolve_vars(
         })
     });
 
+    // The legal merge tokens (`{{terms}}` / `{{legal}}`): read LIVE from the account's 'Terms &
+    // Rules' banner of the default campaign type (manual). A lookup failure is never fatal — the
+    // text sends with the token left visible rather than blocking the reply.
+    let legal = crate::handlers::legal_handler::merge_tokens(pool, tenant_id, None).await;
+
     Ok(RuleVars {
         caller_name,
         business_name,
@@ -247,6 +270,7 @@ pub async fn resolve_vars(
             .filter(|n| !n.is_empty())
             .map(str::to_string),
         business_profile,
+        legal,
     })
 }
 
@@ -266,7 +290,33 @@ mod tests {
             business_name: Some("Northside Dental".into()),
             business_number: Some("+155****0111".into()),
             business_profile,
+            legal: std::collections::HashMap::new(),
         }
+    }
+
+    #[test]
+    fn legal_tokens_expand_the_resolved_banner() {
+        let mut vars = vars();
+        vars.legal
+            .insert("terms".to_string(), "Manual terms text".to_string());
+        vars.legal.insert(
+            "legal".to_string(),
+            "Manual terms text\n\nQ: Why?\nA: Because".to_string(),
+        );
+        assert_eq!(
+            render_message("Hi {{Caller Name}}. {{terms}}", &vars),
+            "Hi Dana Whitfield. Manual terms text"
+        );
+        assert_eq!(
+            render_message("{{legal}}", &vars),
+            "Manual terms text\n\nQ: Why?\nA: Because"
+        );
+        // No resolved text yet: the token stays visible, never silently blank.
+        let empty = RuleVars {
+            legal: std::collections::HashMap::new(),
+            ..vars()
+        };
+        assert_eq!(render_message("{{terms}}", &empty), "{{terms}}");
     }
 
     #[test]
@@ -341,6 +391,7 @@ mod tests {
             business_name: None,
             business_number: None,
             business_profile: std::collections::HashMap::new(),
+            legal: std::collections::HashMap::new(),
         };
         assert_eq!(
             render_message("{{Business Name}} / {{Business Number}}", &v),

@@ -39,6 +39,7 @@ const Legal = () => {
         body: d.body || '',
         ack_line: d.ack_line || '',
         meta: (d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta)) ? Object.assign({}, d.meta) : {},
+        faqs: Array.isArray(d.faqs) ? d.faqs.map(x => ({ q: (x && x.q) || '', a: (x && x.a) || '' })) : [],
       };
     });
   };
@@ -60,7 +61,16 @@ const Legal = () => {
   };
   if (!st.loaded) { st.loaded = true; load(); }
 
-  const draftOf = (d) => st.drafts[d.doc_key] || (st.drafts[d.doc_key] = { title: d.title || '', body: d.body || '', ack_line: d.ack_line || '', meta: Object.assign({}, d.meta || {}) });
+  const draftOf = (d) => st.drafts[d.doc_key] || (st.drafts[d.doc_key] = {
+    title: d.title || '', body: d.body || '', ack_line: d.ack_line || '',
+    meta: Object.assign({}, d.meta || {}),
+    faqs: Array.isArray(d.faqs) ? d.faqs.map(x => ({ q: (x && x.q) || '', a: (x && x.a) || '' })) : [],
+  });
+
+  // The FAQ Q&A list lives INSIDE a campaign type's 'Terms & Rules' banner (fleet standard
+  // 2026-12-15, bus seq 6177) — one banner per type, never one per campaign, never loose rows.
+  const addFaq = (d) => { const f = draftOf(d); if (!Array.isArray(f.faqs)) f.faqs = []; f.faqs.push({ q: '', a: '' }); renderApp(); };
+  const removeFaq = (d, i) => { const f = draftOf(d); if (Array.isArray(f.faqs)) f.faqs.splice(i, 1); renderApp(); };
 
   const save = async (d) => {
     const f = draftOf(d);
@@ -75,6 +85,13 @@ const Legal = () => {
       if (d.doc_key === 'cookie_settings') {
         payload.meta = {};
         COOKIE_FIELDS.forEach(x => { payload.meta[x.k] = (f.meta && f.meta[x.k]) || ''; });
+      }
+      // The FAQ list lives INSIDE a campaign type's 'Terms & Rules' banner. Blank rows are dropped;
+      // the server refuses a half-filled row, so only complete Q/A pairs are sent.
+      if (d.is_banner) {
+        payload.faqs = (Array.isArray(f.faqs) ? f.faqs : [])
+          .map(x => ({ q: ((x && x.q) || '').trim(), a: ((x && x.a) || '').trim() }))
+          .filter(x => x.q && x.a);
       }
       await API.put('/legal-library/' + encodeURIComponent(d.doc_key), payload);
       st.notice = d.label + ' saved — every campaign that still uses the account default shows this text now.';
@@ -91,8 +108,8 @@ const Legal = () => {
   const viewing = st.open ? (st.docs.find(x => x.doc_key === st.open.doc_key) || st.open) : null;
 
   return html`<div id="legal-screen">
-    <h2 class="text-xl font-bold mb-1">Legal Library</h2>
-    <p class="text-xs text-gray-500 mb-3">Your account's legal text, stored once. Every campaign inherits these defaults — a campaign only carries its own copy when you override it there. Editing a default updates every campaign still pointing at it.</p>
+    <h2 class="text-xl font-bold mb-1">Legal</h2>
+    <p class="text-xs text-gray-500 mb-3">Your account's legal text, stored once. Each campaign type (Manual, Drip, Blast) has ONE <strong>Terms &amp; Rules</strong> banner holding both the terms text and its FAQ. Campaigns and messages store the token <code>{{terms}}</code> or <code>{{legal}}</code> — never a pasted copy — and the server swaps in this banner at render time. Editing a default here updates every surface on the next render, with no redeploy.</p>
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p id="legal-error" class="text-sm text-red-700">${st.error}</p></div>`}
     ${st.notice && html`<div class="card" style="border-left:4px solid #059669"><p id="legal-notice" class="text-sm text-gray-700">${st.notice}</p></div>`}
     ${st.account && html`<div class="card" id="legal-account" style="border-left:4px solid #2563eb">
@@ -128,6 +145,16 @@ const Legal = () => {
           </div>`}
           <div><label class="text-xs font-medium block mb-1" for=${'legal-body-' + d.doc_key}>${d.doc_key === 'cookie_settings' ? 'Full consent notice text (shown on the shared page / pop-up)' : 'Legal text'}</label>
             <textarea class="input" id=${'legal-body-' + d.doc_key} rows="5" value=${f.body || ''} placeholder="Paste your ${d.label} text here — stored once for the whole account." onInput=${e => { f.body = e.target.value; }}></textarea></div>
+          ${d.is_banner && html`<div id=${'legal-faqs-' + d.doc_key} class="card" style="background:#f8fafc">
+            <p class="text-xs font-medium mb-1">FAQ — inside this Terms &amp; Rules banner (${d.label})</p>
+            <p class="text-xs text-gray-500 mb-2">One banner per campaign type — every campaign of this type shares it. A message may carry <code>{{terms}}</code> (the terms text) or <code>{{legal}}</code> (the terms text plus this FAQ); the server fills it in when the message is rendered.</p>
+            ${(Array.isArray(f.faqs) ? f.faqs : []).map((x, i) => html`<div class="grid grid-cols-1 gap-1 mb-2" key=${'faq-' + d.doc_key + '-' + i}>
+              <input class="input" id=${'legal-faq-q-' + d.doc_key + '-' + i} placeholder="Question" value=${(x && x.q) || ''} onInput=${e => { x.q = e.target.value; }} />
+              <textarea class="input" id=${'legal-faq-a-' + d.doc_key + '-' + i} rows="2" placeholder="Answer" value=${(x && x.a) || ''} onInput=${e => { x.a = e.target.value; }}></textarea>
+              <div><button type="button" class="btn btn-sm btn-outline" id=${'legal-faq-remove-' + d.doc_key + '-' + i} onClick=${() => removeFaq(d, i)}>Remove question</button></div>
+            </div>`)}
+            <button type="button" class="btn btn-sm btn-outline" id=${'legal-faq-add-' + d.doc_key} onClick=${() => addFaq(d)}>Add a question</button>
+          </div>`}
           <div><label class="text-xs font-medium block mb-1" for=${'legal-ack-' + d.doc_key}>Acknowledgement line (shown beside the opt-in consent)</label>
             <input class="input" id=${'legal-ack-' + d.doc_key} value=${f.ack_line || ''} placeholder="e.g. By checking this box you agree to receive texts about your enquiry. Reply STOP to opt out." maxlength="500" onInput=${e => { f.ack_line = e.target.value; }} /></div>
         </div>
@@ -141,6 +168,10 @@ const Legal = () => {
         <h3 class="text-lg font-bold mb-1" id="legal-modal-title">${viewing.label}</h3>
         <p class="text-xs text-gray-500 mb-3">${st.account ? st.account.name : ''} — this is the text a campaign inherits from the account default.</p>
         <div id="legal-modal-body" style="white-space:pre-wrap;max-height:52vh;overflow:auto" class="text-sm">${viewing.body || 'No text saved yet.'}</div>
+        ${Array.isArray(viewing.faqs) && viewing.faqs.length > 0 && html`<div id="legal-modal-faq" class="mt-3" style="max-height:30vh;overflow:auto">
+          <p class="text-xs font-medium mb-1">FAQ</p>
+          ${viewing.faqs.map(x => html`<p class="text-sm mb-2"><strong>${x.q}</strong><br/>${x.a}</p>`)}
+        </div>`}
         ${viewing.ack_line && html`<p id="legal-modal-ack" class="text-sm mt-3" style="border-left:3px solid #2563eb;padding-left:10px">${viewing.ack_line}</p>`}
         <div class="flex justify-end mt-4">
           <button type="button" class="btn btn-sm btn-outline" id="legal-modal-close" onClick=${closePopup}>Close</button>

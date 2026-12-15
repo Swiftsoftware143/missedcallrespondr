@@ -144,8 +144,8 @@ const Campaigns = () => {
               const af = st.legalForm['ack_line'] || (st.legalForm['ack_line'] = { editing: false, body: '' });
               return html`<div class="border-t pt-3 mt-1" id="campaign-legal">
                 <h4 class="text-sm font-semibold mb-1">Legal text for this campaign</h4>
-                <p class="text-xs text-gray-500 mb-2">Your account's Legal Library stores each document once; this campaign inherits the account default unless you override it here. Editing the account default updates this campaign too while it is inherited.</p>
-                ${(st.legal.docs || []).map(d => {
+                <p class="text-xs text-gray-500 mb-2">Your account's Legal Library stores each document once — one <strong>Terms &amp; Rules</strong> banner per campaign type (Manual, Drip, Blast), FAQ included — and a campaign stores the token <code>{{terms}}</code> / <code>{{legal}}</code>, never a pasted copy. This campaign inherits the banner of its own type unless you override it here; the server fills the token in when the message is rendered.</p>
+                ${(st.legal.docs || []).filter(d => !d.is_banner || d.kind === (st.editItem?.kind || f.kind || 'manual')).map(d => {
                   const lf = st.legalForm[d.doc_key] || (st.legalForm[d.doc_key] = { editing: false, body: '' });
                   return html`<div class="mb-3" id=${'campaign-legal-' + d.doc_key}>
                     <div class="flex items-center justify-between">

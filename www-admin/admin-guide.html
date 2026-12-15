@@ -176,36 +176,42 @@ html[data-theme="dark"] code{color:#fda4af}
   <ul>
     <li><a href="#system-overview">How this guide works</a></li>
     <li><a href="#signing-in">Signing in, and who may do what</a></li>
-    <li><a href="#dashboard">The dashboard</a></li>
     <li><a href="#console-navigation">Console navigation &mdash; Workspace | Admin</a></li>
     <li><a href="#quick-reference">The screens at a glance</a></li>
+    <li><a href="#dashboard">The dashboard</a></li>
+    <li><a href="#site-config-the-console-screen">Site Config</a></li>
     <li><a href="#response-rules">Response rules &mdash; what happens when a call is missed</a></li>
     <li><a href="#phone-numbers">Phone numbers</a></li>
     <li><a href="#outbound-sms">Sending texts</a></li>
-    <li><a href="#sms-compliance">SMS compliance and registration</a></li>
-    <li><a href="#contact-custom-fields">Contacts and their own fields</a></li>
+    <li><a href="#message-templates">Message templates &mdash; wording you reuse</a></li>
+    <li><a href="#onboarding">Onboarding</a></li>
+    <li><a href="#booking-calendar">Booking calendar</a></li>
     <li><a href="#deals-campaigns-and-clients">Deals, campaigns and the company's own clients</a></li>
-    <li><a href="#email-templates">Email templates</a></li>
-    <li><a href="#email-provider-system-mail">Email provider</a></li>
-    <li><a href="#email-branding">Email branding</a></li>
-    <li><a href="#your-team">Your team &mdash; who can sign in</a></li>
-    <li><a href="#workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</a></li>
-    <li><a href="#my-account-the-console-operator-profile">My Account</a></li>
+    <li><a href="#contact-custom-fields">Contacts and their own fields</a></li>
+    <li><a href="#sms-compliance">SMS compliance and registration</a></li>
     <li><a href="#the-tenants-panel-operator">Tenants (operator)</a></li>
     <li><a href="#impersonate-a-tenant-operator-console">Entering a company's console (operator)</a></li>
-    <li><a href="#provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</a></li>
-    <li><a href="#booking-calendar">Booking calendar</a></li>
     <li><a href="#plans-and-features">Plans and features</a></li>
+    <li><a href="#provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</a></li>
+    <li><a href="#payments">Payments</a></li>
     <li><a href="#plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (a company's own screen)</a></li>
     <li><a href="#plan-requests-the-operator-queue">Plan requests (operator)</a></li>
-    <li><a href="#payments">Payments</a></li>
+    <li><a href="#email-provider-system-mail">Email provider</a></li>
+    <li><a href="#email-templates">Email templates</a></li>
+    <li><a href="#email-branding">Email branding</a></li>
     <li><a href="#do-not-mail">Do not mail</a></li>
-    <li><a href="#monitoring">Monitoring &mdash; is it working?</a></li>
-    <li><a href="#site-config-the-console-screen">Site Config</a></li>
-    <li><a href="#a-company-can-close-its-own-account">A company closing its own account</a></li>
-    <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</a></li>
+    <li><a href="#workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</a></li>
+    <li><a href="#your-team">Your team &mdash; who can sign in</a></li>
+    <li><a href="#my-account-the-console-operator-profile">My Account</a></li>
+    <li><a href="#coreswift-integration">CoreSwift &mdash; pushing leads into the CRM</a></li>
+    <li><a href="#api-keys">API keys</a></li>
     <li><a href="#mcp-connect-your-ai-tools">AI tools (MCP)</a></li>
-  </ul>
+    <li><a href="#portfolio">Portfolio &mdash; the operator's own businesses</a></li>
+    <li><a href="#legal">Legal</a></li>
+    <li><a href="#monitoring">Monitoring &mdash; is it working?</a></li>
+    <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</a></li>
+    <li><a href="#a-company-can-close-its-own-account">A company closing its own account</a></li>
+</ul>
 </nav>
 
 <!-- ─── Content ─── -->
@@ -259,43 +265,6 @@ html[data-theme="dark"] code{color:#fda4af}
       first, then reset the password.</li>
   </ol>
 
-  <h2 id="dashboard">The dashboard</h2>
-  <p>The first screen answers one question: what needs attention today?</p>
-  <ul>
-    <li><strong>Summary cards</strong> &mdash; how many calls came in, how many were answered by a rule,
-      how many follow-ups are open, and how many contacts the account holds. They are totals of the rows
-      on the matching screens, not a traffic graph, and there is no date-range picker.</li>
-    <li><strong>Activity</strong> &mdash; the last things that happened: a call arrived, a rule fired, a
-      follow-up was closed, a contact was added. It is the fastest way to confirm something you just did
-      actually happened.</li>
-    <li><strong>Call credits</strong> &mdash; what the plan includes and what has been used. When the
-      allowance runs out the product says so on this screen instead of silently dropping calls.</li>
-  </ul>
-  <p>If the numbers look wrong, compare them with the screen they count: a card that disagrees with its
-  list is a bug worth reporting, not something to explain away.</p>
-
-  <h2 id="quick-reference">The screens at a glance</h2>
-  <p>
-    The operator console organises every screen into the six-pillar accordion described above. One
-    screen appears once; nothing is listed twice.
-  </p>
-  <ul>
-    <li><strong>Overview &amp; Ops</strong> &mdash; Operator Console, Dashboard, Site Config, Feedback.</li>
-    <li><strong>Campaigns &amp; Engagement</strong> &mdash; Campaigns, Response Rules, Templates,
-      Onboarding, Follow-Ups, Calendar, Leads, Deals.</li>
-    <li><strong>Loyalty &amp; Rewards</strong> is NOT a pillar: MissedCall Respondr has no loyalty or
-      rewards module (no points, tiers, reward routes, or tables), so the pillar was removed entirely
-      (David 2026-12-15) — no empty accordion and no explanatory note.</li>
-    <li><strong>Audience &amp; Comms</strong> &mdash; Contacts, Lists, Tags, SMS Compliance, Tickets,
-      Clients.</li>
-    <li><strong>Tenants &amp; Billing</strong> &mdash; Tenants, Plans &amp; Features, Provisioning,
-      Payment Providers, Plan &amp; Pricing.</li>
-    <li><strong>System &amp; Support</strong> &mdash; Email Provider, Email Templates, Email Branding,
-      Workspaces, Your Team, CoreSwift, API Keys, MCP, Portfolio.</li>
-    <li><strong>My Account</strong> (the operator's own profile) is not in the nav: it lives in the
-      <strong>avatar menu</strong> under the operator's name.</li>
-  </ul>
-
   <h2 id="console-navigation">Console navigation &mdash; Workspace | Admin</h2>
   <p>
     The sidebar is a mode switcher. At the top of the sidebar is a segmented toggle:
@@ -309,7 +278,7 @@ html[data-theme="dark"] code{color:#fda4af}
   <ul>
     <li><strong>The Admin menu is an accordion of six groups</strong> &mdash; Overview &amp; Ops;
       Campaigns &amp; Engagement; Audience &amp; Comms; Tenants &amp; Billing; System &amp; Support;
-      Library (Legal). Groups are collapsed by default and the group holding the screen you are
+      Library &amp; Content. Groups are collapsed by default and the group holding the screen you are
       on opens itself. Clicking a heading opens or closes its group.</li>
     <li><strong>Who sees Admin.</strong> Only a platform administrator account
       (<code>admin</code>, <code>super_admin</code>, <code>agency_admin</code>) can sign in to this
@@ -332,46 +301,55 @@ html[data-theme="dark"] code{color:#fda4af}
       rows, not code, and rows flagged <code>coming_soon</code> are not offered to customers. To add a
       connector, insert the row (key, name, description, category, signup_url) &mdash; the grid picks
       it up on the next load.</li>
-    <li><strong>Legal Library (fleet standard 2026-12-15).</strong> The account's legal text is stored
-      ONCE, in the customer console under the top-level <em>Library</em> section at <em>Library &rarr;
-      Legal</em> (Library's tabs are per-app: <em>Legal</em>, <em>Message Templates</em> and
-      <em>Export Templates</em> here; the Admin menu has the same <em>Library</em> group): campaign
-      rules, privacy policy (the SMS privacy notice, carrying the 10DLC verbatim sentence), SMS
-      &amp; voice terms (<code>sms_voice_terms</code>), the affiliate disclosure (this app has an
-      affiliate attribution system), the GDPR notice (<code>gdpr</code>) and the cookie-consent
-      settings (<code>cookie_settings</code>: banner text, consent categories, retention/erasure
-      wording and the DPO/privacy contact as structured fields in <code>meta</code>), each with the
-      acknowledgement line shown beside an opt-in consent. <code>doc_key</code> is free text — a new
-      kind is a row, never a migration. Every account starts with editable sample text, never a blank
-      page. Every campaign inherits these defaults (nothing is copied into a campaign);
-      the Campaigns editor shows the inherited text read-only and offers <em>Override for this
-      item</em> &mdash; the override box starts empty, and <em>Remove override</em> returns the
-      campaign to the account default. Editing a default updates every campaign still pointing at
-      it, and every consumer that reads it live (no redeploy): the SMS first-message footer and SMS
-      Compliance screen (the SMS ack line), the legal footer on every email and the email preview
-      (Privacy Policy title + its shared page link). Admin and portfolio accounts get a plain link to
-      ONE shared legal page per document kind
-      (<code>/legal/&lt;doc_key&gt;?account=&lt;slug&gt;</code>: <code>campaign_rules</code>,
-      <code>privacy_policy</code>, <code>sms_voice_terms</code>, <code>affiliate_disclosure</code>,
-      <code>gdpr</code>, <code>cookie_settings</code>); every
-      other account reads the same text in a pop-up at the point of use. API:
-      <code>GET /api/v1/legal-library</code>,
-      <code>GET /api/v1/legal-library/resolved[?campaign_id=]</code>,
-      <code>PUT /api/v1/legal-library/:doc_key</code>,
-      <code>PUT|DELETE /api/v1/campaigns/:id/legal-override/:doc_key</code>; anonymous read
-      <code>GET /api/v1/public/legal/:doc_key?account=&lt;slug&gt;</code>. MCP tools:
-      <code>missedcall_list_legal_library</code>, <code>missedcall_get_legal_document</code>,
-      <code>missedcall_set_legal_document</code>,
-      <code>missedcall_set_campaign_legal_override</code>. Table
-      <code>legal_documents</code> (migrations 000112 + 000113 — <code>meta</code> and the
-      <code>sms_terms</code> &rarr; <code>sms_voice_terms</code> rename), override columns on
-      <code>campaigns</code>. <em>Library &rarr; Export Templates</em> is the console half of the
-      per-account <code>export_templates</code> store (<code>GET|POST /api/v1/export-templates</code>,
-      <code>GET|PUT|DELETE /api/v1/export-templates/:id</code>); <em>Email Templates</em> is NOT a
-      Library tab — <code>email_templates</code> has no <code>tenant_id</code> (platform-wide mail
-      wording, admin-only at <code>/api/v1/email-templates</code>) and stays under System &amp;
-      Support in the operator console.</li>
+        <li><strong>Legal Library (fleet standard 2026-12-15).</strong> The account's legal text lives
+      once in the <strong>Library &amp; Content</strong> pillar under <strong>Legal</strong> &mdash;
+      the same text the customer console shows at <em>Library &rarr; Legal</em>. What it holds and how
+      a campaign resolves it is set out in the <a href="#legal">Legal</a> section below.</li>
   </ul>
+
+  <h2 id="quick-reference">The screens at a glance</h2>
+  <p>
+    The operator console organises every screen into the six-pillar accordion described above. One
+    screen appears once; nothing is listed twice.
+  </p>
+    <ul>
+    <li><strong>Overview &amp; Ops</strong> &mdash; Operator Console, Dashboard, Site Config, Feedback.</li>
+    <li><strong>Campaigns &amp; Engagement</strong> &mdash; Campaigns, Response Rules, Templates,
+      Onboarding, Follow-Ups, Calendar, Leads, Deals.</li>
+    <li><strong>Audience &amp; Comms</strong> &mdash; Contacts, Lists, Tags, SMS Compliance, Tickets,
+      Clients.</li>
+    <li><strong>Tenants &amp; Billing</strong> &mdash; Tenants, Plans &amp; Features, Provisioning,
+      Payment Providers, Plan &amp; Pricing.</li>
+    <li><strong>System &amp; Support</strong> &mdash; Email Provider, Email Templates, Email Branding,
+      Workspaces, Your Team, CoreSwift, API Keys, MCP, Portfolio.</li>
+    <li><strong>Library &amp; Content</strong> &mdash; Legal, Message Templates, Export Templates.</li>
+    <li><strong>Loyalty &amp; Rewards</strong> is NOT a pillar: MissedCall Respondr has no loyalty or
+      rewards module (no points, tiers, reward routes, or tables), so the pillar was removed entirely
+      (David 2026-12-15) &mdash; no empty accordion and no explanatory note.</li>
+    <li><strong>My Account</strong> (the operator's own profile) is not in the nav: it lives in the
+      <strong>avatar menu</strong> under the operator's name.</li>
+  </ul>
+
+  <h2 id="dashboard">The dashboard</h2>
+  <p>The first screen answers one question: what needs attention today?</p>
+  <ul>
+    <li><strong>Summary cards</strong> &mdash; how many calls came in, how many were answered by a rule,
+      how many follow-ups are open, and how many contacts the account holds. They are totals of the rows
+      on the matching screens, not a traffic graph, and there is no date-range picker.</li>
+    <li><strong>Activity</strong> &mdash; the last things that happened: a call arrived, a rule fired, a
+      follow-up was closed, a contact was added. It is the fastest way to confirm something you just did
+      actually happened.</li>
+    <li><strong>Call credits</strong> &mdash; what the plan includes and what has been used. When the
+      allowance runs out the product says so on this screen instead of silently dropping calls.</li>
+  </ul>
+  <p>If the numbers look wrong, compare them with the screen they count: a card that disagrees with its
+  list is a bug worth reporting, not something to explain away.</p>
+
+  <h2 id="site-config-the-console-screen">Site Config</h2>
+  <p><strong>Site Config</strong> is the public website's own content: company details, the legal policy
+  addresses and the description the marketing pages publish. A blank policy field is refused, so a save
+  can never blank a published page. Editing the public page elsewhere is undone within minutes &mdash;
+  this screen is the source.</p>
 
   <h2 id="response-rules">Response rules &mdash; what happens when a call is missed</h2>
   <p>A response rule is the answer to one missed call: which number it applies to, when it is allowed to
@@ -450,206 +428,6 @@ html[data-theme="dark"] code{color:#fda4af}
       changes a text already sent.</li>
   </ol>
 
-  <h2 id="sms-compliance">SMS compliance and registration</h2>
-  <p>Carriers require a business that texts at scale to be registered, and to offer a way out. The
-  <strong>SMS Compliance</strong> screen is where that is done and where its state is shown.</p>
-  <ul>
-    <li><strong>Registration</strong> &mdash; the company's legal name, address and the kind of messages
-      it sends. Until the carriers accept it, long-code traffic to some destinations is refused.</li>
-    <li><strong>Opt-out</strong> &mdash; a person replying STOP is recorded and honoured across every
-      send. Replying HELP returns the company's own help text.</li>
-    <li><strong>Opt-in evidence</strong> &mdash; how the company says it obtained permission to text.
-      Keep it truthful; a registration that overstates permission is the one that gets a number blocked.</li>
-  </ul>
-  <p>If texts are refused with a compliance reason, read the state on this screen before changing anything
-  on the provider's side.</p>
-
-  <h2 id="contact-custom-fields">Contacts and their own fields</h2>
-  <p><strong>Contacts</strong> holds the people who call. Beyond name, phone, email and notes, a company
-  can define its own fields &mdash; an account number, a service date, anything it needs &mdash; and the
-  values are filled in per contact.</p>
-  <ol>
-    <li><strong>+ New Contact</strong> &mdash; name and phone are required; email, company, tags and
-      notes are optional.</li>
-    <li><strong>Fields</strong> on a row &mdash; opens that contact's own values and saves them.</li>
-    <li><strong>Edit</strong> and <strong>Delete</strong> &mdash; the usual pair; deleting asks first and
-      removes the contact's field values with it.</li>
-    <li><strong>Export</strong> &mdash; one file, one row per contact, ready for a spreadsheet.</li>
-  </ol>
-  <p>Custom fields are defined on the company's own screen, so a field added today is available on every
-  contact from then on; an old contact shows it empty until somebody fills it in.</p>
-
-  <h2 id="deals-campaigns-and-clients">Deals, campaigns and the company's own clients</h2>
-  <p>Beyond answering calls, the console carries the working parts of a pipeline: <strong>Deals</strong>
-  (an opportunity and its stage), <strong>Leads</strong>, <strong>Campaigns</strong> (one message to a
-  list), <strong>Lists</strong>, <strong>Tags</strong> and <strong>Clients</strong>. Each is a list with an
-  add button, an edit button and a delete that asks first.</p>
-  <ul>
-    <li>A <strong>campaign</strong> sends to the rows of one list, skips anyone who opted out, and reports
-      what was sent and what failed on the campaign's own row.</li>
-    <li>A <strong>client</strong> here is the company's own client &mdash; the business it works for. It is
-      not an account in MissedCall Respondr.</li>
-    <li><strong>Tickets</strong> are the support requests those clients raise; answering one stores the
-      answer on the ticket, where the client and the company can both read it.</li>
-  </ul>
-
-  <h2 id="coreswift-integration">CoreSwift &mdash; pushing leads into the CRM</h2>
-  <p><strong>CoreSwift</strong> connects this account to the CRM, so a lead that arrives here can be
-  carried across instead of retyped. Paste the CoreSwift API key, press <strong>Test connection</strong>,
-  and read the status line before saving anything else.</p>
-  <ul>
-    <li><strong>Linked tag</strong> &mdash; the tag applied to every lead that syncs, so the ones that
-      came from this app are found together in the CRM.</li>
-    <li><strong>Lead sync (automatic)</strong> &mdash; with it on a new lead is pushed without anybody
-      pressing a button; with it off the lead stays here until somebody pushes it by hand.</li>
-    <li><strong>Your CoreSwift lists</strong> &mdash; which list in the CRM the leads land on. A
-      connected account with no lists yet says so: make the list in the CRM first, then come back.</li>
-    <li><strong>Workspace default calendar</strong> &mdash; the calendar the message bot books into when
-      a texted conversation asks <em>what day works best</em>, and the one a campaign with no calendar
-      of its own uses.</li>
-    <li><strong>Disconnect</strong> &mdash; stops the sync and leaves everything already pushed where it
-      is.</li>
-  </ul>
-  <p>A lead that never appears in the CRM is almost always the tag, the list or the key. Press
-  <strong>Test connection</strong> here before looking anywhere else.</p>
-
-  <h2 id="email-templates">Email templates</h2>
-  <p>The app sends its own mail &mdash; a welcome and set-password link mail, a reset link, a ticket answer. Every
-  one of those messages is written on <strong>Email Templates</strong>, and the <strong>Shared</strong> row
-  is the default every company receives until you give it its own wording.</p>
-  <ol>
-    <li>Open <strong>Email Templates</strong> and pick the type of message.</li>
-    <li>Edit the subject and the body. Choosing a type prints the placeholders that type really fills
-      &mdash; the company name, the person's name, the link.</li>
-    <li>Use those placeholders exactly as shown. One typed by hand that the type does not fill arrives as
-      blank text in somebody's inbox.</li>
-    <li>Save, then send yourself one from <strong>Email Branding</strong> and read it as a recipient.</li>
-  </ol>
-  <p>A template that is empty falls back to the shared wording rather than sending a blank mail.</p>
-
-  <h2 id="email-provider-system-mail">Email provider</h2>
-  <p><strong>Email Provider</strong> is the account mail leaves through. Configure it once, press the test,
-  and read the message that arrives.</p>
-  <ol>
-    <li>Choose the provider and paste its credentials.</li>
-    <li>Save.</li>
-    <li>Press <strong>Send a test</strong>. Until that test arrives, no mail in the product can be
-      trusted &mdash; welcome mail, resets and ticket answers all use this provider.</li>
-  </ol>
-  <p>A provider that rejects the credentials fails every send at once. Replace them here, send the test
-  again, and only then assume the backlog will clear.</p>
-
-  <h2 id="email-branding">Email branding</h2>
-  <p><strong>Email Branding</strong> puts a company's logo and display name on every message that account
-  sends. Leave it blank and the mail keeps the MissedCall Respondr look.</p>
-  <p><strong>Send me a preview email</strong> mails a sample to the address you signed in with so you see
-  the header a real recipient gets. It will not send to a reserved test address, and the screen says why
-  instead of pretending it went.</p>
-
-  <h2 id="your-team">Your team &mdash; who can sign in</h2>
-  <p><strong>Your Team</strong> is the list of people who can sign in to one company, with the seats the
-  plan includes.</p>
-  <ol>
-    <li>Press <strong>Add teammate</strong>, enter the name and email address, and send the invitation.</li>
-    <li>They receive a single-use set-password link by email and choose their own password from it — no password is ever emailed, and sign-in is refused until they have set one.</li>
-    <li>Their row shows that the invitation is still outstanding until they sign in &mdash; which is how
-      you answer &ldquo;the email never arrived&rdquo;.</li>
-  </ol>
-  <p>The owner is marked on the list. Only an owner can add people, and when every seat is taken the
-  screen says so instead of offering a button that cannot work. Remove somebody before adding their
-  replacement, or move the company to a plan with more seats.</p>
-
-  <h2 id="workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</h2>
-  <p>One person may belong to more than one company. The switcher at the top of the console lists every
-  workspace that person can enter; choosing one reloads the console into it. Everything on the screen
-  then belongs to that company &mdash; its numbers, calls and contacts &mdash; so check whose name is in
-  the switcher before acting.</p>
-  <p>The <strong>Workspaces</strong> screen lists the same companies with the people in each, which is
-  where you check who belongs where. A person who should no longer see a company is removed on that
-  company's <strong>Your Team</strong> screen, not from this list.</p>
-
-  <h2 id="my-account-the-console-operator-profile">My Account</h2>
-  <p>Your own profile: name, the address you sign in with, and the password. Changing the address changes
-  what you sign in with, and the confirmation goes to the new address, so a typo cannot lock you out.</p>
-  <p>The same screen carries <strong>Download my data</strong> (one file holding the account's own data,
-  built fresh each time) and the <strong>Danger zone</strong>, whose two doors are described under
-  <a href="#a-company-can-close-its-own-account">a company closing its account</a>.</p>
-
-  <h2 id="api-keys">API keys &mdash; what an integration signs in with</h2>
-  <p><strong>API Keys</strong> holds the credential an outside tool uses to reach one workspace. It is
-  the same key the <a href="#mcp-connect-your-ai-tools">AI tools</a> screen presents; this screen is
-  where it is created, shown and revoked.</p>
-  <ol>
-    <li><strong>View</strong> shows the key to the person signed in, and every view is recorded.</li>
-    <li><strong>Copy key</strong> puts it on the clipboard without printing it on screen.</li>
-    <li><strong>Regenerate</strong> mints a new key and retires the old one in the same step &mdash;
-      every tool still using the old key stops working, so hand the new one over at once.</li>
-    <li><strong>Revoke</strong> ends a key with no replacement. Use it when a key has leaked and the
-      integration should wait until a new one is issued.</li>
-  </ol>
-  <p>One key reaches one workspace and nothing else. Treat it like a password: anybody holding it reads
-  whatever that workspace can read.</p>
-
-  <h2 id="the-tenants-panel-operator">Tenants (operator)</h2>
-  <p><strong>Tenants</strong> is the operator's list of every company account, newest first: the company,
-  the person who owns it, and the plan it is really on.</p>
-  <ol>
-    <li>Use the search to find a company by name or by the owner's address.</li>
-    <li>The plan picker on the row assigns a different tier; choosing one and confirming saves it, and the
-      company's limits follow at once.</li>
-    <li>To enter a company's own console, use <strong>Impersonate</strong> rather than a password.</li>
-  </ol>
-  <p>Deleting is for probe and junk accounts only. A real company that wants to stop is closed, not
-  deleted: closing ends its sessions and keeps its history so it can be reopened.</p>
-
-  <h2 id="portfolio">Portfolio &mdash; the operator's own businesses</h2>
-  <p><strong>Portfolio</strong> lists the businesses the platform operator owns. They are not client
-  accounts and they are not in the Tenants list, which is why they have a screen of their own. Each row
-  names the business and whether an account exists behind it.</p>
-  <ul>
-    <li><strong>Open</strong> signs into that company's own account in a new tab, with a short-lived
-      sign-in &mdash; never through a shared owner password.</li>
-    <li><strong>No account</strong> means the business is known here but has no account yet. The account
-      appears when the cross-app sync creates it; there is no button because there is nothing to open.</li>
-    <li>A business whose sign-in is suspended is marked as such on its row, so a failed Open is
-      explained before you try it.</li>
-  </ul>
-
-  <h2 id="impersonate-a-tenant-operator-console">Entering a company's console (operator)</h2>
-  <ol>
-    <li>On the company's row, press <strong>Impersonate</strong>.</li>
-    <li>The console reloads as that company, with a banner across the top the whole time, so there is
-      never any doubt whose account you are in.</li>
-    <li>Work the way the company would &mdash; numbers, rules, contacts, invoices.</li>
-    <li>Press <strong>Exit</strong> on the banner to return to your own session. Signing out instead drops
-      the borrowed session, not yours.</li>
-  </ol>
-  <p>Anything you change while impersonating is a real change to that company. The session ends by
-  itself after a short while, and every entry is recorded against your account and the company.</p>
-
-  <h2 id="provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</h2>
-  <p><strong>Provisioning</strong> connects this app to the rest of the fleet: a tag applied to a company
-  in FunnelSwift can create its MissedCall Respondr account, on the plan you choose, with nobody filling
-  in a form.</p>
-  <ol>
-    <li>Add the tag, spelled exactly as the other app applies it.</li>
-    <li>Choose the plan the new account lands on. Choose it deliberately &mdash; an automatic signup on a
-      paid tier is a bill nobody agreed to.</li>
-    <li>Leave the row switched on. A row switched off stops creating accounts; the ones it created keep
-      theirs.</li>
-  </ol>
-  <p>A tag with a typo creates nothing and reports nothing, so when somebody says they tagged themselves
-  and no account appeared, this screen is the first place to look. Fixing the account afterwards is done
-  on <a href="#the-tenants-panel-operator">Tenants</a> with the plan picker &mdash; the tag row is the
-  rule, not the account.</p>
-  <p><strong>Business domain.</strong> A tag may also carry the lead's <strong>business domain</strong>
-  (their website address, for example <em>acme.com</em>); it is optional, stored on the account, and a
-  later tag that carries one fills it in when the account has none. A value that is not a website
-  address is refused and the account is not created. When the tag does not send it, nothing is missing:
-  the customer's <a href="#onboarding">onboarding</a> wizard asks for the business domain, and they can
-  add it any time on <strong>Profile &rarr; Business domain</strong> in their own console. You control
-  that onboarding question like every other one &mdash; it can be reworded or hidden here.</p>
-
   <h2 id="onboarding">Onboarding &mdash; the questionnaire a new company fills in</h2>
   <p><strong>Onboarding</strong> is the set of questions a newly created company is asked on its first
   sign-in, so nobody has to ring and ask them separately. Each question is written here, in the order it
@@ -695,6 +473,75 @@ html[data-theme="dark"] code{color:#fda4af}
   <p><strong>Nothing here is hard-coded.</strong> The calendars come from the connected account; change
   the company default or a campaign's calendar and the next reply uses the new one.</p>
 
+  <h2 id="deals-campaigns-and-clients">Deals, campaigns and the company's own clients</h2>
+  <p>Beyond answering calls, the console carries the working parts of a pipeline: <strong>Deals</strong>
+  (an opportunity and its stage), <strong>Leads</strong>, <strong>Campaigns</strong> (one message to a
+  list), <strong>Lists</strong>, <strong>Tags</strong> and <strong>Clients</strong>. Each is a list with an
+  add button, an edit button and a delete that asks first.</p>
+  <ul>
+    <li>A <strong>campaign</strong> sends to the rows of one list, skips anyone who opted out, and reports
+      what was sent and what failed on the campaign's own row.</li>
+    <li>A <strong>client</strong> here is the company's own client &mdash; the business it works for. It is
+      not an account in MissedCall Respondr.</li>
+    <li><strong>Tickets</strong> are the support requests those clients raise; answering one stores the
+      answer on the ticket, where the client and the company can both read it.</li>
+  </ul>
+
+  <h2 id="contact-custom-fields">Contacts and their own fields</h2>
+  <p><strong>Contacts</strong> holds the people who call. Beyond name, phone, email and notes, a company
+  can define its own fields &mdash; an account number, a service date, anything it needs &mdash; and the
+  values are filled in per contact.</p>
+  <ol>
+    <li><strong>+ New Contact</strong> &mdash; name and phone are required; email, company, tags and
+      notes are optional.</li>
+    <li><strong>Fields</strong> on a row &mdash; opens that contact's own values and saves them.</li>
+    <li><strong>Edit</strong> and <strong>Delete</strong> &mdash; the usual pair; deleting asks first and
+      removes the contact's field values with it.</li>
+    <li><strong>Export</strong> &mdash; one file, one row per contact, ready for a spreadsheet.</li>
+  </ol>
+  <p>Custom fields are defined on the company's own screen, so a field added today is available on every
+  contact from then on; an old contact shows it empty until somebody fills it in.</p>
+
+  <h2 id="sms-compliance">SMS compliance and registration</h2>
+  <p>Carriers require a business that texts at scale to be registered, and to offer a way out. The
+  <strong>SMS Compliance</strong> screen is where that is done and where its state is shown.</p>
+  <ul>
+    <li><strong>Registration</strong> &mdash; the company's legal name, address and the kind of messages
+      it sends. Until the carriers accept it, long-code traffic to some destinations is refused.</li>
+    <li><strong>Opt-out</strong> &mdash; a person replying STOP is recorded and honoured across every
+      send. Replying HELP returns the company's own help text.</li>
+    <li><strong>Opt-in evidence</strong> &mdash; how the company says it obtained permission to text.
+      Keep it truthful; a registration that overstates permission is the one that gets a number blocked.</li>
+  </ul>
+  <p>If texts are refused with a compliance reason, read the state on this screen before changing anything
+  on the provider's side.</p>
+
+  <h2 id="the-tenants-panel-operator">Tenants (operator)</h2>
+  <p><strong>Tenants</strong> is the operator's list of every company account, newest first: the company,
+  the person who owns it, and the plan it is really on.</p>
+  <ol>
+    <li>Use the search to find a company by name or by the owner's address.</li>
+    <li>The plan picker on the row assigns a different tier; choosing one and confirming saves it, and the
+      company's limits follow at once.</li>
+    <li>To enter a company's own console, use <strong>Impersonate</strong> rather than a password.</li>
+  </ol>
+  <p>Deleting is for probe and junk accounts only. A real company that wants to stop is closed, not
+  deleted: closing ends its sessions and keeps its history so it can be reopened.</p>
+
+  <h2 id="impersonate-a-tenant-operator-console">Entering a company's console (operator)</h2>
+  <p><strong>Impersonate</strong> on the <a href="#the-tenants-panel-operator">Tenants</a> row signs
+  you into a company's own console, so you can work the way the company would without its password.</p>
+  <ol>
+    <li>On the company's row, press <strong>Impersonate</strong>.</li>
+    <li>The console reloads as that company, with a banner across the top the whole time, so there is
+      never any doubt whose account you are in.</li>
+    <li>Work the way the company would &mdash; numbers, rules, contacts, invoices.</li>
+    <li>Press <strong>Exit</strong> on the banner to return to your own session. Signing out instead drops
+      the borrowed session, not yours.</li>
+  </ol>
+  <p>Anything you change while impersonating is a real change to that company. The session ends by
+  itself after a short while, and every entry is recorded against your account and the company.</p>
+
   <h2 id="plans-and-features">Plans and features</h2>
   <p><strong>Plans &amp; Features</strong> is the catalogue you sell from: each tier's name, price, and
   what it unlocks &mdash; call credits, seats, numbers, and which parts of the product are available.</p>
@@ -708,6 +555,42 @@ html[data-theme="dark"] code{color:#fda4af}
   </ul>
   <p>A company that is missing a screen is almost always on a tier that does not include it &mdash; check
   the tier before treating it as a fault.</p>
+
+  <h2 id="provisioning-a-funnelswift-tag-can-create-a-free-account-here">Provisioning &mdash; a tag creates an account</h2>
+  <p><strong>Provisioning</strong> connects this app to the rest of the fleet: a tag applied to a company
+  in FunnelSwift can create its MissedCall Respondr account, on the plan you choose, with nobody filling
+  in a form.</p>
+  <ol>
+    <li>Add the tag, spelled exactly as the other app applies it.</li>
+    <li>Choose the plan the new account lands on. Choose it deliberately &mdash; an automatic signup on a
+      paid tier is a bill nobody agreed to.</li>
+    <li>Leave the row switched on. A row switched off stops creating accounts; the ones it created keep
+      theirs.</li>
+  </ol>
+  <p>A tag with a typo creates nothing and reports nothing, so when somebody says they tagged themselves
+  and no account appeared, this screen is the first place to look. Fixing the account afterwards is done
+  on <a href="#the-tenants-panel-operator">Tenants</a> with the plan picker &mdash; the tag row is the
+  rule, not the account.</p>
+  <p><strong>Business domain.</strong> A tag may also carry the lead's <strong>business domain</strong>
+  (their website address, for example <em>acme.com</em>); it is optional, stored on the account, and a
+  later tag that carries one fills it in when the account has none. A value that is not a website
+  address is refused and the account is not created. When the tag does not send it, nothing is missing:
+  the customer's <a href="#onboarding">onboarding</a> wizard asks for the business domain, and they can
+  add it any time on <strong>Profile &rarr; Business domain</strong> in their own console. You control
+  that onboarding question like every other one &mdash; it can be reworded or hidden here.</p>
+
+  <h2 id="payments">Payments</h2>
+  <p><strong>Payment Providers</strong> holds the Stripe or PayPal account money is collected into, plus
+  the signing secret that proves an incoming payment notice really came from that provider. Keys are
+  never shown back in full; the Encrypted column says whether the stored copy is encrypted.</p>
+  <ol>
+    <li>Paste the keys from the provider's own dashboard and save.</li>
+    <li>Run the test the screen offers. A checkout that looks right and cannot take a payment is the worst
+      of both worlds.</li>
+    <li>To move to a new account, replace the keys &mdash; the old ones stop being used at once.</li>
+  </ol>
+  <p>When a company says it paid but its plan did not change, the payment notice did not verify. Check the
+  secret here before assigning the plan by hand, or the next payment will fail the same way.</p>
 
   <h2 id="plan-and-pricing-the-workspace-plan-screen">Plan &amp; Pricing (a company's own screen)</h2>
   <p>Inside a company's console, <strong>Plan &amp; Pricing</strong> shows the tier it is on, what that
@@ -725,18 +608,38 @@ html[data-theme="dark"] code{color:#fda4af}
       agreed.</li>
   </ol>
 
-  <h2 id="payments">Payments</h2>
-  <p><strong>Payment Providers</strong> holds the Stripe or PayPal account money is collected into, plus
-  the signing secret that proves an incoming payment notice really came from that provider. Keys are
-  never shown back in full; the Encrypted column says whether the stored copy is encrypted.</p>
+  <h2 id="email-provider-system-mail">Email provider</h2>
+  <p><strong>Email Provider</strong> is the account mail leaves through. Configure it once, press the test,
+  and read the message that arrives.</p>
   <ol>
-    <li>Paste the keys from the provider's own dashboard and save.</li>
-    <li>Run the test the screen offers. A checkout that looks right and cannot take a payment is the worst
-      of both worlds.</li>
-    <li>To move to a new account, replace the keys &mdash; the old ones stop being used at once.</li>
+    <li>Choose the provider and paste its credentials.</li>
+    <li>Save.</li>
+    <li>Press <strong>Send a test</strong>. Until that test arrives, no mail in the product can be
+      trusted &mdash; welcome mail, resets and ticket answers all use this provider.</li>
   </ol>
-  <p>When a company says it paid but its plan did not change, the payment notice did not verify. Check the
-  secret here before assigning the plan by hand, or the next payment will fail the same way.</p>
+  <p>A provider that rejects the credentials fails every send at once. Replace them here, send the test
+  again, and only then assume the backlog will clear.</p>
+
+  <h2 id="email-templates">Email templates</h2>
+  <p>The app sends its own mail &mdash; a welcome and set-password link mail, a reset link, a ticket answer. Every
+  one of those messages is written on <strong>Email Templates</strong>, and the <strong>Shared</strong> row
+  is the default every company receives until you give it its own wording.</p>
+  <ol>
+    <li>Open <strong>Email Templates</strong> and pick the type of message.</li>
+    <li>Edit the subject and the body. Choosing a type prints the placeholders that type really fills
+      &mdash; the company name, the person's name, the link.</li>
+    <li>Use those placeholders exactly as shown. One typed by hand that the type does not fill arrives as
+      blank text in somebody's inbox.</li>
+    <li>Save, then send yourself one from <strong>Email Branding</strong> and read it as a recipient.</li>
+  </ol>
+  <p>A template that is empty falls back to the shared wording rather than sending a blank mail.</p>
+
+  <h2 id="email-branding">Email branding</h2>
+  <p><strong>Email Branding</strong> puts a company's logo and display name on every message that account
+  sends. Leave it blank and the mail keeps the MissedCall Respondr look.</p>
+  <p><strong>Send me a preview email</strong> mails a sample to the address you signed in with so you see
+  the header a real recipient gets. It will not send to a reserved test address, and the screen says why
+  instead of pretending it went.</p>
 
   <h2 id="do-not-mail">Do not mail</h2>
   <p>Somebody who asks us to stop is recorded here and every sender checks the list first. That is the
@@ -748,45 +651,69 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><strong>Remove</strong> &mdash; only when the person asks to be contacted again.</li>
   </ul>
 
-  <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
-  <ul>
-    <li><strong>The service is up</strong> when a console page loads and the dashboard numbers are numbers
-      rather than dashes. Restarting the service brings the running version back; it does not install a
-      new one.</li>
-    <li><strong>The version is the one we shipped</strong> when the screens described here exist. A screen
-      this guide names but the console does not offer means the release was built but not installed.</li>
-    <li><strong>A page that will not load</strong> is either the service or the web server in front of it
-      &mdash; check another console; if one loads and another does not, the front is the problem.</li>
-    <li><strong>Calls arriving but no texts leaving</strong> &mdash; the provider connection or the
-      compliance state, in that order.</li>
-  </ul>
-  <p>Before telling anybody a change is live, load the screen and use it once.</p>
+  <h2 id="workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</h2>
+  <p>One person may belong to more than one company. The switcher at the top of the console lists every
+  workspace that person can enter; choosing one reloads the console into it. Everything on the screen
+  then belongs to that company &mdash; its numbers, calls and contacts &mdash; so check whose name is in
+  the switcher before acting.</p>
+  <p>The <strong>Workspaces</strong> screen lists the same companies with the people in each, which is
+  where you check who belongs where. A person who should no longer see a company is removed on that
+  company's <strong>Your Team</strong> screen, not from this list.</p>
 
-  <h2 id="site-config-the-console-screen">Site Config</h2>
-  <p><strong>Site Config</strong> is the public website's own content: company details, the legal policy
-  addresses and the description the marketing pages publish. A blank policy field is refused, so a save
-  can never blank a published page. Editing the public page elsewhere is undone within minutes &mdash;
-  this screen is the source.</p>
-
-  <h2 id="a-company-can-close-its-own-account">A company closing its own account</h2>
-  <p>On its <strong>My Account</strong> screen a company can close the account itself. Closing is the
-  reversible door: it ends every session and refuses sign-in from then on, and keeps the numbers, calls,
-  contacts and figures so support can reopen the business if they change their mind. Nothing is deleted.
-  Deleting is a separate, operator-run step and is not offered to a company.</p>
-
-  <h2 id="cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</h2>
-  <p>Test accounts and test contacts distort every number you report, and there is one way to remove them:
-  look first, delete second.</p>
+  <h2 id="your-team">Your team &mdash; who can sign in</h2>
+  <p><strong>Your Team</strong> is the list of people who can sign in to one company, with the seats the
+  plan includes.</p>
   <ol>
-    <li>Run the cleanup tool in its <strong>dry-run</strong> mode. It lists what it would remove and
-      changes nothing.</li>
-    <li>Read the list. Anything you do not recognise is not a test row &mdash; a quiet account may be a
-      real company.</li>
-    <li>Run it for real against that same list, with the named approval it requires.</li>
-    <li>Re-check the dashboard counts afterwards; if a number you expected to fall did not, something was
-      protected and the report says which row.</li>
+    <li>Press <strong>Add teammate</strong>, enter the name and email address, and send the invitation.</li>
+    <li>They receive a single-use set-password link by email and choose their own password from it — no password is ever emailed, and sign-in is refused until they have set one.</li>
+    <li>Their row shows that the invitation is still outstanding until they sign in &mdash; which is how
+      you answer &ldquo;the email never arrived&rdquo;.</li>
   </ol>
-  <p>An old row is not therefore an unused one. Take the census before deleting, not after.</p>
+  <p>The owner is marked on the list. Only an owner can add people, and when every seat is taken the
+  screen says so instead of offering a button that cannot work. Remove somebody before adding their
+  replacement, or move the company to a plan with more seats.</p>
+
+  <h2 id="my-account-the-console-operator-profile">My Account</h2>
+  <p>Your own profile: name, the address you sign in with, and the password. Changing the address changes
+  what you sign in with, and the confirmation goes to the new address, so a typo cannot lock you out.</p>
+  <p>The same screen carries <strong>Download my data</strong> (one file holding the account's own data,
+  built fresh each time) and the <strong>Danger zone</strong>, whose two doors are described under
+  <a href="#a-company-can-close-its-own-account">a company closing its account</a>.</p>
+
+  <h2 id="coreswift-integration">CoreSwift &mdash; pushing leads into the CRM</h2>
+  <p><strong>CoreSwift</strong> connects this account to the CRM, so a lead that arrives here can be
+  carried across instead of retyped. Paste the CoreSwift API key, press <strong>Test connection</strong>,
+  and read the status line before saving anything else.</p>
+  <ul>
+    <li><strong>Linked tag</strong> &mdash; the tag applied to every lead that syncs, so the ones that
+      came from this app are found together in the CRM.</li>
+    <li><strong>Lead sync (automatic)</strong> &mdash; with it on a new lead is pushed without anybody
+      pressing a button; with it off the lead stays here until somebody pushes it by hand.</li>
+    <li><strong>Your CoreSwift lists</strong> &mdash; which list in the CRM the leads land on. A
+      connected account with no lists yet says so: make the list in the CRM first, then come back.</li>
+    <li><strong>Workspace default calendar</strong> &mdash; the calendar the message bot books into when
+      a texted conversation asks <em>what day works best</em>, and the one a campaign with no calendar
+      of its own uses.</li>
+    <li><strong>Disconnect</strong> &mdash; stops the sync and leaves everything already pushed where it
+      is.</li>
+  </ul>
+  <p>A lead that never appears in the CRM is almost always the tag, the list or the key. Press
+  <strong>Test connection</strong> here before looking anywhere else.</p>
+
+  <h2 id="api-keys">API keys &mdash; what an integration signs in with</h2>
+  <p><strong>API Keys</strong> holds the credential an outside tool uses to reach one workspace. It is
+  the same key the <a href="#mcp-connect-your-ai-tools">AI tools</a> screen presents; this screen is
+  where it is created, shown and revoked.</p>
+  <ol>
+    <li><strong>View</strong> shows the key to the person signed in, and every view is recorded.</li>
+    <li><strong>Copy key</strong> puts it on the clipboard without printing it on screen.</li>
+    <li><strong>Regenerate</strong> mints a new key and retires the old one in the same step &mdash;
+      every tool still using the old key stops working, so hand the new one over at once.</li>
+    <li><strong>Revoke</strong> ends a key with no replacement. Use it when a key has leaked and the
+      integration should wait until a new one is issued.</li>
+  </ol>
+  <p>One key reaches one workspace and nothing else. Treat it like a password: anybody holding it reads
+  whatever that workspace can read.</p>
 
   <h2 id="mcp-connect-your-ai-tools">AI tools (MCP)</h2>
   <p>On the <strong>MCP</strong> screen, above My Account, a workspace can hand its own data to an AI client
@@ -806,7 +733,99 @@ html[data-theme="dark"] code{color:#fda4af}
   <p>A tool listing arrives in pages, so an assistant showing only its first page is showing part of the
   catalogue. The MCP service keeps its own audit log; this screen does not pretend to show one.</p>
 
-  <hr style="margin:3rem 0 .75rem; border:none; border-top:1px solid var(--border);">
+  <h2 id="portfolio">Portfolio &mdash; the operator's own businesses</h2>
+  <p><strong>Portfolio</strong> lists the businesses the platform operator owns. They are not client
+  accounts and they are not in the Tenants list, which is why they have a screen of their own. Each row
+  names the business and whether an account exists behind it.</p>
+  <ul>
+    <li><strong>Open</strong> signs into that company's own account in a new tab, with a short-lived
+      sign-in &mdash; never through a shared owner password.</li>
+    <li><strong>No account</strong> means the business is known here but has no account yet. The account
+      appears when the cross-app sync creates it; there is no button because there is nothing to open.</li>
+    <li>A business whose sign-in is suspended is marked as such on its row, so a failed Open is
+      explained before you try it.</li>
+  </ul>
+
+  <h2 id="legal">Legal &mdash; the account's terms and disclosures</h2>
+  <p>The <strong>Library &amp; Content</strong> pillar holds every piece of legal text an account must
+  show, written once and read everywhere. Its tabs are <strong>Legal</strong>,
+  <strong>Message Templates</strong> and <strong>Export Templates</strong>.</p>
+  <p>The <strong>Legal</strong> tab holds one <strong>Terms &amp; Rules</strong> banner per campaign
+  type &mdash; <strong>Manual</strong>, <strong>Drip</strong> and <strong>Blast</strong> &mdash; each
+  carrying the terms text and the FAQ question-and-answer list together in the same banner. Beside
+  them sit the account-wide documents: <strong>Privacy Policy</strong> (the SMS privacy notice,
+  carrying the 10DLC verbatim sentence), <strong>SMS &amp; Voice Terms</strong>
+  (<code>sms_voice_terms</code>), <strong>Affiliate Disclosure</strong> (this app has an affiliate
+  attribution system), <strong>GDPR</strong> (<code>gdpr</code>) and <strong>Cookie settings</strong>
+  (<code>cookie_settings</code>: banner text, consent categories, retention/erasure wording and the
+  DPO/privacy contact as structured fields in <code>meta</code>), each with the acknowledgement line
+  shown beside an opt-in consent.</p>
+  <p>A campaign stores the merge token <code>{{terms}}</code> / <code>{{legal}}</code> &mdash; never a
+  copy of the text &mdash; and the server resolves it at render time: the campaign's override first,
+  then the account default, then the sample text. <code>doc_key</code> is free text &mdash; a new kind
+  is a row, never a migration &mdash; and every account starts with editable sample text, never a
+  blank page. The campaign editor shows the inherited text read-only and offers <em>Override for this
+  item</em> (the override box starts empty); <em>Remove override</em> returns the campaign to the
+  account default, and editing a default updates every campaign still pointing at it.</p>
+  <p>Consumers read the text live (no redeploy): the SMS first-message footer, the SMS Compliance
+  screen (the SMS ack line), and the legal footer on every email and its preview. Admin and portfolio
+  accounts get a plain link to one shared legal page per document kind
+  (<code>/legal/&lt;doc_key&gt;?account=&lt;slug&gt;</code>); every other account reads the same text
+  in a pop-up at the point of use. There is no <strong>Media</strong> tab in this app &mdash; MissedCall
+  Respondr is SMS and voice, and no customer image is uploaded.</p>
+  <p>API: <code>GET /api/v1/legal-library</code>,
+  <code>GET /api/v1/legal-library/resolved[?campaign_id=]</code>,
+  <code>PUT /api/v1/legal-library/:doc_key</code>,
+  <code>PUT|DELETE /api/v1/campaigns/:id/legal-override/:doc_key</code>; anonymous read
+  <code>GET /api/v1/public/legal/:doc_key?account=&lt;slug&gt;</code>. MCP tools:
+  <code>missedcall_list_legal_library</code>, <code>missedcall_get_legal_document</code>,
+  <code>missedcall_set_legal_document</code>, <code>missedcall_set_campaign_legal_override</code>.
+  Table <code>legal_documents</code> (migrations 000112 + 000113 &mdash; <code>meta</code> and the
+  <code>sms_terms</code> &rarr; <code>sms_voice_terms</code> rename), override columns on
+  <code>campaigns</code>.</p>
+  <p><em>Library &rarr; Export Templates</em> is the console half of the per-account
+  <code>export_templates</code> store (<code>GET|POST /api/v1/export-templates</code>,
+  <code>GET|PUT|DELETE /api/v1/export-templates/:id</code>). <em>Email Templates</em> is NOT a
+  Library tab &mdash; <code>email_templates</code> has no <code>tenant_id</code> (platform-wide mail
+  wording, admin-only at <code>/api/v1/email-templates</code>) and stays under System &amp; Support in
+  the operator console.</p>
+
+  <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
+  <p>This is the operator's health check: how to tell, at a glance, that the service is up, the
+  right build is installed and the screens this guide names actually exist.</p>
+  <ul>
+    <li><strong>The service is up</strong> when a console page loads and the dashboard numbers are numbers
+      rather than dashes. Restarting the service brings the running version back; it does not install a
+      new one.</li>
+    <li><strong>The version is the one we shipped</strong> when the screens described here exist. A screen
+      this guide names but the console does not offer means the release was built but not installed.</li>
+    <li><strong>A page that will not load</strong> is either the service or the web server in front of it
+      &mdash; check another console; if one loads and another does not, the front is the problem.</li>
+    <li><strong>Calls arriving but no texts leaving</strong> &mdash; the provider connection or the
+      compliance state, in that order.</li>
+  </ul>
+  <p>Before telling anybody a change is live, load the screen and use it once.</p>
+
+  <h2 id="cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</h2>
+  <p>Test accounts and test contacts distort every number you report, and there is one way to remove them:
+  look first, delete second.</p>
+  <ol>
+    <li>Run the cleanup tool in its <strong>dry-run</strong> mode. It lists what it would remove and
+      changes nothing.</li>
+    <li>Read the list. Anything you do not recognise is not a test row &mdash; a quiet account may be a
+      real company.</li>
+    <li>Run it for real against that same list, with the named approval it requires.</li>
+    <li>Re-check the dashboard counts afterwards; if a number you expected to fall did not, something was
+      protected and the report says which row.</li>
+  </ol>
+  <p>An old row is not therefore an unused one. Take the census before deleting, not after.</p>
+
+  <h2 id="a-company-can-close-its-own-account">A company closing its own account</h2>
+  <p>On its <strong>My Account</strong> screen a company can close the account itself. Closing is the
+  reversible door: it ends every session and refuses sign-in from then on, and keeps the numbers, calls,
+  contacts and figures so support can reopen the business if they change their mind. Nothing is deleted.
+  Deleting is a separate, operator-run step and is not offered to a company.</p>
+<hr style="margin:3rem 0 .75rem; border:none; border-top:1px solid var(--border);">
   <p style="text-align:center; color:#9ca3af; font-size:.82rem;">
     MissedCall Respondr &mdash; Admin Guide &mdash; Built by SwiftSoftware<br>
     © 2026 SwiftSoftware. All rights reserved.
