@@ -167,7 +167,48 @@ struct Doc {
     updated_by: Option<Uuid>,
 }
 
-const DOC_COLS: &str = "doc_key, title, body, ack_line, version, updated_at, updated_by";
+/// The whole SELECT for one account's legal documents (one static string — the SQL-string gate
+/// forbids building SQL with format!). Same column order as [`Doc`].
+const DOC_SELECT_ALL: &str = "SELECT doc_key, title, body, ack_line, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key";
+
+/// One account's document of one kind (same columns as [`DOC_SELECT_ALL`]).
+const DOC_SELECT_ONE: &str = "SELECT doc_key, title, body, ack_line, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2";
+
+/// One static UPDATE per overridable column — the column name never comes from user input.
+fn override_set_sql(col: &str) -> &'static str {
+    match col {
+        "legal_override_campaign_rules" => {
+            "UPDATE campaigns SET legal_override_campaign_rules = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        "legal_override_privacy_policy" => {
+            "UPDATE campaigns SET legal_override_privacy_policy = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        "legal_override_sms_terms" => {
+            "UPDATE campaigns SET legal_override_sms_terms = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        _ => {
+            "UPDATE campaigns SET legal_override_ack_line = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+    }
+}
+
+/// The same four columns cleared (NULL = inherit the account default).
+fn override_clear_sql(col: &str) -> &'static str {
+    match col {
+        "legal_override_campaign_rules" => {
+            "UPDATE campaigns SET legal_override_campaign_rules = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        "legal_override_privacy_policy" => {
+            "UPDATE campaigns SET legal_override_privacy_policy = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        "legal_override_sms_terms" => {
+            "UPDATE campaigns SET legal_override_sms_terms = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+        _ => {
+            "UPDATE campaigns SET legal_override_ack_line = NULL, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id"
+        }
+    }
+}
 
 fn doc_from_row(row: &sqlx::postgres::PgRow) -> Doc {
     Doc {
@@ -198,9 +239,10 @@ fn empty_doc(doc_key: &str) -> Doc {
 /// rows for a brand-new account first, so no account ever opens a blank library.
 async fn load_docs(pool: &PgPool, tenant: Uuid) -> Result<Vec<Doc>, AppError> {
     ensure_seeded(pool, tenant).await?;
-    let sql =
-        format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key");
-    let rows = sqlx::query(&sql).bind(tenant).fetch_all(pool).await?;
+    let rows = sqlx::query(DOC_SELECT_ALL)
+        .bind(tenant)
+        .fetch_all(pool)
+        .await?;
     let mut found: Vec<Doc> = rows.iter().map(doc_from_row).collect();
     let mut out: Vec<Doc> = Vec::new();
     for key in DOC_KEYS {
@@ -216,9 +258,7 @@ async fn load_docs(pool: &PgPool, tenant: Uuid) -> Result<Vec<Doc>, AppError> {
 
 async fn load_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Result<Doc, AppError> {
     ensure_seeded(pool, tenant).await?;
-    let sql =
-        format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2");
-    let row = sqlx::query(&sql)
+    let row = sqlx::query(DOC_SELECT_ONE)
         .bind(tenant)
         .bind(doc_key)
         .fetch_optional(pool)
@@ -578,11 +618,7 @@ pub async fn set_override(
         ));
     }
     check_len("body", &text, MAX_BODY)?;
-    let sql = format!(
-        "UPDATE campaigns SET {col} = $3, updated_at = now() \
-          WHERE id = $1 AND tenant_id = $2 RETURNING id"
-    );
-    let updated = sqlx::query(&sql)
+    let updated = sqlx::query(override_set_sql(col))
         .bind(campaign_id)
         .bind(claims.aid)
         .bind(&text)
@@ -616,11 +652,7 @@ pub async fn clear_override(
     let col = override_column(&key).ok_or_else(|| {
         AppError::Unprocessable(format!("doc_key '{key}' has no per-campaign override."))
     })?;
-    let sql = format!(
-        "UPDATE campaigns SET {col} = NULL, updated_at = now() \
-          WHERE id = $1 AND tenant_id = $2 RETURNING id"
-    );
-    let updated = sqlx::query(&sql)
+    let updated = sqlx::query(override_clear_sql(col))
         .bind(campaign_id)
         .bind(claims.aid)
         .fetch_optional(&state.pool)
@@ -947,11 +979,7 @@ pub async fn mcp_set_override(
     if let Some(t) = &text {
         check_len("body", t, MAX_BODY)?;
     }
-    let sql = format!(
-        "UPDATE campaigns SET {col} = $3, updated_at = now() \
-          WHERE id = $1 AND tenant_id = $2 RETURNING id"
-    );
-    let updated = sqlx::query(&sql)
+    let updated = sqlx::query(override_set_sql(col))
         .bind(campaign_id)
         .bind(tenant)
         .bind(&text)
