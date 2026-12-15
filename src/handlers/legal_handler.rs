@@ -32,14 +32,18 @@ use uuid::Uuid;
 use crate::{config::Claims, error::AppError, state::AppState};
 
 /// The document kinds this app ships: campaign rules, privacy policy (which carries the SMS
-/// privacy notice and the 10DLC verbatim sentence), SMS & voice terms, and the affiliate
-/// disclosure this app needs because it has an affiliate attribution system. `doc_key` is free
-/// text in the table, so a new kind is a row, never a migration.
-pub const DOC_KEYS: [&str; 4] = [
+/// privacy notice and the 10DLC verbatim sentence), SMS & voice terms, the affiliate disclosure
+/// this app needs because it has an affiliate attribution system, the GDPR notice and the
+/// cookie-consent settings (banner text, categories, retention/erasure wording, DPO/contact —
+/// CEO approval bus seq 6140, kanban t_7869cb8e). `doc_key` is free text in the table, so a new
+/// kind is a row, never a migration.
+pub const DOC_KEYS: [&str; 6] = [
     "campaign_rules",
     "privacy_policy",
-    "sms_terms",
+    "sms_voice_terms",
     "affiliate_disclosure",
+    "gdpr",
+    "cookie_settings",
 ];
 
 /// Pre-populated sample text for a brand-new account (fleet standard addendum 2026-12-15): every
@@ -47,7 +51,7 @@ pub const DOC_KEYS: [&str; 4] = [
 /// ONCE into the account's own `legal_documents` rows (never read from a global constant at
 /// resolve time), so editing or clearing them is an ordinary save. `[business name]` is a
 /// placeholder the operator replaces.
-const SAMPLE_DOCS: [(&str, &str, &str, &str); 4] = [
+const SAMPLE_DOCS: [(&str, &str, &str, &str); 6] = [
     (
         "campaign_rules",
         "Campaign rules (sample — edit for your business)",
@@ -61,7 +65,7 @@ const SAMPLE_DOCS: [(&str, &str, &str, &str); 4] = [
         "",
     ),
     (
-        "sms_terms",
+        "sms_voice_terms",
         "SMS & Voice Terms (sample — edit for your business)",
         "SAMPLE SMS & VOICE TERMS — edit these to match your business before you rely on them.\n\nBy providing your phone number and opting in, you agree to receive text messages and calls from [business name] about your enquiry, booking or account. Messages may be sent using an automated system. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.",
         "By checking this box you agree to receive text messages about your enquiry. Message and data rates may apply. Reply STOP to opt out.",
@@ -72,7 +76,36 @@ const SAMPLE_DOCS: [(&str, &str, &str, &str); 4] = [
         "SAMPLE AFFILIATE DISCLOSURE — edit this to match your business before you rely on it.\n\n[business name] may earn a commission when a customer is referred to us by an affiliate or marketing partner, at no extra cost to you. This does not affect the price you pay. Where an offer comes through an affiliate partner, that relationship is disclosed to the customer.",
         "",
     ),
+    (
+        "gdpr",
+        "GDPR & Data Rights (sample — edit for your business)",
+        "SAMPLE GDPR & DATA RIGHTS NOTICE — edit this to match your business before you rely on it.\n\n[business name] processes the personal data you give us (name, phone number, messages, call records) to answer your enquiry, provide our services and keep the records the law requires. Our lawful bases are your consent, our contract with you and our legitimate interest in running our business.\n\nYou have the right to ask for a copy of your data, to correct it, to ask us to erase it, to restrict or object to how we use it, and to withdraw consent at any time. To exercise any of these rights contact [privacy contact email]. You can also complain to your data-protection authority.\n\nWe keep your data only as long as needed for the purposes above and then delete or anonymise it.",
+        "",
+    ),
+    (
+        "cookie_settings",
+        "Cookie & Consent Settings (sample — edit for your business)",
+        "SAMPLE COOKIE & CONSENT SETTINGS — edit these to match your business before you rely on them.\n\nBanner text: We use cookies to keep this site working and to understand how it is used. Choose which cookies you allow — essential cookies are always on. [business name]\n\nCategories: Essential (always on); Analytics (optional); Marketing (optional)\n\nRetention: We keep enquiry and consent records for as long as needed to answer your request and meet our legal obligations (typically 24 months), then delete or anonymise them.\n\nErasure: You can ask us for a copy of your data or ask us to erase it at any time by contacting us — we will answer within 30 days.\n\nPrivacy contact (DPO): [business name] privacy contact — [email address] / [phone number]",
+        "",
+    ),
 ];
+
+/// Structured settings for a doc kind that carries settings and not only prose (kanban
+/// t_7869cb8e). `cookie_settings` holds the banner text, consent categories, retention/erasure
+/// wording and the privacy/DPO contact; prose-only documents store `{}`. Seeded ONCE into the
+/// account's own row (ON CONFLICT DO NOTHING), so editing or clearing it is an ordinary save.
+fn sample_meta(doc_key: &str) -> Value {
+    match doc_key {
+        "cookie_settings" => json!({
+            "banner_text": "We use cookies to keep this site working and to understand how it is used. Choose which cookies you allow — essential cookies are always on. [business name]",
+            "categories": "Essential (always on); Analytics (optional); Marketing (optional)",
+            "retention_wording": "We keep enquiry and consent records for as long as needed to answer your request and meet our legal obligations (typically 24 months), then delete or anonymise them.",
+            "erasure_wording": "You can ask us for a copy of your data or ask us to erase it at any time by contacting us — we will answer within 30 days.",
+            "dpo_contact": "[business name] privacy contact — [email address] / [phone number]"
+        }),
+        _ => json!({}),
+    }
+}
 
 /// The reserved override key for the acknowledgement sentence (the line beside a consent control).
 pub const ACK_KEY: &str = "ack_line";
@@ -80,14 +113,55 @@ pub const ACK_KEY: &str = "ack_line";
 const MAX_TITLE: usize = 200;
 const MAX_BODY: usize = 20000;
 const MAX_ACK: usize = 500;
+/// One `meta` string value (banner text, retention wording, contact …) and the whole object.
+const MAX_META_VALUE: usize = 2000;
+const MAX_META: usize = 8000;
+
+/// Normalise the structured settings for a doc kind (`meta`, kanban t_7869cb8e): a JSON object
+/// of string/number/boolean values. `None` keeps `current` (a save that only edits the prose never
+/// wipes the cookie settings); an explicit null clears to `{}`.
+fn clean_meta(raw: Option<Value>, current: Value) -> Result<Value, AppError> {
+    let Some(v) = raw else { return Ok(current) };
+    if v.is_null() {
+        return Ok(json!({}));
+    }
+    let Some(obj) = v.as_object() else {
+        return Err(AppError::Unprocessable(
+            "meta must be a JSON object (for example {\"banner_text\": \"...\"}).".into(),
+        ));
+    };
+    let mut out = serde_json::Map::new();
+    for (k, val) in obj {
+        let key = k.trim();
+        if key.is_empty() || key.len() > 64 {
+            return Err(AppError::Unprocessable(
+                "meta keys must be 1-64 characters.".into(),
+            ));
+        }
+        if !(val.is_string() || val.is_number() || val.is_boolean()) {
+            return Err(AppError::Unprocessable(format!(
+                "meta.{key} must be a string, number or boolean."
+            )));
+        }
+        if let Some(s) = val.as_str() {
+            check_len(&format!("meta.{key}"), s, MAX_META_VALUE)?;
+        }
+        out.insert(key.to_string(), val.clone());
+    }
+    let clean = Value::Object(out);
+    check_len("meta", &clean.to_string(), MAX_META)?;
+    Ok(clean)
+}
 
 /// Human label for a doc kind. Chrome only — never legal text.
 pub fn label_of(doc_key: &str) -> String {
     match doc_key {
         "campaign_rules" => "Campaign rules".to_string(),
         "privacy_policy" => "Privacy Policy".to_string(),
-        "sms_terms" => "SMS & Voice Terms".to_string(),
+        "sms_voice_terms" | "sms_terms" => "SMS & Voice Terms".to_string(),
         "affiliate_disclosure" => "Affiliate Disclosure".to_string(),
+        "gdpr" => "GDPR & Data Rights".to_string(),
+        "cookie_settings" => "Cookie & Consent Settings".to_string(),
         ACK_KEY => "Opt-in acknowledgement".to_string(),
         other => other.replace('_', " "),
     }
@@ -99,7 +173,7 @@ fn override_column(doc_key: &str) -> Option<&'static str> {
     match doc_key {
         "campaign_rules" => Some("legal_override_campaign_rules"),
         "privacy_policy" => Some("legal_override_privacy_policy"),
-        "sms_terms" => Some("legal_override_sms_terms"),
+        "sms_voice_terms" | "sms_terms" => Some("legal_override_sms_terms"),
         ACK_KEY => Some("legal_override_ack_line"),
         _ => None,
     }
@@ -162,6 +236,7 @@ struct Doc {
     title: String,
     body: String,
     ack_line: Option<String>,
+    meta: Value,
     version: i32,
     updated_at: DateTime<Utc>,
     updated_by: Option<Uuid>,
@@ -169,10 +244,10 @@ struct Doc {
 
 /// The whole SELECT for one account's legal documents (one static string — the SQL-string gate
 /// forbids building SQL with format!). Same column order as [`Doc`].
-const DOC_SELECT_ALL: &str = "SELECT doc_key, title, body, ack_line, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key";
+const DOC_SELECT_ALL: &str = "SELECT doc_key, title, body, ack_line, meta, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key";
 
 /// One account's document of one kind (same columns as [`DOC_SELECT_ALL`]).
-const DOC_SELECT_ONE: &str = "SELECT doc_key, title, body, ack_line, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2";
+const DOC_SELECT_ONE: &str = "SELECT doc_key, title, body, ack_line, meta, version, updated_at, updated_by FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2";
 
 /// One static UPDATE per overridable column — the column name never comes from user input.
 fn override_set_sql(col: &str) -> &'static str {
@@ -216,6 +291,7 @@ fn doc_from_row(row: &sqlx::postgres::PgRow) -> Doc {
         title: row.get::<String, _>("title"),
         body: row.get::<String, _>("body"),
         ack_line: row.get::<Option<String>, _>("ack_line"),
+        meta: row.get::<Value, _>("meta"),
         version: row.get::<i32, _>("version"),
         updated_at: row.get::<DateTime<Utc>, _>("updated_at"),
         updated_by: row.get::<Option<Uuid>, _>("updated_by"),
@@ -228,6 +304,7 @@ fn empty_doc(doc_key: &str) -> Doc {
         title: String::new(),
         body: String::new(),
         ack_line: None,
+        meta: json!({}),
         version: 0,
         updated_at: Utc::now(),
         updated_by: None,
@@ -275,10 +352,11 @@ async fn load_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Result<Doc, App
 async fn ensure_seeded(pool: &PgPool, tenant: Uuid) -> Result<(), AppError> {
     for (key, title, body, ack) in SAMPLE_DOCS {
         let ack_opt: Option<&str> = if ack.is_empty() { None } else { Some(ack) };
+        let meta = sample_meta(key);
         sqlx::query(
             "INSERT INTO legal_documents \
-                (tenant_id, doc_key, title, body, ack_line, version, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, 1, now(), now()) \
+                (tenant_id, doc_key, title, body, ack_line, meta, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 1, now(), now()) \
              ON CONFLICT (tenant_id, doc_key) DO NOTHING",
         )
         .bind(tenant)
@@ -286,6 +364,7 @@ async fn ensure_seeded(pool: &PgPool, tenant: Uuid) -> Result<(), AppError> {
         .bind(title)
         .bind(body)
         .bind(ack_opt)
+        .bind(&meta)
         .execute(pool)
         .await?;
     }
@@ -320,11 +399,11 @@ pub async fn ack_line_for(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Option<
         .filter(|a| !a.is_empty())
 }
 
-/// The acknowledgement line for SMS: `sms_terms` first, then `privacy_policy`, then
+/// The acknowledgement line for SMS: `sms_voice_terms` first, then `privacy_policy`, then
 /// `campaign_rules`. `None` = the account never set one, so the caller keeps its own compliance
 /// fallback (the SMS gate's STOP footer).
 pub async fn sms_ack_line(pool: &PgPool, tenant: Uuid) -> Option<String> {
-    for key in ["sms_terms", "privacy_policy", "campaign_rules"] {
+    for key in ["sms_voice_terms", "privacy_policy", "campaign_rules"] {
         if let Some(a) = ack_line_for(pool, tenant, key).await {
             return Some(a);
         }
@@ -368,7 +447,7 @@ pub async fn email_legal_footer(
 struct CampaignOverrides {
     campaign_rules: Option<String>,
     privacy_policy: Option<String>,
-    sms_terms: Option<String>,
+    sms_voice_terms: Option<String>,
     ack_line: Option<String>,
 }
 
@@ -377,7 +456,7 @@ impl CampaignOverrides {
         match doc_key {
             "campaign_rules" => self.campaign_rules.as_ref(),
             "privacy_policy" => self.privacy_policy.as_ref(),
-            "sms_terms" => self.sms_terms.as_ref(),
+            "sms_voice_terms" | "sms_terms" => self.sms_voice_terms.as_ref(),
             ACK_KEY => self.ack_line.as_ref(),
             _ => None,
         }
@@ -401,7 +480,7 @@ async fn load_campaign_overrides(
     Ok(row.map(|r| CampaignOverrides {
         campaign_rules: r.get::<Option<String>, _>("legal_override_campaign_rules"),
         privacy_policy: r.get::<Option<String>, _>("legal_override_privacy_policy"),
-        sms_terms: r.get::<Option<String>, _>("legal_override_sms_terms"),
+        sms_voice_terms: r.get::<Option<String>, _>("legal_override_sms_terms"),
         ack_line: r.get::<Option<String>, _>("legal_override_ack_line"),
     }))
 }
@@ -428,6 +507,7 @@ fn resolve_doc(doc: &Doc, over: Option<&CampaignOverrides>) -> Value {
         "title": if doc.title.trim().is_empty() { label_of(&doc.doc_key) } else { doc.title.clone() },
         "body": body,
         "ack_line": ack_line,
+        "meta": doc.meta,
         "source": source,
         "ack_source": ack_source,
         "override_present": override_body.is_some(),
@@ -443,6 +523,7 @@ fn doc_json(doc: &Doc) -> Value {
         "title": doc.title,
         "body": doc.body,
         "ack_line": doc.ack_line,
+        "meta": doc.meta,
         "has_default": !doc.body.trim().is_empty(),
         "version": doc.version,
         "updated_at": doc.updated_at,
@@ -536,6 +617,9 @@ pub struct SaveDocBody {
     pub title: Option<String>,
     pub body: String,
     pub ack_line: Option<String>,
+    /// Structured settings for a doc kind that carries them (`cookie_settings`). Omitted = keep
+    /// what the row already holds.
+    pub meta: Option<Value>,
 }
 
 /// Save ONE account default. A single UPDATE/INSERT on one row, so every campaign still pointing
@@ -563,21 +647,29 @@ pub async fn save_doc(
     if let Some(a) = &ack {
         check_len("ack_line", a, MAX_ACK)?;
     }
+    let current_meta = if req.meta.is_none() {
+        load_doc(&state.pool, claims.aid, &key).await?.meta
+    } else {
+        json!({})
+    };
+    let meta = clean_meta(req.meta, current_meta)?;
     let row = sqlx::query(
         "INSERT INTO legal_documents \
-            (tenant_id, doc_key, title, body, ack_line, version, updated_by, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 1, $6, now(), now()) \
+            (tenant_id, doc_key, title, body, ack_line, meta, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now()) \
          ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
             title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
+            meta = EXCLUDED.meta, \
             version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
             updated_at = now() \
-         RETURNING doc_key, title, body, ack_line, version, updated_at, updated_by",
+         RETURNING doc_key, title, body, ack_line, meta, version, updated_at, updated_by",
     )
     .bind(claims.aid)
     .bind(&key)
     .bind(&title)
     .bind(&body)
     .bind(&ack)
+    .bind(&meta)
     .bind(claims.sub)
     .fetch_one(&state.pool)
     .await?;
@@ -607,7 +699,7 @@ pub async fn set_override(
     let col = override_column(&key).ok_or_else(|| {
         AppError::Unprocessable(format!(
             "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
-             sms_terms and ack_line can be overridden per campaign."
+             sms_voice_terms and ack_line can be overridden per campaign."
         ))
     })?;
     let text = req.body.trim().to_string();
@@ -719,6 +811,7 @@ async fn public_resolved(
         "title": resolved["title"],
         "body": resolved["body"],
         "ack_line": resolved["ack_line"],
+        "meta": resolved["meta"],
         "source": resolved["source"],
         "override_present": resolved["override_present"],
         "campaign_id": campaign_id,
@@ -917,20 +1010,28 @@ pub async fn mcp_resolved(
     }))
 }
 
+/// One account-default save, passed as a struct (8 positional arguments tripped clippy's
+/// `too_many_arguments`).
+pub struct LegalDocInput<'a> {
+    pub doc_key: &'a str,
+    pub title: Option<&'a str>,
+    pub body: &'a str,
+    pub ack_line: Option<&'a str>,
+    pub meta: Option<&'a Value>,
+}
+
 /// Save ONE account default (an upsert on the single `(tenant, doc_key)` row).
 pub async fn mcp_set_doc(
     pool: &PgPool,
     tenant: Uuid,
     updated_by: Option<Uuid>,
-    doc_key: &str,
-    title: Option<&str>,
-    body: &str,
-    ack_line: Option<&str>,
+    input: LegalDocInput<'_>,
 ) -> Result<Value, AppError> {
-    let key = clean_doc_key(doc_key)?;
-    let text = body.trim().to_string();
-    let title = title.unwrap_or_default().trim().to_string();
-    let ack = ack_line
+    let key = clean_doc_key(input.doc_key)?;
+    let text = input.body.trim().to_string();
+    let title = input.title.unwrap_or_default().trim().to_string();
+    let ack = input
+        .ack_line
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
     check_len("title", &title, MAX_TITLE)?;
@@ -938,21 +1039,30 @@ pub async fn mcp_set_doc(
     if let Some(a) = &ack {
         check_len("ack_line", a, MAX_ACK)?;
     }
+    let meta_in = input.meta;
+    let current_meta = if meta_in.is_none() {
+        load_doc(pool, tenant, &key).await?.meta
+    } else {
+        json!({})
+    };
+    let meta = clean_meta(meta_in.cloned(), current_meta)?;
     let row = sqlx::query(
         "INSERT INTO legal_documents \
-            (tenant_id, doc_key, title, body, ack_line, version, updated_by, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 1, $6, now(), now()) \
+            (tenant_id, doc_key, title, body, ack_line, meta, version, updated_by, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, now(), now()) \
          ON CONFLICT (tenant_id, doc_key) DO UPDATE SET \
             title = EXCLUDED.title, body = EXCLUDED.body, ack_line = EXCLUDED.ack_line, \
+            meta = EXCLUDED.meta, \
             version = legal_documents.version + 1, updated_by = EXCLUDED.updated_by, \
             updated_at = now() \
-         RETURNING doc_key, title, body, ack_line, version, updated_at, updated_by",
+         RETURNING doc_key, title, body, ack_line, meta, version, updated_at, updated_by",
     )
     .bind(tenant)
     .bind(&key)
     .bind(&title)
     .bind(&text)
     .bind(&ack)
+    .bind(&meta)
     .bind(updated_by)
     .fetch_one(pool)
     .await?;
@@ -972,7 +1082,7 @@ pub async fn mcp_set_override(
     let col = override_column(&key).ok_or_else(|| {
         AppError::Unprocessable(format!(
             "doc_key '{key}' has no per-campaign override — only campaign_rules, privacy_policy, \
-             sms_terms and ack_line can be overridden per campaign."
+             sms_voice_terms and ack_line can be overridden per campaign."
         ))
     })?;
     let text = body.map(|b| b.trim().to_string()).filter(|b| !b.is_empty());

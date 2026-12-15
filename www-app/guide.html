@@ -872,18 +872,21 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <ul>
     <li><strong>My Workspace</strong> is a flat menu in four labelled sections: <em>Overview
       (daily)</em> (Overview, Calls, Messages, Inbox, Follow-ups, Calendar, Tickets),
-      <em>Library</em> (tabs: <em>Legal</em>, <em>Templates</em>), <em>Workspace &amp; Brand</em>
+      <em>Library</em> (tabs: <em>Legal</em>, <em>Message Templates</em>, <em>Export Templates</em>), <em>Workspace &amp; Brand</em>
       (Phone Numbers, Response Rules, Business setup, Contacts, Lists, Voice AI, Email Branding,
       Do Not Mail, Your team, Workspaces, Integration Center) and <em>Developer &amp; Account</em>
       (API Keys, MCP, ROI, Plan &amp; Billing). <em>Library</em> is a top-level section with its own
-      tabs — Legal holds the account's legal texts; Templates holds your saved message templates.</li>
-    <li><strong>Admin</strong> (administrators only) is an accordion of seven pillars: <em>Overview &amp;
-      Ops</em>, <em>Campaigns &amp; Engagement</em>, <em>Loyalty &amp; Rewards</em>, <em>Audience &amp;
+      tabs — Legal holds the account's legal texts; Message Templates holds your saved message
+      templates; Export Templates holds saved export definitions for this account. Tabs are
+      per-app: only stores your account owns appear (no rewards module or workbook/skill vault
+      exists here; Email Templates is platform-wide and lives in the operator console).</li>
+    <li><strong>Admin</strong> (administrators only) is an accordion of six groups: <em>Overview &amp;
+      Ops</em>, <em>Campaigns &amp; Engagement</em>, <em>Audience &amp;
       Comms</em>, <em>Tenants &amp; Billing</em>, <em>System &amp; Support</em> and <em>Library</em>
       (Legal). Groups start
       collapsed and the group holding the screen you are on opens itself; clicking an entry opens that
-      screen in the operator console. MissedCall Respondr has no loyalty or rewards module, so that
-      pillar says so rather than pointing at a dead link.</li>
+      screen in the operator console. There is no <em>Loyalty &amp; Rewards</em> pillar: this app has
+      no loyalty or rewards module, so the pillar does not appear at all.</li>
     <li><strong>Profile</strong> lives in the avatar menu (click your name at the bottom of the
       sidebar), not in the nav.</li>
     <li>Clicking any menu entry scrolls the page back to the top.</li>
@@ -1101,13 +1104,19 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <!-- Settings -->
   <h2 id="legal">Legal Library — your account's legal text, stored once</h2>
   <p>
-    <strong>Library &rarr; Legal</strong> (a top-level <em>Library</em> section with tabs — Legal and
-    Templates) is one page for the whole account: <em>Campaign rules</em>, <em>Privacy Policy</em>,
-    <em>SMS &amp; Voice Terms</em> and <em>Affiliate Disclosure</em>, each with an
+    <strong>Library &rarr; Legal</strong> (a top-level <em>Library</em> section with tabs — Legal,
+    Message Templates and Export Templates) is one page for the whole account: <em>Campaign rules</em>,
+    <em>Privacy Policy</em>, <em>SMS &amp; Voice Terms</em>, <em>Affiliate Disclosure</em>,
+    <em>GDPR &amp; Data Rights</em> and <em>Cookie &amp; Consent Settings</em>, each with an
     <em>acknowledgement line</em> (the sentence shown beside an opt-in consent). Write each document
     once and press <strong>Save</strong> — every campaign inherits it, and changing the default
     updates every campaign that still uses it. Every account starts with editable sample text (not a
     blank page); replace the <code>[business name]</code> placeholder with your own wording.
+  </p>
+  <p>
+    <strong>Cookie &amp; Consent Settings</strong> also carries structured settings: banner text,
+    consent categories, retention wording, erasure wording and the DPO/privacy contact. Fill those in
+    beside the full notice text — they are stored on the same account document.
   </p>
   <ul>
     <li><strong>Inherited by every campaign.</strong> A new campaign shows your account default with
@@ -1126,6 +1135,10 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
       shared legal page for that document instead. There is never a separate page per campaign.</li>
     <li><strong>Nothing is shared between accounts.</strong> Your text is served only for your
       account's own slug, and another account never sees it.</li>
+    <li><strong>Export Templates</strong> (<em>Library &rarr; Export Templates</em>) holds saved
+      export definitions for this account: a name, the entity (record type), the file format and the
+      columns to include. Add, edit or delete them there — they are the same definitions the API
+      serves at <code>/api/v1/export-templates</code>.</li>
   </ul>
 
   <h2 id="settings">Profile &amp; Account</h2>

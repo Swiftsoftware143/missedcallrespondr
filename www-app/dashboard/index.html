@@ -310,7 +310,8 @@ window.appGuidePages = {
   calls:        { title: "Calls", desc: "Every call that reached your numbers, with the caller and what happened to it.", actions: ["See which calls were missed", "Open a call to review it"] },
   phoneNumbers: { title: "Phone Numbers", desc: "The numbers connected to this account. A call to any of these is handled by your response rules.", actions: ["Add a number", "Check the status of each number"] },
   rules:        { title: "Response Rules", desc: "What happens when a call is missed \u2014 for example an automatic text back. Each rule decides the action taken.", actions: ["Create a rule", "Choose which calls it applies to"] },
-  templates:    { title: "Templates", desc: "Saved wording you can copy into a rule.", actions: ["Add a template", "Edit the wording"] },
+  templates:    { title: "Message Templates", desc: "Saved wording you can copy into a rule.", actions: ["Add a template", "Edit the wording"] },
+  "export-templates": { title: "Export Templates", desc: "Saved export definitions for this account: which record type to export, the file format and the columns to include.", actions: ["Add an export template", "Edit its entity, format or columns", "Delete an export template"] },
   messages:     { title: "Messages", desc: "Every text sent and received on this account, in one thread list.", actions: ["Read a conversation", "Reply to a customer"] },
   followups:    { title: "Follow-ups", desc: "Messages scheduled to go out later, so a lead is not forgotten after the first reply.", actions: ["See what is queued", "Check what has already sent"] },
   contacts:     { title: "Contacts", desc: "The people who have called or messaged you, collected into one list. Export CSV saves the whole list to a spreadsheet.", actions: ["Search your contacts", "Open a contact's history", "Export the list as a CSV"] },
@@ -352,7 +353,7 @@ window.appGuidePages = {
   // panel sat on top of the Save button. With no key for it, `getCurrentEntry()` returns null on
   // Profile, so the widget hides its toggle and closes — nothing covers the form.
   // LEGAL LIBRARY (fleet standard 2026-12-15, kanban t_229ffb56): the guide's "?" must not vanish.
-  legal:        { title: "Legal Library", desc: "Your account's legal text, stored once \u2014 campaign rules, privacy policy and SMS & voice terms, each with the acknowledgement line shown beside an opt-in consent. Every campaign inherits these defaults; a campaign only carries its own copy when you override it there, and editing a default updates every campaign still pointing at it.", actions: ["Edit a document and press Save \u2014 every campaign using the account default shows the new text at once", "Fill in the acknowledgement line shown beside the opt-in consent", "Press View to read the text in a pop-up (a plain link to the shared legal page on admin/portfolio accounts)"] },
+  legal:        { title: "Legal Library", desc: "Your account's legal text, stored once \u2014 campaign rules, privacy policy, SMS & voice terms, affiliate disclosure, GDPR notice and cookie/consent settings, each with the acknowledgement line shown beside an opt-in consent. Cookie & consent settings also carry the banner text, consent categories, retention/erasure wording and the DPO/privacy contact as structured fields. Every campaign inherits these defaults; a campaign only carries its own copy when you override it there, and editing a default updates every campaign still pointing at it.", actions: ["Edit a document and press Save \u2014 every campaign using the account default shows the new text at once", "Fill in the acknowledgement line shown beside the opt-in consent", "Fill in the cookie-consent settings (banner text, categories, retention/erasure wording, DPO/contact)", "Press View to read the text in a pop-up (a plain link to the shared legal page on admin/portfolio accounts)"] },
 };
 </script>
 <script src="/inline-guide-widget.js?v=20261106a"></script>
@@ -379,8 +380,10 @@ import { DoNotMail } from './modules/do-not-mail.min.js';
 import { ApiKeys } from './modules/api-keys.min.js';
 import { VoiceAi } from './modules/voice-ai.min.js';
 import { Roi } from './modules/roi.min.js';
-// Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56).
+// Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56 + t_7869cb8e).
 import { Legal } from './modules/legal.min.js';
+// Library sub-tab: per-account Export Templates (console half of /api/v1/export-templates, t_7869cb8e).
+import { ExportTemplates } from './modules/export-templates.min.js';
 import { Billing } from './modules/billing.min.js';
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
@@ -645,12 +648,16 @@ const App = () => {
   const mode = (isAdmin && S.consoleMode === 'admin') ? 'admin' : 'workspace';
   const go = (id) => { S.view = id; renderApp(); try { window.scrollTo(0, 0); } catch (e) {} };
   const openAdminView = (id) => { window.location.href = 'https://admin.missedcallrespondr.com/?view=' + encodeURIComponent(id); };
-  // LIBRARY — the top-level section (fleet standard 2026-12-15, kanban t_229ffb56). Tabs are
-  // PER-APP: this product keeps its legal texts (Legal) and its saved message templates
-  // (Templates). It has no rewards module and no workbook/skill vault, so no such tab exists.
+  // LIBRARY — the top-level section (fleet standard 2026-12-15, kanban t_229ffb56 + t_7869cb8e).
+  // Tabs are PER-APP and only for stores THIS account owns: Legal (legal_documents), Message
+  // Templates (message_templates, the existing Templates screen) and Export Templates
+  // (export_templates). No rewards module and no workbook/skill vault, so no such tab exists;
+  // Email Templates is NOT here — `email_templates` has no tenant_id (platform-wide mail wording,
+  // admin-only at /api/v1/email-templates), so it cannot be an account library tab.
   const libraryTabs = [
     { id: 'legal', label: 'Legal', icon: '⚖️' },
-    { id: 'templates', label: 'Templates', icon: '📋' }
+    { id: 'templates', label: 'Message Templates', icon: '📋' },
+    { id: 'export-templates', label: 'Export Templates', icon: '📤' }
   ];
   const userMenu = [
     { id: 'sec-overview', label: 'Overview (daily)', items: [
@@ -703,9 +710,9 @@ const App = () => {
       { id: 'leads', label: 'Leads', icon: '🎯' },
       { id: 'deals', label: 'Deals', icon: '💰' }
     ] },
-    // MissedCall Respondr ships NO loyalty / rewards module (no points, tiers or reward routes).
-    // The pillar stays visible and says so, rather than pretending with a dead entry.
-    { id: 'pil-loyalty', label: 'Loyalty & Rewards', items: [], note: 'Not used by MissedCall Respondr — this app has no loyalty or rewards module.' },
+    // MissedCall Respondr ships NO loyalty / rewards module, so there is NO 'Loyalty & Rewards'
+    // pillar here (David 2026-12-15, bus seq 6119: a pillar an app has no modules for must not
+    // appear at all — no empty accordion, no explanatory note).
     { id: 'pil-audience', label: 'Audience & Comms', items: [
       { id: 'contacts', label: 'Contacts', icon: '👥' },
       { id: 'lists', label: 'Lists', icon: '📇' },
@@ -738,7 +745,7 @@ const App = () => {
       { id: 'legal', label: 'Legal', icon: '⚖️', local: true }
     ] }
   ];
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   const activePillar = adminPillars.filter(p => p.items.some(it => it.id === S.view))[0];

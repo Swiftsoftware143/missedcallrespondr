@@ -27,16 +27,21 @@ The console sidebar is a **mode switcher**, not a stacked list.
   both modes; a regular account never sees the toggle, and every operator-only API route still
   answers `403 Platform admin role required` to a non-admin.
 - **User menu:** a flat list in four labelled sections — *Overview (daily)* (Overview, Calls,
-  Messages, Inbox, Follow-ups, Calendar, Tickets), *Library* (tabs: **Legal**, **Templates**),
+  Messages, Inbox, Follow-ups, Calendar, Tickets), *Library* (tabs: **Legal**, **Message Templates**,
+  **Export Templates**),
   *Workspace & Brand* (Phone Numbers, Response Rules, Business setup, Contacts, Lists, Voice AI,
   Email Branding, Do Not Mail, Your team, Workspaces, Integration Center), *Developer & Account*
-  (API Keys, MCP, ROI, Plan & Billing). No accordion. LIBRARY's tabs are per-app: this product keeps
-  Legal and Templates only (no rewards module, no workbook/skill vault).
-- **Admin menu:** an accordion of seven pillars — Overview & Ops; Campaigns & Engagement; Loyalty &
-  Rewards; Audience & Comms; Tenants & Billing; System & Support; **Library** (Legal). Each screen appears exactly once.
+  (API Keys, MCP, ROI, Plan & Billing). No accordion. LIBRARY's tabs are per-app and only for stores
+  the account owns: Legal (`legal_documents`), Message Templates (the existing Templates screen,
+  `message_templates`) and Export Templates (`export_templates`, the console half of
+  `/api/v1/export-templates`). No rewards module and no workbook/skill vault, so no such tab exists;
+  Email Templates is NOT a Library tab (`email_templates` has no `tenant_id` — platform-wide mail
+  wording, admin-only in the operator console).
+- **Admin menu:** an accordion of six groups — Overview & Ops; Campaigns & Engagement;
+  Audience & Comms; Tenants & Billing; System & Support; **Library** (Legal). Each screen appears exactly once.
   Groups are collapsed by default and the group holding the current screen opens itself.
-  *Loyalty & Rewards* carries no entries: MissedCall Respondr has no loyalty/rewards module, and the
-  pillar says so rather than showing a dead link.
+  There is NO *Loyalty & Rewards* pillar: MissedCall Respondr has no loyalty/rewards module, and a
+  pillar an app has no modules for must not appear at all (no empty accordion, no note).
 - **Profile** lives in the **avatar menu** (click the operator's name under the sidebar → My
   Account), never in the nav.
 - Clicking any menu entry **scrolls the page to the top**.
@@ -61,15 +66,20 @@ category, signup_url) — the grid picks it up on the next load with no frontend
 ## Legal Library — store once, inherit, override per item (fleet standard 2026-12-15)
 
 Each account stores its legal text **once** in the customer console under the top-level
-**Library → Legal** tab (**Library**'s tabs are per-app: *Legal* and *Templates* here — no rewards
-module, no workbook/skill vault): **campaign rules**, **privacy policy** (the SMS privacy notice,
-carrying the 10DLC verbatim sentence), **SMS & voice terms** and the **affiliate disclosure** (this
-app has an affiliate attribution system), each with the **acknowledgement line** shown beside an
-opt-in consent. Every account starts with editable sample legal text — never a blank page.
-Table `legal_documents` (migration `000112_legal_library.sql`), one row per
-`(tenant_id, doc_key)`; `doc_key` is free text so a new document kind is a row, not a migration.
-Missing shipped kinds are seeded into the account's own rows (`ON CONFLICT DO NOTHING`) on first
-read, so an account's own edits are never overwritten.
+**Library → Legal** tab (**Library**'s tabs are per-app: *Legal*, *Message Templates* and *Export
+Templates* here — no rewards module, no workbook/skill vault): **campaign rules**, **privacy policy**
+(the SMS privacy notice, carrying the 10DLC verbatim sentence), **SMS & voice terms**
+(`sms_voice_terms`), the **affiliate disclosure** (this app has an affiliate attribution system),
+the **GDPR notice** (`gdpr`) and the **cookie-consent settings** (`cookie_settings` — banner text,
+consent categories, retention/erasure wording and the DPO/privacy contact as structured fields in
+the row's `meta` jsonb), each with the **acknowledgement line** shown beside an opt-in consent.
+`doc_key` is free text, so a new document kind is a row, never an enum migration. Every account
+starts with editable sample legal text — never a blank page.
+Table `legal_documents` (migrations `000112_legal_library.sql` + `000113_legal_library_gdpr_cookie_settings.sql`:
+`meta` jsonb and the seeded `sms_terms` → `sms_voice_terms` rename; the per-campaign override COLUMN
+keeps its name `legal_override_sms_terms`), one row per
+`(tenant_id, doc_key)`. Missing shipped kinds are seeded into the account's own rows
+(`ON CONFLICT DO NOTHING`) on first read, so an account's own edits are never overwritten.
 
 - **Plumbing — one resolver, every consumer, no redeploy.** Editing the account default changes
   every surface that reads it live: the campaign editor (`resolved`), the SMS first-message footer
@@ -101,6 +111,11 @@ read, so an account's own edits are never overwritten.
 - **MCP.** `missedcall_list_legal_library`, `missedcall_get_legal_document`,
   `missedcall_set_legal_document`, `missedcall_set_campaign_legal_override`.
 - **Guides.** Customer: `www-app/guide.html` → *Legal Library*; admin: `www-admin/admin-guide.html`.
+- **Export Templates Library tab.** `Library → Export Templates` is the console half of this
+  account's `export_templates` store (`name`, `entity`, `format`, `columns` jsonb array):
+  `GET|POST /api/v1/export-templates`, `GET|PUT|DELETE /api/v1/export-templates/:id`. Export
+  Templates and Message Templates are per-account; Email Templates is platform-wide and stays in
+  the operator console.
 
 ## Email Templates
 

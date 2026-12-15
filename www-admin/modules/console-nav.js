@@ -30,8 +30,8 @@ export const ADMIN_PILLARS = [
     { id: 'leads', label: 'Leads', icon: '🎯' },
     { id: 'deals', label: 'Deals', icon: '💰' }
   ] },
-  { id: 'pil-loyalty', label: 'Loyalty & Rewards', items: [],
-    note: 'Not used by MissedCall Respondr — this app has no loyalty or rewards module.' },
+  // No 'Loyalty & Rewards' pillar: MissedCall Respondr ships no loyalty/rewards module, and a
+  // pillar an app has no modules for must not appear at all (David 2026-12-15, bus seq 6119).
   { id: 'pil-audience', label: 'Audience & Comms', items: [
     { id: 'contacts', label: 'Contacts', icon: '👥' },
     { id: 'lists', label: 'Lists', icon: '📇' },

@@ -632,7 +632,7 @@ pub fn prepare_body(
 }
 
 /// [`prepare_body`] with the account's resolved acknowledgement line from the Legal Library
-/// (`legal_documents.ack_line`, doc key `sms_terms` first; see
+/// (`legal_documents.ack_line`, doc key `sms_voice_terms` first; see
 /// `handlers::legal_handler::sms_ack_line`). The first message carries the ACCOUNT's own
 /// acknowledgement sentence when one is set, instead of the app-wide default footer; an
 /// acknowledgement that does not carry the STOP instruction still gets the compliance STOP footer

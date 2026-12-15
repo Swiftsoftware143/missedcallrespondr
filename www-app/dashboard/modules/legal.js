@@ -1,15 +1,30 @@
 // legal.js — the Legal Library screen of the MissedCall Respondr customer console.
 //
-// Fleet standard 2026-12-15 (kanban t_229ffb56): the ACCOUNT stores its legal text ONCE here —
-// campaign rules, privacy policy, SMS & voice terms, each with the acknowledgement line shown
-// beside a consent control. Every campaign inherits these defaults (nothing is copy-pasted), and
-// editing a default updates every campaign that still points at it. A per-campaign override is
-// edited on the campaign itself (admin console → Campaigns → Edit → Legal text).
+// Fleet standard 2026-12-15 (kanban t_229ffb56; CEO approval bus seq 6140, kanban t_7869cb8e): the
+// ACCOUNT stores its legal text ONCE here — campaign rules, privacy policy, SMS & voice terms,
+// affiliate disclosure, GDPR notice and cookie/consent settings, each with the acknowledgement
+// line shown beside a consent control. Every campaign inherits these defaults (nothing is
+// copy-pasted), and editing a default updates every campaign that still points at it. A
+// per-campaign override is edited on the campaign itself (admin console → Campaigns → Edit →
+// Legal text).
+//
+// `cookie_settings` carries structured SETTINGS as well as the prose: banner text, consent
+// categories, retention wording, erasure wording and the DPO/privacy contact (`meta` on the row).
 //
 // Presentation: admin and portfolio accounts get a plain LINK to the ONE shared legal page per
 // document kind (`/legal/<doc_key>?account=<slug>`); every other account reads the same text in a
 // POP-UP at the point of use. The server decides which, and this screen just renders it.
 import { html, API, viewState, renderApp } from './core.js';
+
+// Structured settings for `cookie_settings` (CEO approval bus seq 6140). Stored in `meta` on the
+// document row; the prose body stays the full notice text shown on the shared page / pop-up.
+const COOKIE_FIELDS = [
+  { k: 'banner_text', label: 'Banner text', rows: 3 },
+  { k: 'categories', label: 'Consent categories (e.g. Essential; Analytics; Marketing)', rows: 2 },
+  { k: 'retention_wording', label: 'Retention wording', rows: 2 },
+  { k: 'erasure_wording', label: 'Erasure wording', rows: 2 },
+  { k: 'dpo_contact', label: 'DPO / privacy contact', rows: 1 },
+];
 
 const Legal = () => {
   const st = viewState('legal', {
@@ -23,6 +38,7 @@ const Legal = () => {
         title: d.title || '',
         body: d.body || '',
         ack_line: d.ack_line || '',
+        meta: (d.meta && typeof d.meta === 'object' && !Array.isArray(d.meta)) ? Object.assign({}, d.meta) : {},
       };
     });
   };
@@ -44,17 +60,23 @@ const Legal = () => {
   };
   if (!st.loaded) { st.loaded = true; load(); }
 
-  const draftOf = (d) => st.drafts[d.doc_key] || (st.drafts[d.doc_key] = { title: d.title || '', body: d.body || '', ack_line: d.ack_line || '' });
+  const draftOf = (d) => st.drafts[d.doc_key] || (st.drafts[d.doc_key] = { title: d.title || '', body: d.body || '', ack_line: d.ack_line || '', meta: Object.assign({}, d.meta || {}) });
 
   const save = async (d) => {
     const f = draftOf(d);
     st.busy = true; st.error = null; st.notice = null; renderApp();
     try {
-      await API.put('/legal-library/' + encodeURIComponent(d.doc_key), {
+      const payload = {
         title: (f.title || '').trim(),
         body: f.body || '',
         ack_line: (f.ack_line || '').trim(),
-      });
+      };
+      // Structured cookie-consent settings ride in `meta`; other documents stay prose-only.
+      if (d.doc_key === 'cookie_settings') {
+        payload.meta = {};
+        COOKIE_FIELDS.forEach(x => { payload.meta[x.k] = (f.meta && f.meta[x.k]) || ''; });
+      }
+      await API.put('/legal-library/' + encodeURIComponent(d.doc_key), payload);
       st.notice = d.label + ' saved — every campaign that still uses the account default shows this text now.';
       await load();
     } catch (e) {
@@ -97,7 +119,14 @@ const Legal = () => {
         <div class="grid grid-cols-1 gap-2">
           <div><label class="text-xs font-medium block mb-1" for=${'legal-title-' + d.doc_key}>Title</label>
             <input class="input" id=${'legal-title-' + d.doc_key} value=${f.title || ''} placeholder=${d.label} onInput=${e => { f.title = e.target.value; }} /></div>
-          <div><label class="text-xs font-medium block mb-1" for=${'legal-body-' + d.doc_key}>Legal text</label>
+          ${d.doc_key === 'cookie_settings' && html`<div id="legal-meta-cookie_settings" class="grid grid-cols-1 gap-2">
+            <p class="text-xs text-gray-500">Cookie-consent settings — banner text, consent categories, retention/erasure wording and the DPO/privacy contact.</p>
+            ${COOKIE_FIELDS.map(cf => html`<div>
+              <label class="text-xs font-medium block mb-1" for=${'legal-meta-' + cf.k}>${cf.label}</label>
+              <textarea class="input" id=${'legal-meta-' + cf.k} rows=${cf.rows} value=${(f.meta && f.meta[cf.k]) || ''} onInput=${e => { if (!f.meta) f.meta = {}; f.meta[cf.k] = e.target.value; }}></textarea>
+            </div>`)}
+          </div>`}
+          <div><label class="text-xs font-medium block mb-1" for=${'legal-body-' + d.doc_key}>${d.doc_key === 'cookie_settings' ? 'Full consent notice text (shown on the shared page / pop-up)' : 'Legal text'}</label>
             <textarea class="input" id=${'legal-body-' + d.doc_key} rows="5" value=${f.body || ''} placeholder="Paste your ${d.label} text here — stored once for the whole account." onInput=${e => { f.body = e.target.value; }}></textarea></div>
           <div><label class="text-xs font-medium block mb-1" for=${'legal-ack-' + d.doc_key}>Acknowledgement line (shown beside the opt-in consent)</label>
             <input class="input" id=${'legal-ack-' + d.doc_key} value=${f.ack_line || ''} placeholder="e.g. By checking this box you agree to receive texts about your enquiry. Reply STOP to opt out." maxlength="500" onInput=${e => { f.ack_line = e.target.value; }} /></div>

@@ -1258,7 +1258,7 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         .route_service("/mcp", Arc::clone(&mcp).router())
         // The ONE shared legal page per document kind (fleet standard 2026-12-15, kanban
         // t_229ffb56) — `/legal/privacy_policy?account=<slug>`, `/legal/campaign_rules?...`,
-        // `/legal/sms_terms?...`. Outside `/api/v1`, so the credential boundary never sees it
+        // `/legal/sms_voice_terms?...`. Outside `/api/v1`, so the credential boundary never sees it
         // (`is_guarded_path` is false) and the handler takes the SERVICE DB scope itself. Admin
         // and portfolio accounts get a plain link to this page; every other account reads the same
         // text in a pop-up at the point of use. One page per DOC KIND — never per campaign.
