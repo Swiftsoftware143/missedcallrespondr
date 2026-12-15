@@ -333,16 +333,24 @@ html[data-theme="dark"] code{color:#fda4af}
       connector, insert the row (key, name, description, category, signup_url) &mdash; the grid picks
       it up on the next load.</li>
     <li><strong>Legal Library (fleet standard 2026-12-15).</strong> The account's legal text is stored
-      ONCE, in the customer console at <em>Workspace &amp; Brand &rarr; Legal Library</em>: campaign
-      rules, privacy policy, SMS &amp; voice terms, each with the acknowledgement line shown beside
-      an opt-in consent. Every campaign inherits these defaults (nothing is copied into a campaign);
+      ONCE, in the customer console under the top-level <em>Library</em> section at <em>Library &rarr;
+      Legal</em> (Library's tabs are per-app: <em>Legal</em> and <em>Templates</em> here; the Admin
+      menu has the same <em>Library</em> group): campaign rules, privacy policy (the SMS privacy
+      notice, carrying the 10DLC verbatim sentence), SMS &amp; voice terms and the affiliate
+      disclosure (this app has an affiliate attribution system), each with the acknowledgement line
+      shown beside an opt-in consent. Every account starts with editable sample text, never a blank
+      page. Every campaign inherits these defaults (nothing is copied into a campaign);
       the Campaigns editor shows the inherited text read-only and offers <em>Override for this
       item</em> &mdash; the override box starts empty, and <em>Remove override</em> returns the
       campaign to the account default. Editing a default updates every campaign still pointing at
-      it. Admin and portfolio accounts get a plain link to ONE shared legal page per document kind
+      it, and every consumer that reads it live (no redeploy): the SMS first-message footer and SMS
+      Compliance screen (the SMS ack line), the legal footer on every email and the email preview
+      (Privacy Policy title + its shared page link). Admin and portfolio accounts get a plain link to
+      ONE shared legal page per document kind
       (<code>/legal/&lt;doc_key&gt;?account=&lt;slug&gt;</code>: <code>campaign_rules</code>,
-      <code>privacy_policy</code>, <code>sms_terms</code>); every other account reads the same text
-      in a pop-up at the point of use. API: <code>GET /api/v1/legal-library</code>,
+      <code>privacy_policy</code>, <code>sms_terms</code>, <code>affiliate_disclosure</code>); every
+      other account reads the same text in a pop-up at the point of use. API:
+      <code>GET /api/v1/legal-library</code>,
       <code>GET /api/v1/legal-library/resolved[?campaign_id=]</code>,
       <code>PUT /api/v1/legal-library/:doc_key</code>,
       <code>PUT|DELETE /api/v1/campaigns/:id/legal-override/:doc_key</code>; anonymous read

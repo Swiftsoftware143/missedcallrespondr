@@ -628,6 +628,21 @@ pub fn prepare_body(
     business_name: &str,
     first_message: bool,
 ) -> Result<PreparedBody, AppError> {
+    prepare_body_with_ack(raw, business_name, first_message, None)
+}
+
+/// [`prepare_body`] with the account's resolved acknowledgement line from the Legal Library
+/// (`legal_documents.ack_line`, doc key `sms_terms` first; see
+/// `handlers::legal_handler::sms_ack_line`). The first message carries the ACCOUNT's own
+/// acknowledgement sentence when one is set, instead of the app-wide default footer; an
+/// acknowledgement that does not carry the STOP instruction still gets the compliance STOP footer
+/// appended so the carrier rule can never be lost to a legal-text edit.
+pub fn prepare_body_with_ack(
+    raw: &str,
+    business_name: &str,
+    first_message: bool,
+    ack_line: Option<&str>,
+) -> Result<PreparedBody, AppError> {
     screen_copy(raw)?;
     let mut body = raw.trim().to_string();
     let mut business_name_added = false;
@@ -644,8 +659,17 @@ pub fn prepare_body(
         business_name_added = true;
     }
     let mut footer_added = false;
-    if first_message && !has_stop_footer(&body) {
-        body = format!("{} {}", body, STOP_FOOTER);
+    let footer = ack_line
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(STOP_FOOTER);
+    if first_message && !has_stop_footer(&body) && !body.contains(footer) {
+        let mut add = footer.to_string();
+        if !add.to_uppercase().contains("STOP") {
+            add.push(' ');
+            add.push_str(STOP_FOOTER);
+        }
+        body = format!("{} {}", body, add);
         footer_added = true;
     }
     Ok(PreparedBody {
@@ -952,8 +976,12 @@ pub async fn send_gate(
         });
     }
 
-    // 4. the copy rules
-    let prepared = match prepare_body(&raw_body, &business, first_message) {
+    // 4. the copy rules — the account's own acknowledgement line (Legal Library) is the footer on
+    //    a first message; the resolver reads the account default live, so editing it in the
+    //    console changes the next text with no redeploy.
+    let ack = crate::handlers::legal_handler::sms_ack_line(pool, tenant_id).await;
+    let prepared = match prepare_body_with_ack(&raw_body, &business, first_message, ack.as_deref())
+    {
         Ok(p) => p,
         Err(e) => {
             enqueue(

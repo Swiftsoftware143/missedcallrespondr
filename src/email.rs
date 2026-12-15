@@ -872,6 +872,32 @@ pub async fn render_branding_preview(
     let branded = stored.is_some();
     let effective = stored.unwrap_or_else(app_default_branding);
     let (text_out, html_out) = apply_branding(Some(&effective), &text, &html);
+    // Same legal footer the send path adds (fleet standard 2026-12-15) — read live from the
+    // account's Legal Library, so this preview shows the text a recipient would actually receive.
+    let (text_out, html_out) = match crate::handlers::legal_handler::email_legal_footer(
+        pool,
+        tenant_id,
+        crate::branding::APP_URL,
+    )
+    .await
+    {
+        Some((title, url)) => {
+            let t_html = title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let u_html = url.replace('&', "&amp;").replace('"', "&quot;");
+            let h = if html_out.trim().is_empty() {
+                html_out.clone()
+            } else {
+                format!(
+                    "{html_out}\n<p style=\"font-size:13px;color:#6b7280;text-align:center\"><a href=\"{u_html}\">{t_html}</a></p>"
+                )
+            };
+            (format!("{text_out}\n\n{title}: {url}\n"), h)
+        }
+        None => (text_out, html_out),
+    };
     RenderedPreview {
         subject,
         html: html_out,
@@ -1561,6 +1587,33 @@ async fn send_email_request(
         (t.unwrap_or_default(), h.unwrap_or_default())
     } else {
         (text_body, html_body)
+    };
+    // The account's legal footer (fleet standard 2026-12-15): the resolved privacy policy TITLE
+    // and the ONE shared legal page link for that account, read live from the Legal Library, so
+    // editing the account default changes every mail's footer with no redeploy.
+    let (text_body, html_body) = match crate::handlers::legal_handler::email_legal_footer(
+        pool,
+        tenant_id,
+        crate::branding::APP_URL,
+    )
+    .await
+    {
+        Some((title, url)) => {
+            let t_html = title
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let u_html = url.replace('&', "&amp;").replace('"', "&quot;");
+            let h = if html_body.trim().is_empty() {
+                html_body.clone()
+            } else {
+                format!(
+                        "{html_body}\n<p style=\"font-size:13px;color:#6b7280;text-align:center\"><a href=\"{u_html}\">{t_html}</a></p>"
+                    )
+            };
+            (format!("{text_body}\n\n{title}: {url}\n"), h)
+        }
+        None => (text_body, html_body),
     };
 
     let cfg = email_provider::resolve(pool).await.ok_or_else(|| {

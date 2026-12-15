@@ -645,6 +645,13 @@ const App = () => {
   const mode = (isAdmin && S.consoleMode === 'admin') ? 'admin' : 'workspace';
   const go = (id) => { S.view = id; renderApp(); try { window.scrollTo(0, 0); } catch (e) {} };
   const openAdminView = (id) => { window.location.href = 'https://admin.missedcallrespondr.com/?view=' + encodeURIComponent(id); };
+  // LIBRARY — the top-level section (fleet standard 2026-12-15, kanban t_229ffb56). Tabs are
+  // PER-APP: this product keeps its legal texts (Legal) and its saved message templates
+  // (Templates). It has no rewards module and no workbook/skill vault, so no such tab exists.
+  const libraryTabs = [
+    { id: 'legal', label: 'Legal', icon: '⚖️' },
+    { id: 'templates', label: 'Templates', icon: '📋' }
+  ];
   const userMenu = [
     { id: 'sec-overview', label: 'Overview (daily)', items: [
       { id: 'overview', label: 'Overview', icon: '📊' },
@@ -655,20 +662,18 @@ const App = () => {
       { id: 'calendar', label: 'Calendar', icon: '📅' },
       { id: 'tickets', label: 'Tickets', icon: '🎫' }
     ] },
+    { id: 'sec-library', label: 'Library', items: libraryTabs },
     { id: 'sec-workspace', label: 'Workspace & Brand', items: [
       // Business setup (card t_62537e2a): the onboarding questionnaire, driven entirely by the
       // version the admin published. No question is hard-coded in this app.
       { id: 'phoneNumbers', label: 'Phone Numbers', icon: '📱' },
       { id: 'rules', label: 'Response Rules', icon: '⚙️' },
       { id: 'onboarding', label: 'Business setup', icon: '📝' },
-      { id: 'templates', label: 'Templates', icon: '📋' },
       { id: 'contacts', label: 'Contacts', icon: '👥' },
       { id: 'lists', label: 'Lists', icon: '🗂️' },
       { id: 'voiceai', label: 'Voice AI', icon: '🗣️' },
       { id: 'branding', label: 'Email Branding', icon: '🎨' },
       { id: 'donotmail', label: 'Do Not Mail', icon: '🚫' },
-      // Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56).
-      { id: 'legal', label: 'Legal Library', icon: '⚖️' },
       { id: 'team', label: 'Your team', icon: '🤝' },
       { id: 'workspaces', label: 'Workspaces', icon: '🗂️' },
       { id: 'integrations', label: 'Integration Center', icon: '🔗' }
@@ -726,6 +731,11 @@ const App = () => {
       { id: 'api-keys', label: 'API Keys', icon: '🔑' },
       { id: 'mcp', label: 'MCP', icon: '🔌' },
       { id: 'portfolio', label: 'Portfolio', icon: '🏢' }
+    ] },
+    // LIBRARY — top-level group with LEGAL as a tab (fleet standard 2026-12-15). `local: true`
+    // means the entry opens a view in THIS console (not the operator console).
+    { id: 'pil-library', label: 'Library', items: [
+      { id: 'legal', label: 'Legal', icon: '⚖️', local: true }
     ] }
   ];
   const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
@@ -757,7 +767,7 @@ const App = () => {
           </button>
           ${pillarOpen(p) && html`<div class="acc-body">
             ${p.items.length === 0 ? html`<div class="acc-note">${p.note || 'Nothing here yet.'}</div>`
-              : p.items.map(n => html`<button type="button" class="nav-item" onClick=${() => openAdminView(n.id)}><span aria-hidden="true">${n.icon}</span><span class="nav-txt">${n.label}</span></button>`)}
+              : p.items.map(n => html`<button type="button" class="nav-item" onClick=${() => (n.local ? go(n.id) : openAdminView(n.id))}><span aria-hidden="true">${n.icon}</span><span class="nav-txt">${n.label}</span></button>`)}
           </div>`}
         </div>`)}
       </nav>
@@ -801,6 +811,9 @@ const App = () => {
       ${(API.user && API.user.business_domain === '' && S.view !== 'profile' && !impTenant) && html`<div class="imp-banner" id="business-domain-banner">
         <span>Your <b>business domain</b> is missing — add your business website address on <b>Profile → Business domain</b>.</span>
         <button id="business-domain-banner-go" type="button" onClick=${() => { S.view = 'profile'; renderApp(); }}>Add business domain</button>
+      </div>`}
+      ${libraryTabs.some(t => t.id === S.view) && html`<div id="library-tabs" class="seg" role="tablist" aria-label="Library tabs" style="margin-bottom:14px">
+        ${libraryTabs.map(t => html`<button type="button" id=${'library-tab-' + t.id} role="tab" data-tab=${t.id} aria-selected=${S.view === t.id} class=${'seg-btn ' + (S.view === t.id ? 'active' : '')} onClick=${() => go(t.id)}><span aria-hidden="true">${t.icon}</span> ${t.label}</button>`)}
       </div>`}
       <${CurrentView} />
     </div>

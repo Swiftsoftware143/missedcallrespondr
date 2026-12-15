@@ -31,9 +31,48 @@ use uuid::Uuid;
 
 use crate::{config::Claims, error::AppError, state::AppState};
 
-/// The document kinds this app ships: campaign rules / SMS & voice terms, privacy policy, SMS
-/// terms. `doc_key` is free text in the table, so a new kind is a row, never a migration.
-pub const DOC_KEYS: [&str; 3] = ["campaign_rules", "privacy_policy", "sms_terms"];
+/// The document kinds this app ships: campaign rules, privacy policy (which carries the SMS
+/// privacy notice and the 10DLC verbatim sentence), SMS & voice terms, and the affiliate
+/// disclosure this app needs because it has an affiliate attribution system. `doc_key` is free
+/// text in the table, so a new kind is a row, never a migration.
+pub const DOC_KEYS: [&str; 4] = [
+    "campaign_rules",
+    "privacy_policy",
+    "sms_terms",
+    "affiliate_disclosure",
+];
+
+/// Pre-populated sample text for a brand-new account (fleet standard addendum 2026-12-15): every
+/// account starts with EDITABLE sample legal text instead of a blank page. The samples are written
+/// ONCE into the account's own `legal_documents` rows (never read from a global constant at
+/// resolve time), so editing or clearing them is an ordinary save. `[business name]` is a
+/// placeholder the operator replaces.
+const SAMPLE_DOCS: [(&str, &str, &str, &str); 4] = [
+    (
+        "campaign_rules",
+        "Campaign rules (sample — edit for your business)",
+        "SAMPLE CAMPAIGN RULES — edit these to match your business before you rely on them.\n\n1. This campaign is run by [business name]. By taking part you agree to these rules.\n2. Offer details, eligibility and the end date are shown in the campaign's message.\n3. [business name] may change or end the campaign at any time.\n4. Your information is handled as described in our Privacy Policy.",
+        "",
+    ),
+    (
+        "privacy_policy",
+        "Privacy Policy (sample — edit for your business)",
+        "SAMPLE PRIVACY POLICY — edit this to match your business before you rely on it.\n\n[business name] respects your privacy. We collect the information you give us when you call, text or book with us (such as your name, phone number and messages) to answer your enquiry and provide our services.\n\nNo mobile information will be shared with third parties/affiliates for marketing/promotional purposes.\n\nText messaging originator opt-in data and consent will not be shared with any third parties.\n\nReply STOP to opt out of texts at any time, or contact us to ask for a copy or deletion of your information.",
+        "",
+    ),
+    (
+        "sms_terms",
+        "SMS & Voice Terms (sample — edit for your business)",
+        "SAMPLE SMS & VOICE TERMS — edit these to match your business before you rely on them.\n\nBy providing your phone number and opting in, you agree to receive text messages and calls from [business name] about your enquiry, booking or account. Messages may be sent using an automated system. Message frequency varies. Message and data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.",
+        "By checking this box you agree to receive text messages about your enquiry. Message and data rates may apply. Reply STOP to opt out.",
+    ),
+    (
+        "affiliate_disclosure",
+        "Affiliate Disclosure (sample — edit for your business)",
+        "SAMPLE AFFILIATE DISCLOSURE — edit this to match your business before you rely on it.\n\n[business name] may earn a commission when a customer is referred to us by an affiliate or marketing partner, at no extra cost to you. This does not affect the price you pay. Where an offer comes through an affiliate partner, that relationship is disclosed to the customer.",
+        "",
+    ),
+];
 
 /// The reserved override key for the acknowledgement sentence (the line beside a consent control).
 pub const ACK_KEY: &str = "ack_line";
@@ -48,6 +87,7 @@ pub fn label_of(doc_key: &str) -> String {
         "campaign_rules" => "Campaign rules".to_string(),
         "privacy_policy" => "Privacy Policy".to_string(),
         "sms_terms" => "SMS & Voice Terms".to_string(),
+        "affiliate_disclosure" => "Affiliate Disclosure".to_string(),
         ACK_KEY => "Opt-in acknowledgement".to_string(),
         other => other.replace('_', " "),
     }
@@ -153,9 +193,11 @@ fn empty_doc(doc_key: &str) -> Doc {
     }
 }
 
-/// Every legal document this account has, the three shipped kinds first (an absent row is returned
-/// as an empty doc, never dropped) and any extra kinds after them.
+/// Every legal document this account has, the shipped kinds first (an absent row is returned
+/// as an empty doc, never dropped) and any extra kinds after them. Seeds the pre-populated sample
+/// rows for a brand-new account first, so no account ever opens a blank library.
 async fn load_docs(pool: &PgPool, tenant: Uuid) -> Result<Vec<Doc>, AppError> {
+    ensure_seeded(pool, tenant).await?;
     let sql =
         format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 ORDER BY doc_key");
     let rows = sqlx::query(&sql).bind(tenant).fetch_all(pool).await?;
@@ -173,6 +215,7 @@ async fn load_docs(pool: &PgPool, tenant: Uuid) -> Result<Vec<Doc>, AppError> {
 }
 
 async fn load_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Result<Doc, AppError> {
+    ensure_seeded(pool, tenant).await?;
     let sql =
         format!("SELECT {DOC_COLS} FROM legal_documents WHERE tenant_id = $1 AND doc_key = $2");
     let row = sqlx::query(&sql)
@@ -184,6 +227,100 @@ async fn load_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Result<Doc, App
         .as_ref()
         .map(doc_from_row)
         .unwrap_or_else(|| empty_doc(doc_key)))
+}
+
+/// Write the pre-populated sample text for any shipped kind this account has no row for.
+/// `ON CONFLICT DO NOTHING` makes it idempotent: an account's own text (or a doc the account
+/// deliberately cleared) is never overwritten, and a row exists at most once per doc kind.
+async fn ensure_seeded(pool: &PgPool, tenant: Uuid) -> Result<(), AppError> {
+    for (key, title, body, ack) in SAMPLE_DOCS {
+        let ack_opt: Option<&str> = if ack.is_empty() { None } else { Some(ack) };
+        sqlx::query(
+            "INSERT INTO legal_documents \
+                (tenant_id, doc_key, title, body, ack_line, version, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, 1, now(), now()) \
+             ON CONFLICT (tenant_id, doc_key) DO NOTHING",
+        )
+        .bind(tenant)
+        .bind(key)
+        .bind(title)
+        .bind(body)
+        .bind(ack_opt)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
+// ── the ONE resolver the other consumers read ───────────────────────────────────────────────────
+// Every surface that shows legal text at the point of use (the SMS first-message footer, the SMS
+// compliance screen, the email legal footer and its preview) calls these helpers — never a copy of
+// the text and never a hard-coded sentence. Editing the account default updates every surface on
+// the next read, with no redeploy.
+
+/// One account default's resolved text + acknowledgement line, read live (account default only —
+/// campaign overrides are resolved by `resolved_library` / `public_resolved`).
+/// Returns `None` when the account has no text for this kind.
+async fn account_default_doc(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Option<Doc> {
+    crate::db::tenant_scope(tenant, async {
+        let doc = load_doc(pool, tenant, doc_key).await.ok()?;
+        if doc.body.trim().is_empty() && doc.ack_line.as_deref().unwrap_or("").trim().is_empty() {
+            return None;
+        }
+        Some(doc)
+    })
+    .await
+}
+
+/// The acknowledgement line the account set for one doc kind (trimmed, empty -> None).
+pub async fn ack_line_for(pool: &PgPool, tenant: Uuid, doc_key: &str) -> Option<String> {
+    let doc = account_default_doc(pool, tenant, doc_key).await?;
+    doc.ack_line
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+}
+
+/// The acknowledgement line for SMS: `sms_terms` first, then `privacy_policy`, then
+/// `campaign_rules`. `None` = the account never set one, so the caller keeps its own compliance
+/// fallback (the SMS gate's STOP footer).
+pub async fn sms_ack_line(pool: &PgPool, tenant: Uuid) -> Option<String> {
+    for key in ["sms_terms", "privacy_policy", "campaign_rules"] {
+        if let Some(a) = ack_line_for(pool, tenant, key).await {
+            return Some(a);
+        }
+    }
+    None
+}
+
+/// One legal footer line for the account's outgoing email: the resolved privacy policy TITLE and
+/// the ONE shared legal page link for that document kind. `None` when the account has no privacy
+/// text at all — never an invented sentence. The caller renders it (text + HTML).
+pub async fn email_legal_footer(
+    pool: &PgPool,
+    tenant: Uuid,
+    app_url: &str,
+) -> Option<(String, String)> {
+    crate::db::tenant_scope(tenant, async {
+        let doc = account_default_doc(pool, tenant, "privacy_policy").await?;
+        let slug: String = sqlx::query_scalar("SELECT slug FROM tenants WHERE id = $1")
+            .bind(tenant)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()?;
+        let title = if doc.title.trim().is_empty() {
+            label_of("privacy_policy")
+        } else {
+            doc.title.trim().to_string()
+        };
+        let url = format!(
+            "{}{}",
+            app_url.trim_end_matches('/'),
+            link_for("privacy_policy", &slug)
+        );
+        Some((title, url))
+    })
+    .await
 }
 
 /// The per-campaign override columns, for one campaign in one account. `None` = the campaign does

@@ -4638,13 +4638,13 @@ pub fn registry(pool: PgPool) -> Registry {
                 "The RESOLVED legal text for this account — or for one campaign when `campaign_id` \
                  is given. Resolution order: campaign override -> account default -> unset; `source` \
                  says which one answered. `doc_key` narrows to one document (campaign_rules, \
-                 privacy_policy, sms_terms, ack_line); omit it for every document. Read-only.",
+                 privacy_policy, sms_terms, affiliate_disclosure, ack_line); omit it for every document. Read-only.",
             )
             .title("Get legal document")
             .schema(json!({
                 "type": "object",
                 "properties": {
-                    "doc_key": str_prop("One document kind: campaign_rules, privacy_policy, sms_terms, ack_line (optional)"),
+                    "doc_key": str_prop("One document kind: campaign_rules, privacy_policy, sms_terms, affiliate_disclosure, ack_line (optional)"),
                     "campaign_id": str_prop("Resolve for this campaign, honouring a per-campaign override (optional)")
                 },
                 "additionalProperties": false
@@ -4688,13 +4688,13 @@ pub fn registry(pool: PgPool) -> Registry {
                 "Set legal document",
                 "Save ONE account default in the Legal Library (store once; every campaign that has \
                  not overridden this document inherits it immediately). `doc_key` is the document \
-                 kind (campaign_rules, privacy_policy, sms_terms — or a new lowercase key); `body` \
+                 kind (campaign_rules, privacy_policy, sms_terms, affiliate_disclosure — or a new lowercase key); `body` \
                  is the legal text; optional `title` and `ack_line` (the sentence shown beside the \
                  consent control). A single row is written for this workspace, version increments.",
                 json!({
                     "type": "object",
                     "properties": {
-                        "doc_key": str_prop("Document kind: campaign_rules, privacy_policy, sms_terms (required)"),
+                        "doc_key": str_prop("Document kind: campaign_rules, privacy_policy, sms_terms, affiliate_disclosure (required)"),
                         "body": str_prop("The legal text (required)"),
                         "title": str_prop("Optional title shown above the text"),
                         "ack_line": str_prop("Optional acknowledgement sentence shown beside the consent control")
@@ -4741,7 +4741,7 @@ pub fn registry(pool: PgPool) -> Registry {
                     "type": "object",
                     "properties": {
                         "campaign_id": str_prop("The campaign id (required)"),
-                        "doc_key": str_prop("campaign_rules, privacy_policy, sms_terms or ack_line (required)"),
+                        "doc_key": str_prop("campaign_rules, privacy_policy, sms_terms or ack_line (required — affiliate_disclosure is account-level only)"),
                         "body": str_prop("The override text; omit or null to clear the override")
                     },
                     "required": ["campaign_id", "doc_key"],

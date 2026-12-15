@@ -149,6 +149,14 @@ async fn status_for(state: &AppState, tenant_id: Uuid) -> Result<Json<Value>, Ap
     .bind(tenant_id)
     .fetch_one(&state.pool)
     .await?;
+    // The first-message footer is the account's own acknowledgement line from the Legal Library
+    // when one is set (fleet standard 2026-12-15); the STOP footer is the compliance fallback.
+    // Read live, so editing the account default changes this without a redeploy.
+    let (stop_footer, stop_footer_source) =
+        match crate::handlers::legal_handler::sms_ack_line(&state.pool, tenant_id).await {
+            Some(a) => (a, "legal_library"),
+            None => (sms::STOP_FOOTER.to_string(), "default"),
+        };
     Ok(Json(json!({
         "workspace_id": tenant_id,
         "sms_mode": if reg.may_send() { "live" } else { "simulated" },
@@ -172,7 +180,8 @@ async fn status_for(state: &AppState, tenant_id: Uuid) -> Result<Json<Value>, Ap
         "sender_number": sender,
         "held_count": held,
         "opted_out_count": opted_out,
-        "stop_footer": sms::STOP_FOOTER,
+        "stop_footer": stop_footer,
+        "stop_footer_source": stop_footer_source,
         "privacy_sentence": sms::PRIVACY_SENTENCE,
     })))
 }
@@ -222,7 +231,9 @@ pub async fn get_registration(
         "submitted_at": submitted,
         "last_checked_at": checked,
         "required_privacy_sentence": sms::PRIVACY_SENTENCE,
-        "stop_footer": sms::STOP_FOOTER,
+        "stop_footer": crate::handlers::legal_handler::sms_ack_line(&state.pool, claims.aid)
+            .await
+            .unwrap_or_else(|| sms::STOP_FOOTER.to_string()),
     })))
 }
 

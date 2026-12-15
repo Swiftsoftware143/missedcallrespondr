@@ -26,13 +26,14 @@ The console sidebar is a **mode switcher**, not a stacked list.
   (`admin.missedcallrespondr.com`). Each mode shows only its own menu. Platform administrators see
   both modes; a regular account never sees the toggle, and every operator-only API route still
   answers `403 Platform admin role required` to a non-admin.
-- **User menu:** a flat list in three labelled sections — *Overview (daily)* (Overview, Calls,
-  Messages, Inbox, Follow-ups, Calendar, Tickets), *Workspace & Brand* (Phone Numbers, Response
-  Rules, Business setup, Templates, Contacts, Lists, Voice AI, Email Branding, Do Not Mail, Your
-  team, Workspaces, Integration Center), *Developer & Account* (API Keys, MCP, ROI, Plan &
-  Billing). No accordion.
-- **Admin menu:** an accordion of six pillars — Overview & Ops; Campaigns & Engagement; Loyalty &
-  Rewards; Audience & Comms; Tenants & Billing; System & Support. Each screen appears exactly once.
+- **User menu:** a flat list in four labelled sections — *Overview (daily)* (Overview, Calls,
+  Messages, Inbox, Follow-ups, Calendar, Tickets), *Library* (tabs: **Legal**, **Templates**),
+  *Workspace & Brand* (Phone Numbers, Response Rules, Business setup, Contacts, Lists, Voice AI,
+  Email Branding, Do Not Mail, Your team, Workspaces, Integration Center), *Developer & Account*
+  (API Keys, MCP, ROI, Plan & Billing). No accordion. LIBRARY's tabs are per-app: this product keeps
+  Legal and Templates only (no rewards module, no workbook/skill vault).
+- **Admin menu:** an accordion of seven pillars — Overview & Ops; Campaigns & Engagement; Loyalty &
+  Rewards; Audience & Comms; Tenants & Billing; System & Support; **Library** (Legal). Each screen appears exactly once.
   Groups are collapsed by default and the group holding the current screen opens itself.
   *Loyalty & Rewards* carries no entries: MissedCall Respondr has no loyalty/rewards module, and the
   pillar says so rather than showing a dead link.
@@ -59,11 +60,24 @@ category, signup_url) — the grid picks it up on the next load with no frontend
 
 ## Legal Library — store once, inherit, override per item (fleet standard 2026-12-15)
 
-Each account stores its legal text **once** in the customer console at
-*Workspace & Brand → Legal Library*: **campaign rules**, **privacy policy** and **SMS & voice terms**,
-each with the **acknowledgement line** shown beside an opt-in consent.
+Each account stores its legal text **once** in the customer console under the top-level
+**Library → Legal** tab (**Library**'s tabs are per-app: *Legal* and *Templates* here — no rewards
+module, no workbook/skill vault): **campaign rules**, **privacy policy** (the SMS privacy notice,
+carrying the 10DLC verbatim sentence), **SMS & voice terms** and the **affiliate disclosure** (this
+app has an affiliate attribution system), each with the **acknowledgement line** shown beside an
+opt-in consent. Every account starts with editable sample legal text — never a blank page.
 Table `legal_documents` (migration `000112_legal_library.sql`), one row per
 `(tenant_id, doc_key)`; `doc_key` is free text so a new document kind is a row, not a migration.
+Missing shipped kinds are seeded into the account's own rows (`ON CONFLICT DO NOTHING`) on first
+read, so an account's own edits are never overwritten.
+
+- **Plumbing — one resolver, every consumer, no redeploy.** Editing the account default changes
+  every surface that reads it live: the campaign editor (`resolved`), the SMS first-message footer
+  (`sms::prepare_body_with_ack` reads `legal_handler::sms_ack_line`; a STOP footer is still appended
+  when the ack line lacks STOP), the SMS Compliance screen (`GET /api/v1/sms/status` →
+  `stop_footer` + `stop_footer_source`), the legal footer on every outgoing email and the email
+  preview (`legal_handler::email_legal_footer`: Privacy Policy title + `/legal/privacy_policy` link),
+  plus the shared legal page and public API.
 
 - **Inheritance.** A campaign never carries a copy of the account default. Resolution order is
   `campaign override → account default → unset` (`source` in the API says which answered). Editing the

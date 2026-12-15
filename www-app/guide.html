@@ -870,14 +870,17 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     — and each mode shows only its own menu. A regular account never sees the toggle.
   </p>
   <ul>
-    <li><strong>My Workspace</strong> is a flat menu in three labelled sections: <em>Overview
+    <li><strong>My Workspace</strong> is a flat menu in four labelled sections: <em>Overview
       (daily)</em> (Overview, Calls, Messages, Inbox, Follow-ups, Calendar, Tickets),
-      <em>Workspace &amp; Brand</em> (Phone Numbers, Response Rules, Business setup, Templates, Contacts,
-      Lists, Voice AI, Email Branding, Do Not Mail, Your team, Workspaces, Integration Center) and
-      <em>Developer &amp; Account</em> (API Keys, MCP, ROI, Plan &amp; Billing).</li>
-    <li><strong>Admin</strong> (administrators only) is an accordion of six pillars: <em>Overview &amp;
+      <em>Library</em> (tabs: <em>Legal</em>, <em>Templates</em>), <em>Workspace &amp; Brand</em>
+      (Phone Numbers, Response Rules, Business setup, Contacts, Lists, Voice AI, Email Branding,
+      Do Not Mail, Your team, Workspaces, Integration Center) and <em>Developer &amp; Account</em>
+      (API Keys, MCP, ROI, Plan &amp; Billing). <em>Library</em> is a top-level section with its own
+      tabs — Legal holds the account's legal texts; Templates holds your saved message templates.</li>
+    <li><strong>Admin</strong> (administrators only) is an accordion of seven pillars: <em>Overview &amp;
       Ops</em>, <em>Campaigns &amp; Engagement</em>, <em>Loyalty &amp; Rewards</em>, <em>Audience &amp;
-      Comms</em>, <em>Tenants &amp; Billing</em> and <em>System &amp; Support</em>. Groups start
+      Comms</em>, <em>Tenants &amp; Billing</em>, <em>System &amp; Support</em> and <em>Library</em>
+      (Legal). Groups start
       collapsed and the group holding the screen you are on opens itself; clicking an entry opens that
       screen in the operator console. MissedCall Respondr has no loyalty or rewards module, so that
       pillar says so rather than pointing at a dead link.</li>
@@ -1098,11 +1101,13 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <!-- Settings -->
   <h2 id="legal">Legal Library — your account's legal text, stored once</h2>
   <p>
-    <strong>Workspace &amp; Brand &rarr; Legal Library</strong> is one page for the whole account:
-    <em>Campaign rules</em>, <em>Privacy Policy</em> and <em>SMS &amp; Voice Terms</em>, each with an
+    <strong>Library &rarr; Legal</strong> (a top-level <em>Library</em> section with tabs — Legal and
+    Templates) is one page for the whole account: <em>Campaign rules</em>, <em>Privacy Policy</em>,
+    <em>SMS &amp; Voice Terms</em> and <em>Affiliate Disclosure</em>, each with an
     <em>acknowledgement line</em> (the sentence shown beside an opt-in consent). Write each document
     once and press <strong>Save</strong> — every campaign inherits it, and changing the default
-    updates every campaign that still uses it.
+    updates every campaign that still uses it. Every account starts with editable sample text (not a
+    blank page); replace the <code>[business name]</code> placeholder with your own wording.
   </p>
   <ul>
     <li><strong>Inherited by every campaign.</strong> A new campaign shows your account default with
@@ -1110,6 +1115,11 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
       (Campaigns &rarr; Edit &rarr; <em>Legal text for this campaign</em> &rarr;
       <em>Override for this item</em>). <em>Remove override</em> puts the campaign back on the
       account default.</li>
+    <li><strong>Used everywhere at once (no redeploy).</strong> The Legal tab is the one source every
+      surface reads live: the campaign editor, the SMS first-message footer (your SMS &amp; Voice
+      Terms acknowledgement line), the SMS Compliance screen, the legal footer on every email
+      (your Privacy Policy title and its shared page link) and the email preview. Change a default
+      and every one of them shows the new text on the next read.</li>
     <li><strong>Reading the text.</strong> Press <strong>View</strong> on a document to read it in a
       pop-up right where you are — the text is the resolved one (the campaign's override if it has
       one, otherwise your account default). Admin and portfolio accounts see a plain link to the one
