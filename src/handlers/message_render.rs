@@ -296,19 +296,19 @@ mod tests {
 
     #[test]
     fn legal_tokens_expand_the_resolved_banner() {
-        let mut vars = vars();
-        vars.legal
+        let mut v = vars();
+        v.legal
             .insert("terms".to_string(), "Manual terms text".to_string());
-        vars.legal.insert(
+        v.legal.insert(
             "legal".to_string(),
             "Manual terms text\n\nQ: Why?\nA: Because".to_string(),
         );
         assert_eq!(
-            render_message("Hi {{Caller Name}}. {{terms}}", &vars),
+            render_message("Hi {{Caller Name}}. {{terms}}", &v),
             "Hi Dana Whitfield. Manual terms text"
         );
         assert_eq!(
-            render_message("{{legal}}", &vars),
+            render_message("{{legal}}", &v),
             "Manual terms text\n\nQ: Why?\nA: Because"
         );
         // No resolved text yet: the token stays visible, never silently blank.

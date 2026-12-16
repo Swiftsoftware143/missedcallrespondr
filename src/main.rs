@@ -43,6 +43,7 @@ mod probe_sweep;
 mod module_registry;
 mod personal_api_keys;
 mod private_email;
+mod r2_storage;
 mod routes;
 mod secret_box;
 mod security;
@@ -346,6 +347,7 @@ async fn main() -> anyhow::Result<()> {
         coreswift_url,
         funnelswift_url,
         login_throttle: crate::login_throttle::LoginThrottle::new(),
+        r2: crate::r2_storage::R2::from_env(),
     };
 
     let app = routes::create_router(app_state, mcp_door);
@@ -431,6 +433,7 @@ fn check_routes_mode() {
         funnelswift_url: std::env::var("FUNNELSWIFT_URL")
             .unwrap_or_else(|_| "http://localhost:8080".into()),
         login_throttle: crate::login_throttle::LoginThrottle::new(),
+        r2: crate::r2_storage::R2::from_env(),
     };
 
     let _graph = routes::create_router(app_state, mcp_door);

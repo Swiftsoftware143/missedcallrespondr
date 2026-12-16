@@ -322,7 +322,7 @@ html[data-theme="dark"] code{color:#fda4af}
       Payment Providers, Plan &amp; Pricing.</li>
     <li><strong>System &amp; Support</strong> &mdash; Email Provider, Email Templates, Email Branding,
       Workspaces, Your Team, CoreSwift, API Keys, MCP, Portfolio.</li>
-    <li><strong>Library &amp; Content</strong> &mdash; Legal, Message Templates, Export Templates.</li>
+    <li><strong>Library &amp; Content</strong> &mdash; Legal, Message Templates, Export Templates, Media.</li>
     <li><strong>Loyalty &amp; Rewards</strong> is NOT a pillar: MissedCall Respondr has no loyalty or
       rewards module (no points, tiers, reward routes, or tables), so the pillar was removed entirely
       (David 2026-12-15) &mdash; no empty accordion and no explanatory note.</li>
@@ -749,7 +749,7 @@ html[data-theme="dark"] code{color:#fda4af}
   <h2 id="legal">Legal &mdash; the account's terms and disclosures</h2>
   <p>The <strong>Library &amp; Content</strong> pillar holds every piece of legal text an account must
   show, written once and read everywhere. Its tabs are <strong>Legal</strong>,
-  <strong>Message Templates</strong> and <strong>Export Templates</strong>.</p>
+  <strong>Message Templates</strong>, <strong>Export Templates</strong> and <strong>Media</strong>.</p>
   <p>The <strong>Legal</strong> tab holds one <strong>Terms &amp; Rules</strong> banner per campaign
   type &mdash; <strong>Manual</strong>, <strong>Drip</strong> and <strong>Blast</strong> &mdash; each
   carrying the terms text and the FAQ question-and-answer list together in the same banner. Beside
@@ -771,8 +771,7 @@ html[data-theme="dark"] code{color:#fda4af}
   screen (the SMS ack line), and the legal footer on every email and its preview. Admin and portfolio
   accounts get a plain link to one shared legal page per document kind
   (<code>/legal/&lt;doc_key&gt;?account=&lt;slug&gt;</code>); every other account reads the same text
-  in a pop-up at the point of use. There is no <strong>Media</strong> tab in this app &mdash; MissedCall
-  Respondr is SMS and voice, and no customer image is uploaded.</p>
+  in a pop-up at the point of use.</p>
   <p>API: <code>GET /api/v1/legal-library</code>,
   <code>GET /api/v1/legal-library/resolved[?campaign_id=]</code>,
   <code>PUT /api/v1/legal-library/:doc_key</code>,
@@ -789,6 +788,19 @@ html[data-theme="dark"] code{color:#fda4af}
   Library tab &mdash; <code>email_templates</code> has no <code>tenant_id</code> (platform-wide mail
   wording, admin-only at <code>/api/v1/email-templates</code>) and stays under System &amp; Support in
   the operator console.</p>
+  <p><em>Library &rarr; Media</em> is the per-account MEDIA LIBRARY (kanban t_b143bd0c):
+  table <code>media_assets</code> (migration 000117), one row per image, the bytes in
+  <strong>Cloudflare R2</strong> &mdash; never in Postgres and never on local disk. The row carries
+  <code>r2_key</code> (<code>missedcallrespondr/&lt;tenant_id&gt;/&lt;asset_id&gt;.&lt;ext&gt;</code>),
+  the sniffed <code>content_type</code> and <code>byte_size</code>.
+  <code>GET /api/v1/media</code> lists the account's images (each with a fresh signed
+  <code>url</code>), <code>POST /api/v1/media</code> uploads one (multipart <code>file</code>,
+  optional <code>name</code>/<code>purpose</code>; PNG/JPEG/GIF/WebP up to 2 MB, magic-byte
+  sniffed), <code>GET /api/v1/media/:id/url</code> mints a fresh signed link (300 seconds) and
+  <code>DELETE /api/v1/media/:id</code> removes the R2 object and then the row. Credentials come
+  from the environment (<code>R2_*</code>); with none wired the upload answers 503
+  &ldquo;Cloud media storage is not configured on this deployment&rdquo;. The list shows the
+  <code>r2_key</code> of every image so you can confirm the object lives in the bucket.</p>
 
   <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
   <p>This is the operator's health check: how to tell, at a glance, that the service is up, the

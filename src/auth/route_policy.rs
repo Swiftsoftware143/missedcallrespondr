@@ -791,11 +791,14 @@ mod tests {
         // `PUT /api/v1/legal-library/:doc_key`, `PUT|DELETE /api/v1/campaigns/:id/legal-override/
         // :doc_key`) and the ONE shared legal page `GET /legal/:doc_key` (outside `/api/v1`, one
         // page per doc kind, never per campaign).
-        assert_eq!(lits.len(), 181, "mounted .route entries");
+        // 175 -> 184 on 2026-12-16 (kanban t_b143bd0c): the per-account MEDIA LIBRARY on Cloudflare
+        // R2 — `GET|POST /api/v1/media`, `GET /api/v1/media/:id/url` and `DELETE /api/v1/media/:id`,
+        // three PROTECTED mounts, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched.
+        assert_eq!(lits.len(), 184, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 181, "distinct mounted paths");
+        assert_eq!(uniq.len(), 184, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

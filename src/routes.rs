@@ -919,6 +919,20 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
                 .put(crate::handlers::import_logs_handler::update)
                 .delete(crate::handlers::import_logs_handler::delete),
         )
+        // Media Library — the account's images stored in Cloudflare R2 (kanban t_b143bd0c,
+        // David 2026-12-16): list + upload, a fresh signed link per view, delete the object + row.
+        .route(
+            "/api/v1/media",
+            get(crate::handlers::media_handler::list).post(crate::handlers::media_handler::upload),
+        )
+        .route(
+            "/api/v1/media/:id/url",
+            get(crate::handlers::media_handler::asset_url),
+        )
+        .route(
+            "/api/v1/media/:id",
+            delete(crate::handlers::media_handler::delete),
+        )
         // Export Templates
         .route(
             "/api/v1/export-templates",
@@ -1326,10 +1340,15 @@ async fn health_check(
         .await
         .is_ok();
 
+    let media_storage = match &state.r2 {
+        Some(r2) => format!("r2:{}", r2.bucket()),
+        None => "unconfigured".to_string(),
+    };
     let body = serde_json::json!({
         "status": if db_ok { "ok" } else { "degraded" },
         "service": "missedcallrespondr",
         "database": if db_ok { "ok" } else { "unreachable" },
+        "media_storage": media_storage,
         "version": "0.1.0"
     });
 

@@ -28,17 +28,18 @@ The console sidebar is a **mode switcher**, not a stacked list.
   answers `403 Platform admin role required` to a non-admin.
 - **User menu:** a flat list in four labelled sections — *Overview (daily)* (Overview, Calls,
   Messages, Inbox, Follow-ups, Calendar, Tickets), *Library* (tabs: **Legal**, **Message Templates**,
-  **Export Templates**),
+  **Export Templates**, **Media**),
   *Workspace & Brand* (Phone Numbers, Response Rules, Business setup, Contacts, Lists, Voice AI,
   Email Branding, Do Not Mail, Your team, Workspaces, Integration Center), *Developer & Account*
   (API Keys, MCP, ROI, Plan & Billing). No accordion. LIBRARY's tabs are per-app and only for stores
   the account owns: Legal (`legal_documents`), Message Templates (the existing Templates screen,
-  `message_templates`) and Export Templates (`export_templates`, the console half of
-  `/api/v1/export-templates`). No rewards module and no workbook/skill vault, so no such tab exists;
+  `message_templates`), Export Templates (`export_templates`, the console half of
+  `/api/v1/export-templates`) and Media (`media_assets` rows, bytes in Cloudflare R2). No rewards
+  module and no workbook/skill vault, so no such tab exists;
   Email Templates is NOT a Library tab (`email_templates` has no `tenant_id` — platform-wide mail
   wording, admin-only in the operator console).
 - **Admin menu:** an accordion of six groups — Overview & Ops; Campaigns & Engagement;
-  Audience & Comms; Tenants & Billing; System & Support; **Library** (Legal). Each screen appears exactly once.
+  Audience & Comms; Tenants & Billing; System & Support; **Library** (Legal, Message Templates, Export Templates, Media). Each screen appears exactly once.
   Groups are collapsed by default and the group holding the current screen opens itself.
   There is NO *Loyalty & Rewards* pillar: MissedCall Respondr has no loyalty/rewards module, and a
   pillar an app has no modules for must not appear at all (no empty accordion, no note).
@@ -116,6 +117,18 @@ keeps its name `legal_override_sms_terms`), one row per
   `GET|POST /api/v1/export-templates`, `GET|PUT|DELETE /api/v1/export-templates/:id`. Export
   Templates and Message Templates are per-account; Email Templates is platform-wide and stays in
   the operator console.
+- **Media Library tab (kanban t_b143bd0c, David 2026-12-16).** `Library → Media` is the
+  per-account image store: table `media_assets` (migration 000117), one row per image, the bytes in
+  **Cloudflare R2** — never in Postgres and never on local disk. The row carries `r2_key`
+  (`missedcallrespondr/<tenant_id>/<asset_id>.<ext>`), the magic-byte sniffed `content_type` and
+  `byte_size`. Routes (all protected): `GET /api/v1/media` (list, each asset with a fresh signed
+  `url`), `POST /api/v1/media` (multipart `file`, optional `name`/`purpose`; PNG/JPEG/GIF/WebP up
+  to 2 MB), `GET /api/v1/media/:id/url` (fresh 300 s signed link) and `DELETE /api/v1/media/:id`
+  (deletes the R2 object, then the row). Credentials come from the environment (`R2_ENDPOINT` or
+  `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, optional
+  `R2_PUBLIC_BASE`); with none wired the upload answers 503 "Cloud media storage is not configured
+  on this deployment". `GET /api/v1/health` reports `media_storage` (`r2:<bucket>` or
+  `unconfigured`).
 
 ## Email Templates
 

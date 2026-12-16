@@ -30,6 +30,7 @@ pub mod leads_handler;
 /// legal text once, inherit it in every campaign, per-campaign override, shared page per doc kind.
 pub mod legal_handler;
 pub mod lists_handler;
+pub mod media_handler;
 pub mod message_handler;
 pub mod message_render;
 pub mod message_template_handler;

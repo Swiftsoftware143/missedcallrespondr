@@ -312,6 +312,7 @@ window.appGuidePages = {
   rules:        { title: "Response Rules", desc: "What happens when a call is missed \u2014 for example an automatic text back. Each rule decides the action taken.", actions: ["Create a rule", "Choose which calls it applies to"] },
   templates:    { title: "Message Templates", desc: "Saved wording you can copy into a rule.", actions: ["Add a template", "Edit the wording"] },
   "export-templates": { title: "Export Templates", desc: "Saved export definitions for this account: which record type to export, the file format and the columns to include.", actions: ["Add an export template", "Edit its entity, format or columns", "Delete an export template"] },
+  media:        { title: "Media", desc: "Account-level images stored once in Cloudflare R2 and referenced by their id \u2014 the logo, email images and pictures shown with your text responses. Upload an image, preview it, copy a fresh signed link or delete it; nothing is copied per item and no file is kept on the server's disk.", actions: ["Choose an image file (PNG, JPEG, GIF or WebP, up to 2 MB) and press Upload", "Press Copy link to get a fresh signed address for the image", "Press Delete to remove the image from cloud storage and from this library"] },
   messages:     { title: "Messages", desc: "Every text sent and received on this account, in one thread list.", actions: ["Read a conversation", "Reply to a customer"] },
   followups:    { title: "Follow-ups", desc: "Messages scheduled to go out later, so a lead is not forgotten after the first reply.", actions: ["See what is queued", "Check what has already sent"] },
   contacts:     { title: "Contacts", desc: "The people who have called or messaged you, collected into one list. Export CSV saves the whole list to a spreadsheet.", actions: ["Search your contacts", "Open a contact's history", "Export the list as a CSV"] },
@@ -384,6 +385,8 @@ import { Roi } from './modules/roi.min.js';
 import { Legal } from './modules/legal.min.js';
 // Library sub-tab: per-account Export Templates (console half of /api/v1/export-templates, t_7869cb8e).
 import { ExportTemplates } from './modules/export-templates.min.js';
+// Library sub-tab: the per-account MEDIA LIBRARY on Cloudflare R2 (kanban t_b143bd0c).
+import { Media } from './modules/media.min.js';
 import { Billing } from './modules/billing.min.js';
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
@@ -657,7 +660,8 @@ const App = () => {
   const libraryTabs = [
     { id: 'legal', label: 'Legal', icon: '⚖️' },
     { id: 'templates', label: 'Message Templates', icon: '📋' },
-    { id: 'export-templates', label: 'Export Templates', icon: '📤' }
+    { id: 'export-templates', label: 'Export Templates', icon: '📤' },
+    { id: 'media', label: 'Media', icon: '🖼️' }
   ];
   const userMenu = [
     { id: 'sec-overview', label: 'Overview (daily)', items: [
@@ -741,15 +745,16 @@ const App = () => {
     ] },
     // LIBRARY — the admin pillar 'Library & Content' (fleet standard 2026-12-15, bus seq 6177; the
     // user-side menu label is the singular 'Library'). `local: true` means the entry opens a view
-    // in THIS console (not the operator console). No Media tab for this app: MissedCall Respondr is
-    // SMS/voice, it has no customer-facing image or file upload to host.
+    // in THIS console (not the operator console). Media (kanban t_b143bd0c, David 2026-12-16): the
+    // per-account image store, bytes in Cloudflare R2.
     { id: 'pil-library', label: 'Library & Content', items: [
       { id: 'legal', label: 'Legal', icon: '⚖️', local: true },
       { id: 'templates', label: 'Message Templates', icon: '📋', local: true },
-      { id: 'export-templates', label: 'Export Templates', icon: '📤', local: true }
+      { id: 'export-templates', label: 'Export Templates', icon: '📤', local: true },
+      { id: 'media', label: 'Media', icon: '🖼️', local: true }
     ] }
   ];
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   const activePillar = adminPillars.filter(p => p.items.some(it => it.id === S.view))[0];
