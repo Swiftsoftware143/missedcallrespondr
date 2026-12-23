@@ -1,8 +1,8 @@
-# MissedCallRespondr — Admin Guide
+# MissedCall Respondr — Admin Guide
 
 ## System Overview
 
-MissedCallRespondr (MCR) handles call tracking, SMS messaging, the response rules that answer a
+MissedCall Respondr (MCR) handles call tracking, SMS messaging, the response rules that answer a
 missed call, and the call-back follow-ups those rules queue. All transactional emails use the
 database-backed template system.
 
