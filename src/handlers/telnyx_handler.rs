@@ -189,7 +189,104 @@ pub(crate) async fn get_telnyx_config(
     let config = sqlx::query_as::<_, TelnyxConfig>("SELECT * FROM telnyx_config LIMIT 1")
         .fetch_optional(pool)
         .await?;
-    Ok(config)
+    let Some(mut config) = config else {
+        return Ok(None);
+    };
+    // The fleet (platform) Telnyx API key is SEALED AT REST in `telnyx_config.api_key` — the same
+    // `enc:v1:` envelope `provider_keys.api_key` carries (kanban t_cae39905). This is the ONE read
+    // seam: every caller (outbound SMS route, number purchase, panel, signing-key derive) gets the
+    // plaintext credential and never the envelope. A value without the prefix is a legacy
+    // plaintext row, read through unchanged — the boot backfill
+    // (`seal_legacy_telnyx_api_key`) converges it.
+    if crate::security::provider_key_crypto::is_encrypted(&config.api_key) {
+        config.api_key =
+            crate::security::provider_key_crypto::decrypt_from_storage(pool, &config.api_key)
+                .await?;
+    }
+    Ok(Some(config))
+}
+
+/// Seal the fleet Telnyx API key before it is written (kanban t_cae39905).
+///
+/// The column is a credential for ONE shared account used by the whole portfolio: it must not sit
+/// in a database dump in the clear. A missing/short `PROVIDER_KEY_ENC_SECRET` fails the write
+/// instead of storing plaintext (fail closed, same rule as `provider_keys`). An empty key is the
+/// "no key saved" state and stays empty.
+pub(crate) async fn seal_api_key(pool: &sqlx::PgPool, plaintext: &str) -> Result<String, AppError> {
+    if plaintext.trim().is_empty() {
+        return Ok(String::new());
+    }
+    Ok(crate::security::provider_key_crypto::encrypt_for_storage(pool, plaintext).await?)
+}
+
+/// Boot backfill: seal a legacy plaintext `telnyx_config.api_key`, and re-arm the CHECK guard.
+///
+/// Mirrors `payment_provider_secrets::seal_legacy_payment_provider_secrets`: the write path seals
+/// before it binds, so THIS half only converges a row that arrived plaintext (older dump, manual
+/// SQL write, a rotation tool) and re-creates the guard a restore may have dropped. Runs on the
+/// MIGRATION pool (the table's owner) because DDL is the owner's job; idempotent; never fatal.
+pub async fn seal_legacy_telnyx_api_key(pool: &sqlx::PgPool) -> Result<u64, AppError> {
+    const GUARD: &str = "telnyx_config_api_key_encrypted";
+    const DDL_ADD_GUARD: &str = "ALTER TABLE telnyx_config ADD CONSTRAINT \
+        telnyx_config_api_key_encrypted CHECK \
+        (api_key = ''::text OR api_key LIKE 'enc:v1:%') NOT VALID";
+
+    // The guard is added only when absent; an ADD against an existing name errors.
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)")
+            .bind(GUARD)
+            .fetch_one(pool)
+            .await?;
+    if !exists {
+        sqlx::query(DDL_ADD_GUARD).execute(pool).await?;
+        tracing::warn!(
+            constraint = GUARD,
+            "telnyx_config: guard constraint was missing - re-armed NOT VALID"
+        );
+    }
+
+    let rows = sqlx::query("SELECT id, api_key FROM telnyx_config")
+        .fetch_all(pool)
+        .await?;
+    let mut sealed = 0u64;
+    for row in rows {
+        use sqlx::Row;
+        let id: Uuid = row.try_get("id")?;
+        let current: String = row.try_get("api_key")?;
+        if current.is_empty() || crate::security::provider_key_crypto::is_encrypted(&current) {
+            continue;
+        }
+        let envelope =
+            crate::security::provider_key_crypto::encrypt_for_storage(pool, &current).await?;
+        sqlx::query("UPDATE telnyx_config SET api_key = $1, updated_at = NOW() WHERE id = $2")
+            .bind(&envelope)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        sealed += 1;
+    }
+
+    // Deferred validation: only when NO plaintext row remains (a row that could not be sealed
+    // leaves the guard NOT VALID, which still refuses NEW plaintext writes).
+    let left: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM telnyx_config WHERE api_key <> '' AND api_key NOT LIKE 'enc:v1:%'",
+    )
+    .fetch_one(pool)
+    .await?;
+    if left == 0 {
+        sqlx::query(
+            "ALTER TABLE telnyx_config VALIDATE CONSTRAINT telnyx_config_api_key_encrypted",
+        )
+        .execute(pool)
+        .await?;
+    } else {
+        tracing::warn!(
+            values = left,
+            "telnyx_config: {} api key value(s) still plaintext at rest - guard stays NOT VALID",
+            left
+        );
+    }
+    Ok(sealed)
 }
 
 // ---------------------------------------------------------------------------
@@ -1464,6 +1561,11 @@ pub async fn put_admin_config(
     };
     let api_key_changed = api_key != stored_api_key;
 
+    // Seal before the value reaches the database: `telnyx_config.api_key` must never hold the
+    // fleet account credential in the clear (kanban t_cae39905). The plaintext `api_key` above is
+    // used only for the compare/derive logic; the column gets the `enc:v1:` envelope.
+    let api_key_to_store = seal_api_key(&state.pool, &api_key).await?;
+
     // The account signing key. Three explicit arms, so SET, KEEP and CLEAR are different requests:
     // a paste wins; `clear_public_key` empties it; otherwise a deployment that has no stored key but
     // does have an API key tries to read the account key from Telnyx (best effort, kanban
@@ -1500,7 +1602,7 @@ pub async fn put_admin_config(
             sqlx::query(
                 "UPDATE telnyx_config SET api_key = $1, profile_id = COALESCE($2, profile_id), messaging_profile_id = COALESCE($3, messaging_profile_id), public_key = $4, updated_at = NOW() WHERE id = $5"
             )
-            .bind(&api_key)
+            .bind(&api_key_to_store)
             .bind(&req.profile_id)
             .bind(&req.messaging_profile_id)
             .bind(&public_key)
@@ -1513,7 +1615,7 @@ pub async fn put_admin_config(
                 "INSERT INTO telnyx_config (id, api_key, profile_id, messaging_profile_id, public_key, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, NOW(), NOW())"
             )
             .bind(Uuid::new_v4())
-            .bind(&api_key)
+            .bind(&api_key_to_store)
             .bind(&req.profile_id)
             .bind(&req.messaging_profile_id)
             .bind(&public_key)

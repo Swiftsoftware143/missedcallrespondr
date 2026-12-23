@@ -195,6 +195,22 @@ async fn main() -> anyhow::Result<()> {
         ),
     }
 
+    // At-rest seal for the FLEET Telnyx API key (kanban t_cae39905). The operator panel's write
+    // path now seals before it binds; this half converges a `telnyx_config.api_key` that arrived
+    // plaintext (older dump, manual SQL write) and re-arms the CHECK guard a restore may have
+    // dropped. Owner/migration pool because re-arming the guard is DDL. Never fatal.
+    match handlers::telnyx_handler::seal_legacy_telnyx_api_key(&migration_pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(
+            rows = n,
+            "telnyx_config: sealed legacy plaintext api_key value(s) at rest"
+        ),
+        Err(e) => tracing::error!(
+            "telnyx_config api_key credential backfill failed (plaintext may remain at rest): {}",
+            e
+        ),
+    }
+
     // BYOK at-rest encryption posture (PROVIDER_KEY_ENC_SECRET). DISABLED means provider key
     // writes fail closed rather than storing a plaintext credential.
     tracing::info!(
