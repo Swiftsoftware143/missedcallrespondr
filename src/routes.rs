@@ -1119,6 +1119,12 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/admin/telnyx-config",
             get(telnyx_handler::get_admin_config).put(telnyx_handler::put_admin_config),
         )
+        // Admin PATH C call routing (kanban t_e57bb1c3): per-number "ring this number FIRST, text
+        // back only on a real miss" settings. Platform-admin only through the /api/v1/admin/* gate.
+        .route(
+            "/api/v1/admin/telnyx/numbers/:id/routing",
+            put(telnyx_handler::admin_set_number_routing),
+        )
         // Admin Twilio config (kanban t_f6841613) — the platform peer of the Telnyx panel. Saving
         // VALIDATES the Account SID + Auth Token against Twilio's Account API before it is stored.
         .route(

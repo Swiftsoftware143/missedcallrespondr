@@ -30,6 +30,10 @@ pub struct PhoneNumber {
     pub friendly_name: Option<String>,
     pub provider: String,
     pub is_active: bool,
+    // PATH C (kanban t_e57bb1c3): ring this number FIRST and text back only when nobody answers.
+    // `forward_number` NULL/empty = answer on the first ring (the original behaviour).
+    pub forward_number: Option<String>,
+    pub ring_timeout_seconds: i32,
     pub telnyx_connection_id: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -821,10 +825,20 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
 
-    let _connection_id = body
+    let connection_id = body
         .pointer("/data/payload/connection_id")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+
+    // PATH C (kanban t_e57bb1c3): the forward-number leg carries our own `client_state` marker
+    // naming the caller leg it belongs to. Absent on every ordinary delivery.
+    let client_state = body
+        .pointer("/data/payload/client_state")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let path_c_parent = client_state
+        .as_deref()
+        .and_then(crate::handlers::call_routing::parse_marker);
 
     tracing::info!(
         "Telnyx webhook received: event_type={}, from={:?}, to={:?}, call_control_id={:?}",
@@ -872,9 +886,28 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
             matched,
             "Telnyx call ended: duration written when the event carried it"
         );
+        // PATH C (kanban t_e57bb1c3): settle the ring-first state for this leg — a caller leg that
+        // hung up while the forward leg rang (that leg is hung up too), or a forward leg that ended
+        // with the caller still parked (the miss: answer + intake + text-back).
+        crate::handlers::call_routing::on_call_hangup(
+            state,
+            call_control_id.as_deref(),
+            path_c_parent.as_deref(),
+        )
+        .await?;
         return Ok(Json(
             json!({ "commands": [], "duration_recorded": matched > 0 }),
         ));
+    }
+
+    // -- 3a2. PATH C forward-leg ANSWERED (kanban t_e57bb1c3): the owner picked up on the number
+    //         that rings first, so the two legs are bridged and NO missed-call intake runs.
+    if event_key == "call_answered" {
+        if let Some(ccid) = call_control_id.as_deref() {
+            crate::handlers::call_routing::on_call_answered(state, ccid, path_c_parent.as_deref())
+                .await?;
+        }
+        return Ok(Json(json!({ "commands": [] })));
     }
 
     // -- 3b. VOICE AI gather ended (kanban t_8f1d000a): the caller's spoken answer to the greeting
@@ -885,6 +918,14 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
         return crate::handlers::voice_ai::handle_gather_ended(&state.pool, body).await;
     }
 
+    // -- 3c. PATH C forward-leg events that are neither hang-up nor answered (the dial leg's own
+    //        `call.initiated`/`call.ringing` carry our marker too). They must NEVER enter the
+    //        inbound intake path: the dial leg's `to` is the forward number, not a customer DID, so
+    //        intake would look up a tenant by it and fail the delivery.
+    if path_c_parent.is_some() {
+        return Ok(Json(json!({ "commands": [] })));
+    }
+
     // -- 4. Only process inbound calls
     match event_key.as_str() {
         "call_received" | "call_initiated" => { /* proceed */ }
@@ -892,6 +933,24 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
             // Ack other events (answered, ringing, etc.) with empty commands
             return Ok(Json(json!({ "commands": [] })));
         }
+    }
+
+    // -- 4b. PATH C (kanban t_e57bb1c3): a number configured with a `forward_number` rings it FIRST.
+    //        The caller leg stays PARKED unanswered; the forward leg's own webhooks drive the rest
+    //        (answered -> bridge, no text; ended unanswered -> the miss + intake below). `false`
+    //        means not configured, or the dial could not be placed — fall through to today's
+    //        answer-on-the-first-ring behaviour.
+    if crate::handlers::call_routing::maybe_ring_first(
+        state,
+        from_number.as_deref(),
+        to_number.as_deref(),
+        caller_name.as_deref(),
+        call_control_id.as_deref(),
+        connection_id.as_deref(),
+    )
+    .await?
+    {
+        return Ok(Json(json!({ "commands": [] })));
     }
 
     // -- 5. INTAKE (kanban t_f6841613): the SAME path Twilio's receiver calls. A `None` answer
@@ -1193,10 +1252,11 @@ pub async fn list_numbers(
     Extension(claims): Extension<Claims>,
 ) -> ApiResult<Json<Vec<PhoneNumber>>> {
     let numbers = sqlx::query_as::<_, PhoneNumber>(
-        "SELECT id, tenant_id, number, friendly_name, provider, is_active, telnyx_connection_id, created_at, updated_at
+        "SELECT id, tenant_id, number, friendly_name, provider, is_active, forward_number,
+                ring_timeout_seconds, telnyx_connection_id, created_at, updated_at
          FROM phone_numbers
          WHERE tenant_id = $1 AND is_active = true
-         ORDER BY number ASC"
+         ORDER BY number ASC",
     )
     .bind(claims.aid)
     .fetch_all(&state.pool)
@@ -1418,9 +1478,10 @@ pub async fn delete_number(
 
     // Verify ownership
     let number = sqlx::query_as::<_, PhoneNumber>(
-        "SELECT id, tenant_id, number, friendly_name, provider, is_active, telnyx_connection_id, created_at, updated_at
+        "SELECT id, tenant_id, number, friendly_name, provider, is_active, forward_number,
+                ring_timeout_seconds, telnyx_connection_id, created_at, updated_at
          FROM phone_numbers
-         WHERE id = $1 AND tenant_id = $2"
+         WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(tenant_id)
@@ -1462,6 +1523,133 @@ pub async fn delete_number(
         "deleted": true,
         "id": id,
         "number": number.number
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// 4b. PUT /api/v1/admin/telnyx/numbers/:id/routing — PATH C routing for ONE number
+//     (kanban t_e57bb1c3, David 2026-12-22). The operator console's action; platform-admin only
+//     by the `/api/v1/admin/*` middleware, like the rest of this block.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct NumberRoutingUpdate {
+    /// E.164 number to ring FIRST for inbound calls to this DID. `null`/absent leaves the stored
+    /// value alone; the empty string `""` CLEARS it (back to answer-on-the-first-ring).
+    #[serde(default)]
+    pub forward_number: Option<String>,
+    /// Seconds the forward number rings before the call is a miss (5..60). Absent = unchanged.
+    #[serde(default)]
+    pub ring_timeout_seconds: Option<i32>,
+}
+
+/// Accepts `+14077356487`, `14077356487` or `4077356487`; anything else is a 400 that says why.
+/// The empty string clears the routing (returns `Ok(None)`).
+fn normalize_forward_number(raw: &str) -> Result<Option<String>, AppError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().any(|c| c.is_ascii_alphabetic()) {
+        // `none` is the cleared state typed from the operator console (a blank field is skipped by
+        // the console's body builder, so it cannot express "clear this" on its own).
+        if trimmed.eq_ignore_ascii_case("none") {
+            return Ok(None);
+        }
+        return Err(AppError::BadRequest(format!(
+            "forward_number must be a phone number, not '{raw}'"
+        )));
+    }
+    let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+    let e164 = if trimmed.starts_with('+') {
+        if trimmed.chars().filter(|c| *c == '+').count() != 1 {
+            return Err(AppError::BadRequest(format!(
+                "forward_number must be one phone number, not '{raw}'"
+            )));
+        }
+        format!("+{digits}")
+    } else if digits.len() == 10 {
+        format!("+1{digits}")
+    } else if digits.len() == 11 && digits.starts_with('1') {
+        format!("+{digits}")
+    } else {
+        return Err(AppError::BadRequest(format!(
+            "forward_number must be an E.164 number (e.g. +14077356487), not '{raw}'"
+        )));
+    };
+    let digit_count = e164.chars().filter(|c| c.is_ascii_digit()).count();
+    if !(8..=15).contains(&digit_count) {
+        return Err(AppError::BadRequest(format!(
+            "forward_number must be an E.164 number (8-15 digits), not '{raw}'"
+        )));
+    }
+    Ok(Some(e164))
+}
+
+pub async fn admin_set_number_routing(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<NumberRoutingUpdate>,
+) -> ApiResult<Json<Value>> {
+    if let Some(t) = req.ring_timeout_seconds {
+        if !(5..=60).contains(&t) {
+            return Err(AppError::BadRequest(format!(
+                "ring_timeout_seconds must be between 5 and 60, got {t}"
+            )));
+        }
+    }
+
+    let forward_present = req.forward_number.is_some();
+    let forward_value = match req.forward_number.as_deref() {
+        Some(raw) => normalize_forward_number(raw)?,
+        None => None,
+    };
+
+    let pool = state.pool.clone();
+    let timeout = req.ring_timeout_seconds;
+    // Platform-admin write across workspaces: the operator's own request is tenant-scoped, and the
+    // number being routed belongs to the customer whose DID it is — the service scope is what makes
+    // the row visible (db.rs: "platform-admin reads").
+    let row: Option<(Uuid, String, Option<String>, i32)> = crate::db::service_scope(async move {
+        sqlx::query_as(
+            "UPDATE phone_numbers \
+             SET forward_number = CASE WHEN $2 THEN $3 ELSE forward_number END, \
+                 ring_timeout_seconds = COALESCE($4, ring_timeout_seconds), \
+                 updated_at = NOW() \
+             WHERE id = $1 \
+             RETURNING id, number, forward_number, ring_timeout_seconds",
+        )
+        .bind(id)
+        .bind(forward_present)
+        .bind(forward_value)
+        .bind(timeout)
+        .fetch_optional(&pool)
+        .await
+    })
+    .await?;
+
+    let Some((id, number, forward_number, ring_timeout_seconds)) = row else {
+        return Err(AppError::NotFound(format!(
+            "Phone number not found: {}",
+            id
+        )));
+    };
+
+    let path_c_enabled = forward_number
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    Ok(Json(json!({
+        "id": id,
+        "number": number,
+        "forward_number": forward_number,
+        "ring_timeout_seconds": ring_timeout_seconds,
+        "path_c_enabled": path_c_enabled,
+        "note": if path_c_enabled {
+            "Inbound calls ring forward_number FIRST for ring_timeout_seconds; the caller is answered and texted only if nobody answers."
+        } else {
+            "No forward number set: inbound calls are answered on the first ring (original behaviour)."
+        },
     })))
 }
 
@@ -1658,6 +1846,36 @@ pub async fn put_admin_config(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PATH C (kanban t_e57bb1c3): the operator types a phone number, not an API payload. The
+    /// three accepted shapes converge on E.164; `none` and the empty string clear the routing;
+    /// anything else is a 400 that says what was wrong rather than a stored unusable string.
+    #[test]
+    fn a_forward_number_is_normalised_and_junk_is_refused() {
+        assert_eq!(
+            normalize_forward_number("+14077356487").unwrap(),
+            Some("+14077356487".to_string())
+        );
+        assert_eq!(
+            normalize_forward_number("407-735-6487").unwrap(),
+            Some("+14077356487".to_string())
+        );
+        assert_eq!(
+            normalize_forward_number("14077356487").unwrap(),
+            Some("+14077356487".to_string())
+        );
+        assert_eq!(normalize_forward_number("").unwrap(), None);
+        assert_eq!(normalize_forward_number("none").unwrap(), None);
+        assert_eq!(normalize_forward_number("NONE").unwrap(), None);
+        assert!(matches!(
+            normalize_forward_number("call david"),
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            normalize_forward_number("12345"),
+            Err(AppError::BadRequest(_))
+        ));
+    }
 
     fn refusal(field: &str, value: &str, max: usize) -> Option<String> {
         match check_len(field, value, max) {

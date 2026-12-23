@@ -794,11 +794,14 @@ mod tests {
         // 175 -> 184 on 2026-12-16 (kanban t_b143bd0c): the per-account MEDIA LIBRARY on Cloudflare
         // R2 — `GET|POST /api/v1/media`, `GET /api/v1/media/:id/url` and `DELETE /api/v1/media/:id`,
         // three PROTECTED mounts, so PUBLIC_ROUTES and INTERNAL_ROUTES are untouched.
-        assert_eq!(lits.len(), 184, "mounted .route entries");
+        // 184 -> 185 on 2026-12-22 (kanban t_e57bb1c3): the PATH C routing write
+        // `PUT /api/v1/admin/telnyx/numbers/:id/routing` — a PROTECTED `/api/v1/admin/*` mount like
+        // its telnyx-config neighbour, so both anonymous lists are untouched.
+        assert_eq!(lits.len(), 185, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 184, "distinct mounted paths");
+        assert_eq!(uniq.len(), 185, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

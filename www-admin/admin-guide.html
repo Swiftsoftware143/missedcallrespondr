@@ -182,6 +182,7 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#site-config-the-console-screen">Site Config</a></li>
     <li><a href="#response-rules">Response rules &mdash; what happens when a call is missed</a></li>
     <li><a href="#phone-numbers">Phone numbers</a></li>
+    <li><a href="#ring-a-number-first-operator">Ring a number first (operator)</a></li>
     <li><a href="#outbound-sms">Sending texts</a></li>
     <li><a href="#message-templates">Message templates &mdash; wording you reuse</a></li>
     <li><a href="#onboarding">Onboarding</a></li>
@@ -394,6 +395,26 @@ html[data-theme="dark"] code{color:#fda4af}
   </ul>
   <p>A number that never rings usually is not ours: check the provider's own dashboard that forwarding
   points at the number this screen shows.</p>
+
+  <h2 id="ring-a-number-first-operator">Ring a number first (operator)</h2>
+  <p>Nothing about this is fixed in the software. In the operator console's Telnyx section, the action
+  <strong>Set call routing (ring a number first)</strong> takes one number and two settings: the
+  <strong>forward number</strong> to ring first, and the <strong>seconds</strong> it should ring before
+  the call counts as missed.</p>
+  <ul>
+    <li><strong>Forward number set</strong> &mdash; a call to that number rings the forward number
+      first. Whoever answers there is connected straight to the caller and <em>no</em> missed-call
+      text is sent.</li>
+    <li><strong>Nobody answers in time</strong> &mdash; the caller is answered and the usual
+      missed-call text goes out, exactly as it would have without a forward number. Nothing is lost
+      by having the forward number set.</li>
+    <li><strong>Type none</strong> as the forward number to stop ringing one first; the number then
+      answers on the first ring again, as before.</li>
+    <li><strong>Seconds</strong> must be between 5 and 60; 20 is the default and leaves the caller
+      listening to a normal ring for about twenty seconds.</li>
+  </ul>
+  <p>A number with no forward number set behaves exactly as it always has: the caller is answered
+  at once and the missed-call text is sent.</p>
 
   <h2 id="outbound-sms">Sending texts</h2>
   <p>Everything the product sends &mdash; the automatic answer to a missed call, a campaign, a reply from a

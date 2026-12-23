@@ -366,6 +366,10 @@ async fn main() -> anyhow::Result<()> {
         r2: crate::r2_storage::R2::from_env(),
     };
 
+    // PATH C (kanban t_e57bb1c3): settles a ring-first call whose webhook never arrived, so a caller
+    // can never be left parked on a silent line past the ring window.
+    crate::handlers::call_routing::spawn_sweeper(app_state.clone());
+
     let app = routes::create_router(app_state, mcp_door);
     let addr: SocketAddr = format!("{}:{}", cfg.server_host, cfg.server_port).parse()?;
     tracing::info!("MissedCall Respondr starting on {}", addr);

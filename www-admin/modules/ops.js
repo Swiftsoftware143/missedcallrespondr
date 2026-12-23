@@ -235,6 +235,7 @@ const OPS_PANELS = [
 {
 "title": "5. Telnyx Config & Numbers",
 "list": "/admin/telnyx-config",
+"note": "Ring a number FIRST (Path C): 'Set call routing' on one number names a forward number and how many seconds it rings before the call counts as missed. Type none as the forward number to stop ringing one first. Nothing about this is hard-coded — a number with no forward number answers on the first ring and texts the caller back, exactly as before; a number with one rings the forward number first and only texts the caller back when nobody answers. Google Voice (407) 735-6487 is the forward number for (407) 467-4021 while the pilot runs 20 seconds.",
 "actions": [
 {
 "label": "Save Telnyx config",
@@ -271,6 +272,19 @@ const OPS_PANELS = [
 "path": "/telnyx/numbers/:id",
 "fields": [
 "id"
+]
+},
+{
+"label": "Set call routing (ring a number first)",
+"method": "PUT",
+"path": "/admin/telnyx/numbers/:id/routing",
+"fields": [
+"id",
+"forward_number",
+"ring_timeout_seconds"
+],
+"numeric": [
+"ring_timeout_seconds"
 ]
 }
 ]
