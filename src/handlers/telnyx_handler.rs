@@ -508,7 +508,10 @@ async fn derive_public_key(api_base: &str, api_key: &str) -> Result<String, Stri
     let status = answer.status().as_u16();
     let body: Value = answer.json().await.unwrap_or(Value::Null);
     let candidate = body
-        .pointer("/data/public_key")
+        // Telnyx v2 answers `data.public` (measured live 2026-12-24: {"data":{"public":"lUkn…","record_type":"public_key"}});
+        // the `public_key` shapes are kept for older/alternate answers.
+        .pointer("/data/public")
+        .or_else(|| body.pointer("/data/public_key"))
         .or_else(|| body.pointer("/data/0/public_key"))
         .or_else(|| body.pointer("/public_key"))
         .and_then(|v| v.as_str())
