@@ -284,9 +284,36 @@ pub fn shortener_refusal(host: &str) -> String {
 }
 
 /// Does the body already identify the business (AT&T's requirement, checked case-insensitively)?
+///
+/// The name a person reads in the text is the brand — "Acme Plumbing" — while the registered
+/// legal name often carries a corporate suffix ("Acme Plumbing LLC"). A body that names the brand
+/// identifies the sender, so a trailing legal suffix on the name is not required in the body.
 pub fn has_business_name(body: &str, business_name: &str) -> bool {
-    let name = business_name.trim();
-    !name.is_empty() && body.to_lowercase().contains(&name.to_lowercase())
+    let lower_body = body.to_lowercase();
+    let name = business_name.trim().to_lowercase();
+    if name.is_empty() {
+        return false;
+    }
+    if lower_body.contains(&name) {
+        return true;
+    }
+    let brand = name.trim_end_matches('.');
+    let stripped = [
+        " llc",
+        " l.l.c",
+        " inc",
+        " incorporated",
+        " corp",
+        " co",
+        " ltd",
+        " lp",
+        " pllc",
+    ]
+    .iter()
+    .find_map(|suffix| brand.strip_suffix(suffix))
+    .unwrap_or(brand)
+    .trim();
+    stripped.len() >= 4 && lower_body.contains(stripped)
 }
 
 /// Does the body already carry the STOP line (any of the usual spellings)?
@@ -1092,7 +1119,8 @@ async fn deliver_now(
         &from,
         to,
         &prepared.body,
-        true,
+        // Queue mail is ordinary mail, not a carrier keyword confirmation: billable.
+        false,
     )
     .await?;
 
@@ -1693,7 +1721,8 @@ pub(crate) async fn send_reply_with(
         }
     };
     let outcome = match crate::handlers::message_handler::deliver_with_route(
-        pool, tenant_id, &route, from, to, body, false,
+        // compliance_reply = true: a carrier keyword confirmation is never billed (text_is_billable).
+        pool, tenant_id, &route, from, to, body, true,
     )
     .await
     {
@@ -1972,13 +2001,36 @@ mod tests {
 
     #[test]
     fn quiet_window_is_inclusive_start_exclusive_end_and_wraps_midnight() {
+        // start/end are the SENDING window (default 9→20 = 9am-8pm local); the answer is true when
+        // the hour falls OUTSIDE it, i.e. the text must be held.
         assert!(in_quiet_hours(8, 9, 20));
         assert!(!in_quiet_hours(9, 9, 20));
         assert!(!in_quiet_hours(19, 9, 20));
         assert!(in_quiet_hours(20, 9, 20));
-        assert!(in_quiet_hours(23, 22, 6));
-        assert!(!in_quiet_hours(12, 22, 6));
+        // A window that wraps midnight (22→6 = 10pm-6am allowed): 23 is inside, midday is outside.
+        assert!(!in_quiet_hours(23, 22, 6));
+        assert!(in_quiet_hours(12, 22, 6));
         assert!(!in_quiet_hours(3, 0, 0));
+    }
+
+    #[test]
+    fn a_sender_body_may_name_the_brand_without_the_legal_suffix() {
+        // The registered legal name carries "LLC"; the text a person reads carries the brand.
+        assert!(has_business_name(
+            "Acme Plumbing: your appointment is tomorrow at 9am.",
+            "Acme Plumbing LLC"
+        ));
+        // The full legal name in the body still counts, and an unnamed body is still refused.
+        assert!(has_business_name(
+            "Acme Plumbing LLC: hi",
+            "Acme Plumbing LLC"
+        ));
+        assert!(!has_business_name(
+            "Your appointment is tomorrow",
+            "Acme Plumbing LLC"
+        ));
+        // A suffix strip that would leave almost nothing is never a match.
+        assert!(!has_business_name("Appointment at 9am", "The LLC"));
     }
 
     #[test]

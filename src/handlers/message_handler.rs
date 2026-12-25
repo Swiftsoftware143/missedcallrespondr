@@ -266,9 +266,10 @@ pub(crate) async fn apply_message_status(
 ///
 /// ONE charge point (migrations/000120, Muse bus 9484): every metered text — the manual Send
 /// Message form, a response rule's automatic reply and the queue's own sends — passes through
-/// here, so the wallet is held in exactly one place. `metered = false` is the compliance arm
-/// (STOP/HELP/START confirmations and the booking conversation's replies): a confirmation the law
-/// requires is never billed. A credit is taken BEFORE the provider call (the atomic UPDATE in
+/// here, so the wallet is held in exactly one place. `compliance_reply = true` is the compliance
+/// arm (STOP/HELP/START confirmations and the booking conversation's replies): a confirmation the
+/// law requires is never billed — [`sms_wallet::text_is_billable`] decides, so no caller has to
+/// re-check. A credit is taken BEFORE the provider call (the atomic UPDATE in
 /// `sms_wallet::charge_text` refuses on an empty wallet with the plain sentence) and refunded when
 /// the provider refuses the message, so a refused text is never charged.
 pub(crate) async fn deliver_with_route(
@@ -278,12 +279,14 @@ pub(crate) async fn deliver_with_route(
     from: &str,
     to: &str,
     body: &str,
-    metered: bool,
+    compliance_reply: bool,
 ) -> Result<ProviderOutcome, AppError> {
     use crate::handlers::telephony::SmsRoute;
 
     let mut charged = false;
-    if metered && crate::sms_wallet::is_metered(pool, tenant_id).await {
+    if crate::sms_wallet::text_is_billable(compliance_reply)
+        && crate::sms_wallet::is_metered(pool, tenant_id).await
+    {
         match crate::sms_wallet::charge_text(pool, tenant_id, to).await? {
             crate::sms_wallet::ChargeOutcome::Charged { balance_after } => {
                 charged = true;
@@ -489,7 +492,8 @@ pub async fn create_message(
             own_number,
             req.to_number.trim(),
             &req.body,
-            true,
+            // A manual send is ordinary mail, not a carrier keyword confirmation: billable.
+            false,
         )
         .await?
     } else {
@@ -605,7 +609,8 @@ pub(crate) async fn send_rule_sms(
                     )
                 })?;
 
-            deliver_with_route(&state.pool, tenant_id, &route, from, to, body, true).await?
+            // A response rule's reply is ordinary mail, not a carrier keyword confirmation.
+            deliver_with_route(&state.pool, tenant_id, &route, from, to, body, false).await?
         }
     };
 

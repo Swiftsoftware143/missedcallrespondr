@@ -288,7 +288,7 @@ mod tests {
         RuleVars {
             caller_name: Some("Dana Whitfield".into()),
             business_name: Some("Northside Dental".into()),
-            business_number: Some("+155****0111".into()),
+            business_number: Some("+15550100111".into()),
             business_profile,
             legal: std::collections::HashMap::new(),
         }

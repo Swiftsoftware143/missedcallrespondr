@@ -449,6 +449,15 @@ pub async fn is_metered(pool: &PgPool, tenant_id: Uuid) -> bool {
     matches!(sms_mode(pool, tenant_id).await, Ok(PayMode::Credits))
 }
 
+/// True when a text costs a credit. A carrier-required keyword confirmation (STOP/HELP/START,
+/// `compliance_reply = true`) is never billed — every other text is.
+///
+/// Parity with IncentiveSwift's fix (41ee0be3): the confirmation must reach a person on an empty
+/// wallet, so the charge step is skipped for it whichever workspace owns the number it leaves from.
+pub fn text_is_billable(compliance_reply: bool) -> bool {
+    !compliance_reply
+}
+
 // ── low-balance alerts (kanban t_3a2fd1c5) ──────────────────────────────────────────────────────
 
 /// The workspace's effective alert threshold: its own override (`tenants.sms_alert_threshold`), or
@@ -832,6 +841,15 @@ mod tests {
         // Unlimited (-1) never alerts; a pack-only / no-grant plan falls back to 10 credits.
         assert_eq!(default_alert_threshold(-1), 10);
         assert_eq!(default_alert_threshold(0), 10);
+    }
+
+    #[test]
+    fn a_carrier_keyword_confirmation_is_never_billable() {
+        // STOP/HELP/START confirmations answer a message the person just sent (the carrier's own
+        // customer-care exemption) and the law requires them, so they are never charged — they must
+        // still reach a person on an empty wallet. Parity with IncentiveSwift 41ee0be3.
+        assert!(!text_is_billable(true));
+        assert!(text_is_billable(false));
     }
 
     #[test]
