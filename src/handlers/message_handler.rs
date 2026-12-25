@@ -313,14 +313,16 @@ pub(crate) async fn deliver_with_route(
         }
     };
 
-    // A refused text is not billed: give the credit back.
-    if charged && outcome.status == "failed" {
+    // A text that did not leave is not billed: give the credit back. `queued | sent | delivered`
+    // are the provider-accepted outcomes (`ProviderOutcome::mark_sent`); `failed` is a refusal and
+    // `suppressed` is a number no carrier can reach — neither may cost the workspace a credit.
+    if charged && !matches!(outcome.status, "queued" | "sent" | "delivered") {
         let reason = outcome
             .detail
             .clone()
-            .unwrap_or_else(|| "the provider refused the message".to_string());
+            .unwrap_or_else(|| format!("the text was not sent ({})", outcome.status));
         if let Err(e) = crate::sms_wallet::refund_text(pool, tenant_id, to, &reason).await {
-            tracing::error!(error = %e, %tenant_id, to = %to, "text credit refund FAILED after a refused send");
+            tracing::error!(error = %e, %tenant_id, to = %to, "text credit refund FAILED after an unsent message");
         }
     }
 
