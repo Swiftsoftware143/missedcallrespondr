@@ -391,6 +391,8 @@ import { Billing } from './modules/billing.min.js';
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
 import { Mcp } from './modules/mcp.min.js';
+// In-app support chat (kanban t_c7070c66): the CoreSwift desk widget, signed-in only.
+import { mcSupportChatLoad, mcSupportChatUnload } from './modules/support-chat.min.js';
 
 function endImpersonation() {
   const tok = sessionStorage.getItem('mc_impersonation_token');
@@ -843,6 +845,9 @@ const renderApp = () => {
   // SPA by path/hash, so it is told the view id on every render — only when a session exists, so the
   // sign-in screen never shows a screen's guide.
   if (API.token && window.inlineGuidePage) window.inlineGuidePage(S.view);
+  // Support chat (kanban t_c7070c66): mounts only for a live session, and is REMOVED when the
+  // session ends, so the sign-in screen never carries a bubble.
+  if (API.token) mcSupportChatLoad(); else mcSupportChatUnload();
 };
 
 setRenderApp(renderApp);
@@ -1106,7 +1111,9 @@ renderApp();
 
   function syncVisibility() {
     ensureMounted();
-    fab.style.display = token() ? 'flex' : 'none';
+    // One corner, one button (kanban t_c7070c66): the in-app support chat bubble owns the
+    // floating slot while a session is live. Send feedback stays reachable from the Feedback screen.
+    fab.style.display = (token() && !document.getElementById('mc-support-chat')) ? 'flex' : 'none';
   }
 
   // Every console in this fleet re-renders `document.body` at boot (the SPA paints its shell

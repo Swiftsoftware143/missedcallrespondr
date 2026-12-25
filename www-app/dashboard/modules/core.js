@@ -125,7 +125,7 @@ const API = (() => {
         return user;
       }).catch(function () { return null; });
     },
-    logout() { token = null; user = null; sessionStorage.removeItem('mc_token'); sessionStorage.removeItem('mc_user'); sessionStorage.removeItem('mc_impersonation_token'); }
+    logout() { token = null; user = null; sessionStorage.removeItem('mc_token'); sessionStorage.removeItem('mc_user'); sessionStorage.removeItem('mc_impersonation_token'); if (window.__mcSupportChatUnload) window.__mcSupportChatUnload(); }
   };
 })();
 
