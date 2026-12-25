@@ -800,6 +800,251 @@ pub async fn wallet_summary(
     })
 }
 
+// ── paid credit packs, overage rates, the operator's grant (David 2026-12-25) ───────────────────
+
+/// The ledger action for a one-off credit purchase (a paid pack). NOT a grant: no rollover cap.
+pub const PURCHASE_ACTION: &str = "sms_credit_purchase";
+/// The ledger action for credits an operator adds by hand (the admin console's grant control).
+pub const ADMIN_ADJUST_ACTION: &str = "admin_adjust";
+
+/// One paid credit pack, from `admin_settings.sms_credit_packs` — DATA the operator edits, never
+/// code. `price_cents` is the whole pack price (a 500-credit pack at $0.02/credit is 1000).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CreditPack {
+    pub id: String,
+    pub label: String,
+    pub credits: i32,
+    pub price_cents: i64,
+}
+
+/// The packs offered on Plan & Billing. Empty when the operator has configured none.
+pub async fn credit_packs(pool: &PgPool) -> Result<Vec<CreditPack>, String> {
+    let value: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM admin_settings WHERE key = 'sms_credit_packs'")
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| format!("credit pack read failed: {e}"))?;
+
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    if let Some(packs) = value.get("packs").and_then(|p| p.as_array()) {
+        for p in packs {
+            let id = p
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let label = p
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let credits = p.get("credits").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let price_cents = p.get("price_cents").and_then(|v| v.as_i64()).unwrap_or(0);
+            if !id.is_empty() && credits > 0 && price_cents > 0 {
+                out.push(CreditPack {
+                    id,
+                    label,
+                    credits,
+                    price_cents,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The approved overage rates in cents: (per extra text credit, per extra call minute). Reads
+/// `admin_settings.sms_overage`; the approved defaults are $0.02 and $0.03.
+pub async fn overage_rates(pool: &PgPool) -> (i64, i64) {
+    let value: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM admin_settings WHERE key = 'sms_overage'")
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+    let text = value
+        .as_ref()
+        .and_then(|v| v.get("text_credit_cents"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(2);
+    let call = value
+        .as_ref()
+        .and_then(|v| v.get("call_minute_cents"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(3);
+    (text, call)
+}
+
+/// Add `amount` credits to a workspace on the operator's authority — NO rollover cap, and ONE
+/// ledger row (`admin_adjust`) naming the operator. Returns the new balance.
+///
+/// The workspace's plan row is created on the cheapest ACTIVE plan when it has none (the same
+/// rule `admin_handler::add_credits` has always used: a grant is not a purchase).
+pub async fn admin_grant_credits(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    amount: i32,
+    admin_user_id: Uuid,
+    admin_email: &str,
+    note: &str,
+) -> Result<i32, String> {
+    if amount <= 0 {
+        return Err("Amount must be positive".to_string());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("admin grant tx failed: {e}"))?;
+
+    let updated: Option<i32> = sqlx::query_scalar(
+        "UPDATE tenant_plans \
+            SET credit_balance = credit_balance + $1, lifetime_credits = lifetime_credits + $1, \
+                updated_at = NOW() \
+          WHERE tenant_id = $2 \
+      RETURNING credit_balance",
+    )
+    .bind(amount)
+    .bind(tenant_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| format!("admin grant balance write failed: {e}"))?;
+
+    let new_balance = match updated {
+        Some(b) => b,
+        None => {
+            let plan: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM plans WHERE is_active = true \
+                  ORDER BY price_monthly ASC NULLS LAST, sort_order ASC, name ASC LIMIT 1",
+            )
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| format!("admin grant plan lookup failed: {e}"))?;
+            let Some(plan_id) = plan else {
+                return Err("No plans exist. Create a plan first.".to_string());
+            };
+            let bal: i32 = sqlx::query_scalar(
+                "INSERT INTO tenant_plans \
+                     (tenant_id, plan_id, credit_balance, lifetime_credits, status, billing_cycle) \
+                 VALUES ($1, $2, $3, $3, 'active', 'manual') RETURNING credit_balance",
+            )
+            .bind(tenant_id)
+            .bind(plan_id)
+            .bind(amount)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("admin grant seat write failed: {e}"))?;
+            bal
+        }
+    };
+
+    let note = note.trim();
+    let description = if note.is_empty() {
+        format!(
+            "Admin credit grant by {admin_email}: {amount} text credit(s) added. Balance is now {new_balance}."
+        )
+    } else {
+        format!(
+            "Admin credit grant by {admin_email}: {amount} text credit(s) added \u{2014} {note}. Balance is now {new_balance}."
+        )
+    };
+
+    sqlx::query(
+        "INSERT INTO credit_transactions \
+            (tenant_id, amount, balance_after, action, reference_type, reference_id, description) \
+         VALUES ($1, $2, $3, $4, 'admin_grant', $5, $6)",
+    )
+    .bind(tenant_id)
+    .bind(amount)
+    .bind(new_balance)
+    .bind(ADMIN_ADJUST_ACTION)
+    .bind(admin_user_id.to_string())
+    .bind(&description)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("admin grant ledger write failed: {e}"))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| format!("admin grant commit failed: {e}"))?;
+    Ok(new_balance)
+}
+
+/// Complete a paid credit-pack purchase: add the credits with NO rollover cap and write the
+/// `sms_credit_purchase` ledger row. Idempotent by `reference` (the provider session id): a second
+/// call for the same session answers `Ok(None)` and adds nothing.
+pub async fn complete_credit_pack(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    credits: i32,
+    reference: &str,
+) -> Result<Option<i32>, String> {
+    if credits <= 0 {
+        return Err("credit pack credits must be positive".to_string());
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| format!("credit pack tx failed: {e}"))?;
+
+    let already: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM credit_transactions \
+          WHERE tenant_id = $1 AND action = $2 AND reference_id = $3 LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(PURCHASE_ACTION)
+    .bind(reference)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| format!("credit pack idempotency read failed: {e}"))?;
+    if already.is_some() {
+        tx.rollback().await.ok();
+        return Ok(None);
+    }
+
+    let new_balance: Option<i32> = sqlx::query_scalar(
+        "UPDATE tenant_plans \
+            SET credit_balance = credit_balance + $1, lifetime_credits = lifetime_credits + $1, \
+                updated_at = NOW() \
+          WHERE tenant_id = $2 \
+      RETURNING credit_balance",
+    )
+    .bind(credits)
+    .bind(tenant_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| format!("credit pack balance write failed: {e}"))?;
+
+    let Some(new_balance) = new_balance else {
+        tx.rollback().await.ok();
+        return Err("this workspace has no plan row to credit".to_string());
+    };
+
+    sqlx::query(
+        "INSERT INTO credit_transactions \
+            (tenant_id, amount, balance_after, action, reference_type, reference_id, description) \
+         VALUES ($1, $2, $3, $4, 'credit_pack', $5, $6)",
+    )
+    .bind(tenant_id)
+    .bind(credits)
+    .bind(new_balance)
+    .bind(PURCHASE_ACTION)
+    .bind(reference)
+    .bind(format!(
+        "Bought {credits} text credits \u{2014} a one-off purchase, not part of the monthly grant."
+    ))
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| format!("credit pack ledger write failed: {e}"))?;
+
+    tx.commit()
+        .await
+        .map_err(|e| format!("credit pack commit failed: {e}"))?;
+    Ok(Some(new_balance))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

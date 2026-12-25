@@ -319,10 +319,10 @@ html[data-theme="dark"] code{color:#fda4af}
       Onboarding, Follow-Ups, Calendar, Leads, Deals.</li>
     <li><strong>Audience &amp; Comms</strong> &mdash; Contacts, Lists, Tags, SMS Compliance, Tickets,
       Clients.</li>
-    <li><strong>Tenants &amp; Billing</strong> &mdash; Tenants, Plans &amp; Features, Provisioning,
-      Payment Providers, Plan &amp; Pricing.</li>
+    <li><strong>Tenants &amp; Billing</strong> &mdash; Tenants, Portfolio, Plans &amp; Features,
+      Provisioning, Payment Providers, Plan &amp; Pricing.</li>
     <li><strong>System &amp; Support</strong> &mdash; Email Provider, Email Templates, Email Branding,
-      Workspaces, Your Team, CoreSwift, API Keys, MCP, Portfolio.</li>
+      Workspaces, Your Team, CoreSwift, API Keys, MCP.</li>
     <li><strong>Library &amp; Content</strong> &mdash; Legal, Message Templates, Export Templates, Media.</li>
     <li><strong>Loyalty &amp; Rewards</strong> is NOT a pillar: MissedCall Respondr has no loyalty or
       rewards module (no points, tiers, reward routes, or tables), so the pillar was removed entirely
@@ -761,8 +761,10 @@ html[data-theme="dark"] code{color:#fda4af}
   catalogue. The MCP service keeps its own audit log; this screen does not pretend to show one.</p>
 
   <h2 id="portfolio">Portfolio &mdash; the operator's own businesses</h2>
-  <p><strong>Portfolio</strong> lists the businesses the platform operator owns. They are not client
-  accounts and they are not in the Tenants list, which is why they have a screen of their own. Each row
+  <p><strong>Portfolio</strong> is its own tab under <strong>Tenants &amp; Billing</strong>, beside
+  Tenants and never inside it: it lists the businesses the platform operator owns. They are not
+  customer accounts, and the Tenants screen carries its own &ldquo;include portfolio companies&rdquo;
+  tick box only so you can see them listed there when you want to. Each row on the Portfolio tab
   names the business and whether an account exists behind it.</p>
   <ul>
     <li><strong>Open</strong> signs into that company's own account in a new tab, with a short-lived
@@ -772,6 +774,16 @@ html[data-theme="dark"] code{color:#fda4af}
     <li>A business whose sign-in is suspended is marked as such on its row, so a failed Open is
       explained before you try it.</li>
   </ul>
+  <p><strong>What the Portfolio tab is not.</strong> It never lists another company's clients. The
+  <strong>SwiftImpact Solutions</strong> account keeps its own client roster in an <strong>Agency</strong>
+  tab inside that signed-in account only (never public, no admin screen, no admin client list). The
+  platform admin reaches those clients only by impersonating the SwiftImpact account; nothing under
+  <code>/api/v1/admin/*</code> lists, reads or edits them.</p>
+  <p><strong>Credits you add by hand.</strong> On the Tenants screen, <strong>Add credits</strong>
+  adds text credits to a workspace immediately and records the grant in the workspace's credit ledger
+  as an administrator adjustment &mdash; who, when, how many, the note you type and the balance
+  afterwards. Hand-added credits are not capped by the rollover limit. A workspace with no plan row is
+  seated on the cheapest active plan first, never on a retired tier.</p>
 
   <h2 id="legal">Legal &mdash; the account's terms and disclosures</h2>
   <p>The <strong>Library &amp; Content</strong> pillar holds every piece of legal text an account must

@@ -359,7 +359,7 @@ fn recorded_provider(raw: &str) -> Option<String> {
 /// exactly one active provider there is no ambiguity about what the customer meant, and the
 /// checkout proceeds instead of refusing forever. With zero or several, the caller refuses rather
 /// than guessing which account the money should reach.
-async fn active_provider_types(pool: &sqlx::PgPool) -> Result<Vec<String>, sqlx::Error> {
+pub(crate) async fn active_provider_types(pool: &sqlx::PgPool) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar::<_, String>(
         "SELECT provider_type FROM payment_providers \
          WHERE is_active = true ORDER BY provider_type",
@@ -473,7 +473,7 @@ fn resolve_rail(req: &Value, offer: Offer) -> Result<Option<Rail>, AppError> {
 }
 
 /// Get active payment provider configuration
-async fn get_active_provider(
+pub(crate) async fn get_active_provider(
     pool: &sqlx::PgPool,
     provider_type: &str,
 ) -> Result<Option<Value>, sqlx::Error> {
@@ -2619,6 +2619,54 @@ async fn handle_checkout_completed(
 
     if let Some(row) = session_row {
         let account_id: Uuid = row.try_get("tenant_id")?;
+        // ── A PAID TEXT-CREDIT PACK (migration 000122, David 2026-12-25) ─────────────────────────
+        // One-off purchase of extra text credits at the approved overage rate. It is NOT a plan
+        // purchase: no seat, no credentials mail, no affiliate money event — the money buys
+        // credits, so the ONLY effect is the wallet (no rollover cap) plus its ledger row, and
+        // `complete_credit_pack` is idempotent by the provider session id.
+        let kind: String = row.try_get("purchasable_type")?;
+        if kind == "credit_pack" {
+            let pack_meta: Value = row.try_get("metadata")?;
+            let credits = pack_meta
+                .get("credits")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            if credits <= 0 {
+                tracing::warn!(
+                    %account_id,
+                    session = %provider_session_id,
+                    "credit pack session carries no credits — nothing credited"
+                );
+                return Ok(());
+            }
+            match crate::sms_wallet::complete_credit_pack(
+                &state.pool,
+                account_id,
+                credits,
+                &provider_session_id,
+            )
+            .await
+            {
+                Ok(Some(balance)) => tracing::info!(
+                    %account_id,
+                    credits,
+                    balance,
+                    "text-credit pack purchased — credits added"
+                ),
+                Ok(None) => tracing::info!(
+                    %account_id,
+                    session = %provider_session_id,
+                    "credit pack already credited — no second credit"
+                ),
+                Err(e) => tracing::error!(
+                    %account_id,
+                    credits,
+                    error = %e,
+                    "credit pack could not be credited — the session is completed but the wallet was not written"
+                ),
+            }
+            return Ok(());
+        }
         session_account_for_affiliate = Some(account_id);
         let metadata: Value = row.try_get("metadata")?;
         let customer_email = metadata.get("customer_email").and_then(|v| v.as_str());

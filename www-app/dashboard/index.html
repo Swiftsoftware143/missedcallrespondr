@@ -388,6 +388,7 @@ import { ExportTemplates } from './modules/export-templates.min.js';
 // Library sub-tab: the per-account MEDIA LIBRARY on Cloudflare R2 (kanban t_b143bd0c).
 import { Media } from './modules/media.min.js';
 import { Billing } from './modules/billing.min.js';
+import { Agency, ClientAnalytics } from './modules/agency.min.js';
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
 import { Mcp } from './modules/mcp.min.js';
@@ -698,6 +699,10 @@ const App = () => {
       { id: 'billing', label: 'Plan & Billing', icon: '💳' }
     ] }
   ];
+  // THE AGENCY TAB (Muse bus 9563/9566/9567, migration 000122): rendered ONLY for the workspace the
+  // server flags `agency` (tenants.is_agency — SwiftImpact Solutions). It is never public: there is
+  // no link to it from any marketing page, and every route behind it refuses any other account.
+  if (API.user && API.user.agency) userMenu.push({ id: 'sec-agency', label: 'Agency', items: [ { id: 'agency', label: 'Agency clients', icon: '🏢' } ] });
   // The 6 admin pillars. Entries open the operator console (admin.missedcallrespondr.com) at that
   // screen — the admin console reads ?view=<id> on boot and scrolls it into the sidebar's accordion.
   const adminPillars = [
@@ -756,9 +761,13 @@ const App = () => {
       { id: 'media', label: 'Media', icon: '🖼️', local: true }
     ] }
   ];
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: Agency };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
+  // THE CLIENT ANALYTICS LOGIN (Muse bus 9571, migration 000122): a client's access_email login is
+  // analytics-only. It renders its OWN dashboard and nothing else — no sidebar, no other screen —
+  // and the server refuses every other route for its role with 403 regardless of this shell.
+  if (c.role === 'client_analytics') return html`<${ClientAnalytics} />`;
   const activePillar = adminPillars.filter(p => p.items.some(it => it.id === S.view))[0];
   const pillarOpen = (p) => (S.adminPillar === undefined) ? !!(activePillar && activePillar.id === p.id) : (S.adminPillar === p.id);
   const togglePillar = (p) => { S.adminPillar = pillarOpen(p) ? null : p.id; renderApp(); };

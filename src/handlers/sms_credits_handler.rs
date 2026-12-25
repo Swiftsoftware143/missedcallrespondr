@@ -257,8 +257,8 @@ pub async fn admin_run_sms_grants(
 }
 
 /// The tenant-facing routes are declared inside `sms_handler::router()` (`/credits`, `/mode`,
-/// `/credits/threshold` under `/api/v1/sms`); only the operator router is nested on its own, at
-/// `/api/v1/admin/sms` by `routes.rs`:
+/// `/credits/threshold`, `/credits/packs`, `/credits/packs/checkout` under `/api/v1/sms`); only the
+/// operator router is nested on its own, at `/api/v1/admin/sms` by `routes.rs`:
 ///
 ///   GET  /api/v1/admin/sms/credits             — balances, below-threshold flagged
 ///   POST /api/v1/admin/sms/credits/run-grants  — apply this month's grant for every workspace
@@ -266,4 +266,182 @@ pub fn admin_router() -> Router<AppState> {
     Router::new()
         .route("/credits", GET(admin_list_sms_credits))
         .route("/credits/run-grants", POST(admin_run_sms_grants))
+}
+
+// ── paid credit packs — the approved overage (David 2026-12-25, Muse bus 9563) ───────────────────
+
+/// GET /api/v1/sms/credits/packs — the paid top-up packs offered on Plan & Billing, the approved
+/// overage rate, and whether this installation can actually take a card payment right now.
+///
+/// The packs and the rate are DATA (`admin_settings.sms_credit_packs` / `sms_overage`), so the
+/// screen never hardcodes a price. `payment_ready` is the truth about the till: this install has
+/// ZERO `payment_providers` rows today, so a purchase answers a plain sentence instead of a dead
+/// card button (ARCHITECTURE 4.17).
+pub async fn get_credit_packs(
+    State(state): State<AppState>,
+    Extension(_claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    let packs = sms_wallet::credit_packs(&state.pool)
+        .await
+        .map_err(AppError::Internal)?;
+    let (text_cents, call_cents) = sms_wallet::overage_rates(&state.pool).await;
+    let payment_ready =
+        crate::handlers::checkout_handler::get_active_provider(&state.pool, "stripe")
+            .await
+            .ok()
+            .flatten()
+            .map(|p| !p["api_key"].as_str().unwrap_or("").trim().is_empty())
+            .unwrap_or(false);
+    Ok(Json(json!({
+        "success": true,
+        "packs": packs,
+        "overage": { "text_credit_cents": text_cents, "call_minute_cents": call_cents },
+        "payment_ready": payment_ready,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreditPackCheckoutInput {
+    pub pack_id: String,
+}
+
+/// POST /api/v1/sms/credits/packs/checkout — {"pack_id": "pack_500"}.
+///
+/// Answers `{checkout_url}` when a Stripe checkout session was created, or `{checkout_url: null,
+/// error: "<plain sentence>"}` (200, the till pattern this app already uses) when no card payment
+/// provider is configured, the pack is unknown, or Stripe refused. NEVER charges by itself and
+/// NEVER credits by itself: the credits are added only by the verified `checkout.session.completed`
+/// webhook (`checkout_handler::handle_checkout_completed` → `sms_wallet::complete_credit_pack`).
+pub async fn checkout_credit_pack(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<CreditPackCheckoutInput>,
+) -> Result<Json<Value>, AppError> {
+    let pack = sms_wallet::credit_packs(&state.pool)
+        .await
+        .map_err(AppError::Internal)?
+        .into_iter()
+        .find(|p| p.id == body.pack_id.trim());
+
+    let Some(pack) = pack else {
+        return Ok(Json(json!({
+            "success": false,
+            "checkout_url": Value::Null,
+            "error": "That credit pack is not available."
+        })));
+    };
+
+    let api_key = crate::handlers::checkout_handler::get_active_provider(&state.pool, "stripe")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|p| p["api_key"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    let api_key = api_key.trim().to_string();
+    if api_key.is_empty() {
+        tracing::warn!(
+            tenant = %claims.aid,
+            pack = %pack.id,
+            "text-credit pack REFUSED: no active stripe provider"
+        );
+        return Ok(Json(json!({
+            "success": false,
+            "checkout_url": Value::Null,
+            "pack": pack,
+            "error": "Buying extra text credits is not available yet — card payment is not switched on for this installation. Nothing was charged. Please contact support."
+        })));
+    }
+
+    let base_url = crate::auth::account_claim::APP_URL;
+    let success_url = format!("{base_url}/dashboard/#billing?purchase=success");
+    let cancel_url = format!("{base_url}/dashboard/#billing?purchase=cancelled");
+    let amount = format!("{:.2}", pack.price_cents as f64 / 100.0);
+    let params = [
+        ("mode", "payment"),
+        ("payment_method_types[]", "card"),
+        ("line_items[0][price_data][currency]", "usd"),
+        (
+            "line_items[0][price_data][unit_amount]",
+            &pack.price_cents.to_string(),
+        ),
+        (
+            "line_items[0][price_data][product_data][name]",
+            &format!("Text credits — {}", pack.label),
+        ),
+        ("line_items[0][quantity]", "1"),
+        ("success_url", &success_url),
+        ("cancel_url", &cancel_url),
+        ("metadata[tenant_id]", &claims.aid.to_string()),
+        ("metadata[credit_pack_id]", &pack.id),
+        ("metadata[credits]", &pack.credits.to_string()),
+    ];
+
+    let api_base =
+        std::env::var("STRIPE_API_BASE").unwrap_or_else(|_| "https://api.stripe.com".to_string());
+    let resp = reqwest::Client::new()
+        .post(format!("{api_base}/v1/checkout/sessions"))
+        .header("Authorization", format!("Bearer {api_key}"))
+        .form(&params)
+        .send()
+        .await;
+
+    match resp {
+        Ok(r) if r.status().is_success() => {
+            let json: Value = r
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let stripe_session_id = json["id"].as_str().unwrap_or("").to_string();
+            let checkout_url = json["url"].as_str().unwrap_or("").to_string();
+            if stripe_session_id.is_empty() || checkout_url.is_empty() {
+                return Ok(Json(json!({
+                    "success": false,
+                    "checkout_url": Value::Null,
+                    "error": "No charge was made — the payment processor did not open a checkout page. Please try again."
+                })));
+            }
+            sqlx::query(
+                "INSERT INTO checkout_sessions \
+                    (id, tenant_id, user_id, provider_type, provider_session_id, purchasable_type, \
+                     amount, currency, status, metadata, created_at, updated_at) \
+                 VALUES ($1, $2, $3, 'stripe', $4, 'credit_pack', $5::numeric, 'USD', 'pending', $6::jsonb, NOW(), NOW())",
+            )
+            .bind(Uuid::new_v4())
+            .bind(claims.aid)
+            .bind(claims.sub)
+            .bind(&stripe_session_id)
+            .bind(&amount)
+            .bind(json!({
+                "credit_pack_id": pack.id,
+                "credits": pack.credits,
+                "price_cents": pack.price_cents,
+                "tenant_id": claims.aid,
+            }))
+            .execute(&state.pool)
+            .await?;
+            Ok(Json(json!({
+                "success": true,
+                "checkout_url": checkout_url,
+                "session_id": stripe_session_id,
+                "pack": pack
+            })))
+        }
+        Ok(r) => {
+            let status = r.status();
+            tracing::warn!(tenant = %claims.aid, %status, "text-credit pack: Stripe refused the checkout");
+            Ok(Json(json!({
+                "success": false,
+                "checkout_url": Value::Null,
+                "error": "No charge was made — the payment processor did not accept the checkout request. Please try again later."
+            })))
+        }
+        Err(e) => {
+            tracing::warn!(tenant = %claims.aid, error = %e, "text-credit pack: Stripe unreachable");
+            Ok(Json(json!({
+                "success": false,
+                "checkout_url": Value::Null,
+                "error": "No charge was made — the payment processor could not be reached. Please try again later."
+            })))
+        }
+    }
 }

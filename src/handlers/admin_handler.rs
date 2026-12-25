@@ -1052,86 +1052,67 @@ pub async fn resend_owner_credentials(
     })))
 }
 
-/// Admin: add credits to a tenant
+/// POST /api/v1/admin/tenants/:id/credits — the operator's manual text-credit grant.
+///
+/// LEDGERED (David 2026-12-25, Muse bus 9563 — "credits admin add/purchase"): the grant adds to the
+/// wallet with NO rollover cap and writes ONE `admin_adjust` row naming the operator, the amount,
+/// the note and the balance after. A workspace with no plan row is seated on the cheapest ACTIVE
+/// plan first (a grant is not a purchase: never a retired tier, never a paid tier's entitlements).
 pub async fn add_credits(
     State(state): State<AppState>,
     Path(tenant_id_str): Path<String>,
+    Extension(claims): Extension<Claims>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<Value>, AppError> {
-    use sqlx::Row;
     let tenant_id = Uuid::parse_str(&tenant_id_str)
         .map_err(|_| AppError::BadRequest("Invalid tenant ID".into()))?;
-    let amount = body
+
+    // `amount` stays required and positive; the optional note lands in the ledger row (bounded so an
+    // accidental paste cannot bloat it).
+    let amount_i64 = body
         .get("amount")
         .and_then(|v| v.as_i64())
-        .ok_or_else(|| AppError::BadRequest("amount (integer) required".into()))?
-        as i32;
-
-    if amount <= 0 {
-        return Err(AppError::BadRequest("Amount must be positive".into()));
+        .ok_or_else(|| AppError::BadRequest("amount (integer) required".into()))?;
+    if amount_i64 <= 0 || amount_i64 > i32::MAX as i64 {
+        return Err(AppError::BadRequest(
+            "Amount must be a positive whole number".into(),
+        ));
     }
+    let amount = amount_i64 as i32;
+    let note: String = body
+        .get("note")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(500)
+        .collect();
 
-    // Upsert tenant_plan with credit increase
-    let existing = sqlx::query("SELECT credit_balance FROM tenant_plans WHERE tenant_id = $1")
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM tenants WHERE id = $1")
         .bind(tenant_id)
         .fetch_optional(&state.pool)
         .await?;
-
-    match existing {
-        Some(row) => {
-            let current: i32 = row.try_get("credit_balance").unwrap_or(0);
-            let new_balance = current.checked_add(amount).unwrap_or(i32::MAX);
-            sqlx::query(
-                "UPDATE tenant_plans SET credit_balance = $1, lifetime_credits = lifetime_credits + $2, updated_at = NOW() WHERE tenant_id = $3"
-            )
-            .bind(new_balance)
-            .bind(amount)
-            .bind(tenant_id)
-            .execute(&state.pool)
-            .await?;
-        }
-        None => {
-            // Try to find any plan to associate, or use a dummy fallback.
-            // Deterministic (kanban t_b73c597e): `sort_order` defaults to 0 and only the seeded rows
-            // set it, so Enterprise and Pro both sit at 0 and this `LIMIT 1` used to pick whichever
-            // row the planner happened to return first — the same inconsistent-sort_order class as
-            // the Plans list. The tie now breaks on price, then name, so a credit grant can never
-            // seat the $199 tier by accident.
-            //
-            // ACTIVE ONLY, cheapest first (measured live 2026-10-17): the operator RETIRED "Pro"
-            // (is_active=false, sort_order 0, $49) when "Pro Monthly" replaced it, and the old
-            // ordering still picked the retired row for a credit grant — so a tenant with no plan
-            // silently received 100 leads / 50 tags / dual routing, i.e. a paid tier's entitlements,
-            // from a grant that only ever promises credits. A grant is not a purchase: seat the
-            // cheapest plan the operator still offers (the free tier, when there is one) and never
-            // one they have switched off.
-            let plan = sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM plans WHERE is_active = true \
-                 ORDER BY price_monthly ASC NULLS LAST, sort_order ASC, name ASC LIMIT 1",
-            )
-            .fetch_optional(&state.pool)
-            .await?;
-            if let Some(pid) = plan {
-                sqlx::query(
-                    "INSERT INTO tenant_plans (tenant_id, plan_id, credit_balance, lifetime_credits, status, billing_cycle) VALUES ($1, $2, $3, $4, 'active', 'manual')"
-                )
-                .bind(tenant_id)
-                .bind(pid)
-                .bind(amount)
-                .bind(amount)
-                .execute(&state.pool)
-                .await?;
-            } else {
-                return Err(AppError::Internal(
-                    "No plans exist. Create a plan first.".into(),
-                ));
-            }
-        }
+    if exists.is_none() {
+        return Err(AppError::NotFound("That workspace does not exist.".into()));
     }
+
+    let new_balance = crate::sms_wallet::admin_grant_credits(
+        &state.pool,
+        tenant_id,
+        amount,
+        claims.sub,
+        &claims.email,
+        &note,
+    )
+    .await
+    .map_err(AppError::Internal)?;
 
     Ok(Json(json!({
         "message": format!("Added {} credits", amount),
-        "tenant_id": tenant_id_str
+        "tenant_id": tenant_id_str,
+        "amount": amount,
+        "balance_after": new_balance,
+        "action": crate::sms_wallet::ADMIN_ADJUST_ACTION,
     })))
 }
 

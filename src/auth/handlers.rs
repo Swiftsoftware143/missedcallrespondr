@@ -676,6 +676,14 @@ pub async fn me(
         .fetch_optional(&state.pool)
         .await?
         .unwrap_or_default(),
+        // THE AGENCY TAB'S FLAG (migration 000122, Muse bus 9563/9566/9567): true only for the
+        // workspace flagged `tenants.is_agency` (SwiftImpact Solutions). The tab is never public
+        // and no other account's console renders it.
+        agency: sqlx::query_scalar::<_, bool>("SELECT is_agency FROM tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .unwrap_or(false),
     }))
 }
 

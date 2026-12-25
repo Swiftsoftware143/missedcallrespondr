@@ -1,5 +1,6 @@
 pub mod account_export;
 pub mod admin_handler;
+pub mod agency_handler;
 pub mod api_key_handler;
 pub mod billing_settings_handler;
 pub mod booking_handler;

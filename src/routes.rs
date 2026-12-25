@@ -262,6 +262,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // `auth::route_policy.rs` pins the exact `.route(` literal count of this file; the module
         // declares its own routes and this line names only the prefix.
         .nest("/api/v1/sms", crate::handlers::sms_handler::router())
+        // THE AGENCY TAB (migration 000122, Muse bus 9563/9566/9567/9571, kanban t_6238b191):
+        // SwiftImpact Solutions' OWN client roster (`/clients` + `/clients/:id`) and the client's
+        // analytics-only dashboard (`/client/analytics`). Nested, not `.route(` — the census in
+        // `auth::route_policy.rs` pins this file's `.route(` literals, and the module declares its
+        // own routes. Every route is scoped to `claims.aid` and refused unless that workspace
+        // carries `tenants.is_agency`; there is deliberately NO `/api/v1/admin/*` arm for these
+        // rows (the platform admin console sees portfolio + regular accounts only).
+        .nest("/api/v1/agency", crate::handlers::agency_handler::router())
         // The booking settings + conversation audit (card t_1c2d2314): the calendar catalogue the
         // picker renders, the workspace default, the per-campaign calendar, and the conversations
         // CoreSwift actually booked. Nested for the same reason as the SMS door above — the census

@@ -43,6 +43,11 @@ export const ADMIN_PILLARS = [
   ] },
   { id: 'pil-billing', label: 'Tenants & Billing', items: [
     { id: 'tenants', label: 'Tenants', icon: '🗂️', adminOnly: true },
+    // PORTFOLIO IS ITS OWN TAB (David 2026-12-25, Muse bus 9563 — "admin tab portfolio separate"):
+    // the operator's own businesses sit beside the customers, never inside them. The Tenants tab
+    // also keeps its own Portfolio screen; this tab is the separate front door. The Agency tab
+    // (SwiftImpact's clients) is NOT here and has no admin screen at all (Muse bus 9566/9567).
+    { id: 'portfolio', label: 'Portfolio', icon: '🏢', adminOnly: true },
     { id: 'plans', label: 'Plans & Features', icon: '💳', adminOnly: true },
     { id: 'provisioning', label: 'Provisioning', icon: '🏷', adminOnly: true },
     { id: 'payment-providers', label: 'Payment Providers', icon: '💳', adminOnly: true },
@@ -56,8 +61,7 @@ export const ADMIN_PILLARS = [
     { id: 'team', label: 'Your Team', icon: '👥' },
     { id: 'core', label: 'CoreSwift', icon: '🔗' },
     { id: 'api-keys', label: 'API Keys', icon: '🔑' },
-    { id: 'mcp', label: 'MCP', icon: '🔌' },
-    { id: 'portfolio', label: 'Portfolio', icon: '🏢' }
+    { id: 'mcp', label: 'MCP', icon: '🔌' }
   ] }
 ];
 

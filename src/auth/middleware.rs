@@ -127,6 +127,15 @@ pub fn admin_surface_denied_for(path: &str, role: &str, impersonating: bool) -> 
     admin_surface_denied(path, role)
 }
 
+/// The ONLY two routes a `client_analytics` login may open (Muse bus 9571, kanban t_6238b191):
+/// its own analytics dashboard and its own identity read. Read-only; everything else is 403.
+fn client_analytics_may_open(path: &str, method: &axum::http::Method) -> bool {
+    match path {
+        "/api/v1/agency/client/analytics" | "/api/v1/auth/me" => method == axum::http::Method::GET,
+        _ => false,
+    }
+}
+
 /// NO MACHINE CREDENTIAL TOUCHES MONEY (David, 2026-12-11, fleet rule ARCHITECTURE 4.14).
 ///
 /// An API key is a long-lived string that lives in someone's script, CI job or Zap, with nobody
@@ -276,6 +285,35 @@ pub async fn auth_middleware(
                 "error": "Platform admin role required",
                 "required_role": "admin",
                 "role": claims.role,
+            })),
+        ));
+    }
+
+    // ── A CLIENT ANALYTICS LOGIN OPENS ONE SCREEN AND NOTHING ELSE (Muse bus 9571) ─────────────
+    // Every agency client's login is a `client_analytics` users row (handlers::agency_handler).
+    // The allowlist is decided HERE, at the one choke point every protected route passes through,
+    // so a route added to this app later is closed by default rather than open by default:
+    //
+    //   GET /api/v1/agency/client/analytics   — its OWN analytics dashboard
+    //   GET /api/v1/auth/me                   — who am I (the console's identity read)
+    //
+    // Everything else is refused 403 before any handler runs: the agency tab, sibling clients,
+    // settings / billing / plan / admin / portfolio screens, and every mutation. The client's own
+    // analytics handler resolves the record from the login's own address inside its own agency
+    // workspace, so "own data" is scoped server-side, not by hiding UI.
+    if claims.role == crate::handlers::agency_handler::CLIENT_ANALYTICS_ROLE
+        && !client_analytics_may_open(req.uri().path(), req.method())
+    {
+        tracing::warn!(
+            path = %req.uri().path(),
+            "refused a client analytics login beyond its own dashboard"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": crate::handlers::agency_handler::CLIENT_ANALYTICS_ONLY_SENTENCE,
+                "role": claims.role,
+                "status": 403
             })),
         ));
     }

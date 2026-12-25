@@ -45,6 +45,26 @@ const loadWallet = (st) => {
   }).catch(() => { st.wallet = null; st.walletLoaded = true; st.walletBusy = null; renderApp(); });
 };
 
+// PAID TEXT-CREDIT PACKS — the approved overage top-up (migration 000122, David 2026-12-25,
+// Muse bus 9563). The packs and the per-text rate are DATA from the server (`admin_settings`), never
+// a price written here. `payment_ready` is the till's own answer: when it is false the button says
+// so instead of opening a dead checkout, and pressing Buy answers the server's plain sentence.
+const loadPacks = (st) => {
+  API.get('/sms/credits/packs').then(d => {
+    st.packs = d || null; st.packsLoaded = true; renderApp();
+  }).catch(() => { st.packs = null; st.packsLoaded = true; renderApp(); });
+};
+
+const buyPack = async (st, packId) => {
+  st.packBusy = packId; st.error = null; st.notice = null; renderApp();
+  try {
+    const d = await API.post('/sms/credits/packs/checkout', { pack_id: packId });
+    if (d && d.checkout_url) { window.location.href = d.checkout_url; return; }
+    if (d && d.error) st.error = d.error; else st.error = 'That purchase could not be started. Nothing was charged.';
+  } catch (e) { st.error = e.message; }
+  st.packBusy = null; renderApp();
+};
+
 const setSmsMode = async (st, mode) => {
   st.walletBusy = mode; st.error = null; st.notice = null; renderApp();
   try {
@@ -80,11 +100,12 @@ const saveAlertThreshold = async (st, raw) => {
 };
 
 const Billing = () => {
-  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null, walletThresholdEdit: null });
+  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null, walletThresholdEdit: null, packs: null, packsLoaded: false, packBusy: null });
   if (!st.loaded && !st.busy) {
     st.busy = true;
     loadPlanRequests(st);
     if (!st.walletLoaded) loadWallet(st);
+    if (!st.packsLoaded) loadPacks(st);
     API.get('/plans').then(d => {
       const list = (d && d.plans) || d || [];
       st.plans = (Array.isArray(list) ? list : []).filter(p => p.is_active !== false);
@@ -470,9 +491,27 @@ const Billing = () => {
       </div>
     </div>`;
   };
+  // PAID TEXT-CREDIT PACKS (migration 000122): the approved overage at $0.02 per extra text, sold
+  // as packs whose price and size come from the server. No payment provider is armed on this
+  // installation yet, so the note beside the buttons says so and the server answers a plain
+  // sentence rather than charging anything.
+  const packsCard = () => {
+    if (!st.packsLoaded || !st.packs || !st.packs.packs || !st.packs.packs.length) return null;
+    const p = st.packs;
+    const rate = (p.overage && p.overage.text_credit_cents != null) ? '$' + (p.overage.text_credit_cents / 100).toFixed(2) : '$0.02';
+    return html`<div class="card" id="texting-credit-packs">
+      <h3 class="font-semibold mb-1">Buy more text credits</h3>
+      <p class="text-sm text-gray-600">Extra texts cost <strong>${rate} each</strong>. A pack adds its credits on top of your plan — one credit covers one text message.</p>
+      <div data-packs class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap">
+        ${p.packs.map(pk => html`<button type="button" class="btn btn-outline" data-pack=${pk.id} disabled=${!!st.packBusy} onClick=${() => buyPack(st, pk.id)}>${pk.label} — $${(pk.price_cents / 100).toFixed(2)}</button>`)}
+      </div>
+      ${p.payment_ready === false && html`<p class="text-xs text-gray-500 mt-2" id="packs-till-note">Card payment is not switched on for this installation yet — nothing can be charged, and pressing a pack tells you exactly that.</p>`}
+    </div>`;
+  };
   return html`<div data-billing="screen">
     <h2 class="text-xl font-bold mb-4">Plan & Billing</h2>
     ${walletCard()}
+    ${packsCard()}
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700" id="billing-error">${st.error}</p></div>`}
     ${st.requestFor && html`<div class="card" style="border-left:4px solid #2563eb" id="billing-request">
       <p class="text-sm text-gray-700">You can still move plan: send the request and our team completes the switch for you.</p>

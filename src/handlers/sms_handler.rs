@@ -690,4 +690,15 @@ pub fn router() -> axum::Router<AppState> {
             "/credits/threshold",
             PUT(crate::handlers::sms_credits_handler::set_sms_alert_threshold),
         )
+        // paid text-credit packs at the approved overage rate (migrations/000122, David 2026-12-25,
+        // Muse bus 9563): the pack list + the checkout arm. Nothing is credited here — only the
+        // verified provider webhook adds credits (`sms_wallet::complete_credit_pack`).
+        .route(
+            "/credits/packs",
+            GET(crate::handlers::sms_credits_handler::get_credit_packs),
+        )
+        .route(
+            "/credits/packs/checkout",
+            POST(crate::handlers::sms_credits_handler::checkout_credit_pack),
+        )
 }

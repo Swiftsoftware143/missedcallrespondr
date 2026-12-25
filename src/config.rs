@@ -356,6 +356,11 @@ pub struct MeResponse {
     /// it to say the business domain is missing and point at the Profile screen's field.
     #[serde(default)]
     pub business_domain: String,
+    /// TRUE when this workspace carries `tenants.is_agency` — the ONE account (SwiftImpact
+    /// Solutions) that gets the Agency tab (migration 000122, Muse bus 9563/9566/9567). Always
+    /// serialised so the console can decide whether to render the tab at all.
+    #[serde(default)]
+    pub agency: bool,
 }
 
 #[derive(Debug, Deserialize)]
