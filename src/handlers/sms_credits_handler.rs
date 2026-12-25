@@ -6,6 +6,8 @@
 //!
 //!   GET  /api/v1/sms/credits               — the wallet: mode, this month used, balance, next grant
 //!   PUT  /api/v1/sms/mode                  — choose "MissedCall credits" or "my own Telnyx key"
+//!   PUT  /api/v1/sms/credits/threshold     — the workspace's own low-balance alert threshold (null = default)
+//!   GET  /api/v1/admin/sms/credits         — operator view: every workspace's balance, below-threshold flagged
 //!   POST /api/v1/admin/sms/credits/run-grants — apply this month's plan grant for every workspace
 //!
 //! All the arithmetic lives in `crate::sms_wallet` (the one send path charges from there too), so
@@ -15,7 +17,7 @@ use crate::error::AppError;
 use crate::sms_wallet;
 use crate::state::AppState;
 use axum::extract::{Extension, State};
-use axum::routing::post as POST;
+use axum::routing::{get as GET, post as POST};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::Deserialize;
@@ -77,6 +79,136 @@ pub async fn set_sms_mode(
     Ok(Json(summary_json(&state, claims.aid).await?))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ThresholdInput {
+    /// The workspace's own low-balance threshold in credits; null (or omitted) returns to the default.
+    pub threshold: Option<i64>,
+}
+
+/// PUT /api/v1/sms/credits/threshold — {"threshold": 15} sets the workspace's own low-balance
+/// alert level; {"threshold": null} clears it back to the default (20% of the monthly grant, or 10
+/// credits when the plan grants none). The threshold is DATA, per workspace (kanban t_3a2fd1c5).
+pub async fn set_sms_alert_threshold(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<ThresholdInput>,
+) -> Result<Json<Value>, AppError> {
+    match body.threshold {
+        Some(n) => {
+            let clamped = i32::try_from(n).map_err(|_| {
+                AppError::BadRequest(
+                    "Pick a threshold between 0 and 1000000 text credits, or clear it to use the default."
+                        .to_string(),
+                )
+            })?;
+            if clamped < 0 {
+                return Err(AppError::BadRequest(
+                    "Pick a threshold of zero or more text credits, or clear it to use the default."
+                        .to_string(),
+                ));
+            }
+            sqlx::query(
+                "UPDATE tenants SET sms_alert_threshold = $1, updated_at = now() WHERE id = $2",
+            )
+            .bind(clamped)
+            .bind(claims.aid)
+            .execute(&state.pool)
+            .await?;
+        }
+        None => {
+            sqlx::query(
+                "UPDATE tenants SET sms_alert_threshold = NULL, updated_at = now() WHERE id = $1",
+            )
+            .bind(claims.aid)
+            .execute(&state.pool)
+            .await?;
+        }
+    }
+    Ok(Json(summary_json(&state, claims.aid).await?))
+}
+
+/// GET /api/v1/admin/sms/credits — the operator view: every workspace's text-credit balance, its
+/// plan, its threshold, and whether it is below that threshold (so a low workspace is visible
+/// before the owner writes in). Read-only; operator-role only.
+pub async fn admin_list_sms_credits(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    if !crate::auth::middleware::is_platform_admin(&claims.role) {
+        return Err(AppError::Forbidden(
+            "Only an operator can see every workspace's text-credit balance.".to_string(),
+        ));
+    }
+    use sqlx::Row;
+    let rows = sqlx::query(
+        "SELECT t.id, t.name, t.slug, t.sms_mode, t.sms_alert_threshold,
+                COALESCE((SELECT u.email FROM users u
+                           WHERE u.tenant_id = t.id AND btrim(u.email) <> ''
+                           ORDER BY (u.role = 'admin') DESC, u.created_at ASC LIMIT 1), '') AS owner_email,
+                COALESCE((SELECT p.name FROM tenant_plans tp JOIN plans p ON p.id = tp.plan_id
+                           WHERE tp.tenant_id = t.id AND tp.status = 'active' LIMIT 1), '') AS plan_name,
+                COALESCE((SELECT tp.credit_balance FROM tenant_plans tp
+                           WHERE tp.tenant_id = t.id AND tp.status = 'active' LIMIT 1), 0)::bigint AS balance
+           FROM tenants t
+          ORDER BY balance ASC, t.created_at DESC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut accounts: Vec<Value> = Vec::with_capacity(rows.len());
+    let mut below = 0i64;
+    for row in rows.iter() {
+        let id: Uuid = row.get("id");
+        let mode: String = row.get("sms_mode");
+        let balance: i64 = row.get("balance");
+        let overridden: Option<i32> = row.get("sms_alert_threshold");
+        // The plan's monthly grant comes from the same resolver the send path uses, so the
+        // threshold the operator sees is the one that fired.
+        let grant = sms_wallet::plan_monthly_grant(&state.pool, id)
+            .await
+            .unwrap_or(0);
+        let unlimited = grant < 0;
+        let alert_threshold = overridden
+            .map(i64::from)
+            .unwrap_or_else(|| sms_wallet::default_alert_threshold(grant));
+        // BYO-key workspaces are silent by design (they pay their own provider bill); the operator
+        // list still shows them, flagged `own_key`, but never as "below threshold".
+        let below_threshold =
+            mode == "credits" && !unlimited && balance >= 1 && balance <= alert_threshold;
+        if below_threshold {
+            below += 1;
+        }
+        let banner = if below_threshold {
+            Some(sms_wallet::low_balance_banner(balance))
+        } else {
+            None
+        };
+        accounts.push(json!({
+            "id": id,
+            "name": row.get::<String, _>("name"),
+            "slug": row.get::<String, _>("slug"),
+            "owner_email": row.get::<String, _>("owner_email"),
+            "plan_name": row.get::<String, _>("plan_name"),
+            "mode": mode,
+            "balance": balance,
+            "monthly_grant": grant,
+            "unlimited": unlimited,
+            "alert_threshold": alert_threshold,
+            "alert_threshold_override": overridden,
+            "below_threshold": below_threshold,
+            "banner": banner,
+        }));
+    }
+
+    Ok(Json(json!({
+        "success": true,
+        "period": sms_wallet::period_of(Utc::now()),
+        "total_accounts": accounts.len(),
+        "accounts_below_threshold": below,
+        "accounts": accounts,
+    })))
+}
+
 /// POST /api/v1/admin/sms/credits/run-grants — apply the monthly grant for every workspace.
 ///
 /// A convenience for a monthly scheduler: the grant is lazy and catches up on its own (on the
@@ -124,9 +256,14 @@ pub async fn admin_run_sms_grants(
     })))
 }
 
-/// The tenant-facing routes are declared inside `sms_handler::router()` (`/credits`, `/mode`
-/// under `/api/v1/sms`); only the operator router is nested on its own, at
-/// `/api/v1/admin/sms/credits` by `routes.rs`.
+/// The tenant-facing routes are declared inside `sms_handler::router()` (`/credits`, `/mode`,
+/// `/credits/threshold` under `/api/v1/sms`); only the operator router is nested on its own, at
+/// `/api/v1/admin/sms` by `routes.rs`:
+///
+///   GET  /api/v1/admin/sms/credits             — balances, below-threshold flagged
+///   POST /api/v1/admin/sms/credits/run-grants  — apply this month's grant for every workspace
 pub fn admin_router() -> Router<AppState> {
-    Router::new().route("/run-grants", POST(admin_run_sms_grants))
+    Router::new()
+        .route("/credits", GET(admin_list_sms_credits))
+        .route("/credits/run-grants", POST(admin_run_sms_grants))
 }

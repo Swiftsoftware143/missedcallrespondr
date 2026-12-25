@@ -685,4 +685,9 @@ pub fn router() -> axum::Router<AppState> {
             "/mode",
             PUT(crate::handlers::sms_credits_handler::set_sms_mode),
         )
+        // the workspace's own low-balance alert threshold (migrations/000121, kanban t_3a2fd1c5)
+        .route(
+            "/credits/threshold",
+            PUT(crate::handlers::sms_credits_handler::set_sms_alert_threshold),
+        )
 }

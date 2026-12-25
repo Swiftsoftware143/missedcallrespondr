@@ -57,8 +57,30 @@ const setSmsMode = async (st, mode) => {
   st.walletBusy = null; renderApp();
 };
 
+// THE LOW-BALANCE ALERT THRESHOLD (migrations/000121, kanban t_3a2fd1c5). The threshold is DATA,
+// per workspace: what the owner types here is the level the banner (and the once-a-month email)
+// fires at, and an empty box clears back to the default (20% of the plan's monthly grant).
+const saveAlertThreshold = async (st, raw) => {
+  const text = raw == null ? '' : String(raw).trim();
+  const threshold = text === '' ? null : Number(text);
+  if (threshold !== null && (!isFinite(threshold) || threshold < 0 || Math.floor(threshold) !== threshold)) {
+    st.error = 'Type a whole number of text credits, or clear the box to use the default.';
+    renderApp(); return;
+  }
+  st.walletBusy = 'threshold'; st.error = null; st.notice = null; renderApp();
+  try {
+    const w = await API.put('/sms/credits/threshold', { threshold });
+    if (w && w.mode) st.wallet = w;
+    st.walletThresholdEdit = null;
+    st.notice = threshold === null
+      ? 'Your low-balance alert is back to the default level.'
+      : 'Your low-balance alert fires at ' + threshold + ' text credits and below.';
+  } catch (e) { st.error = e.message; }
+  st.walletBusy = null; renderApp();
+};
+
 const Billing = () => {
-  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null });
+  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null, walletThresholdEdit: null });
   if (!st.loaded && !st.busy) {
     st.busy = true;
     loadPlanRequests(st);
@@ -420,13 +442,28 @@ const Billing = () => {
     const nextLabel = nextDate && isFinite(nextDate.getTime())
       ? nextDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
       : 'the 1st';
-    return html`<div class="card" id="texting-credits" data-sms-mode=${w.mode || 'credits'}>
+    return html`<div class="card" id="texting-credits" data-sms-mode=${w.mode || 'credits'} data-below-threshold=${w.below_threshold ? 'yes' : 'no'}>
       <h3 class="font-semibold mb-1">Texting credits</h3>
+      ${w.low_balance_banner && html`<div id="low-balance-banner" role="status" style="border-left:4px solid #f59e0b;background:#fffbeb;padding:10px 12px;border-radius:8px;margin:8px 0">
+        <p class="text-sm" style="color:#92400e;font-weight:600">${w.low_balance_banner}</p>
+      </div>`}
       <p class="text-sm text-gray-600" id="texting-credits-mode">You text with: <strong>${w.mode_label || w.mode}</strong> — one credit covers one text message.</p>
       ${unlimited
         ? html`<p class="text-sm text-gray-700 mt-2" id="texting-credits-balance">Your plan includes unlimited text credits, so every missed call is answered by text.</p>`
         : html`<p class="text-sm text-gray-700 mt-2" id="texting-credits-balance"><strong>${w.balance}</strong> text credits left · ${w.this_month_used} used this month · next monthly grant: ${w.next_grant_amount} on ${nextLabel} (unused credits roll over, up to ${w.rollover_cap}).</p>`}
       ${w.refusal && html`<p class="text-sm text-red-700 mt-2" id="texting-credits-refusal">${w.refusal}</p>`}
+      ${!unlimited && w.mode === 'credits' && html`<div class="mt-3" id="sms-alert-threshold">
+        <label class="text-sm font-medium block mb-1" for="sms-alert-threshold-input">Warn me when my text credits fall to</label>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input class="input" id="sms-alert-threshold-input" type="number" min="0" step="1" style="max-width:120px" aria-label="Low-balance alert threshold in text credits"
+            value=${st.walletThresholdEdit != null ? st.walletThresholdEdit : String(w.alert_threshold)}
+            onInput=${(e) => { st.walletThresholdEdit = e.target.value; }} />
+          <span class="text-sm text-gray-600">text credits${w.alert_threshold_override == null ? ' (default)' : ''}</span>
+          <button class="btn" id="sms-alert-threshold-save" disabled=${!!st.walletBusy} onClick=${() => saveAlertThreshold(st, st.walletThresholdEdit == null ? String(w.alert_threshold) : st.walletThresholdEdit)}>Save</button>
+          ${w.alert_threshold_override != null && html`<button class="btn" id="sms-alert-threshold-clear" disabled=${!!st.walletBusy} onClick=${() => saveAlertThreshold(st, null)}>Use default</button>`}
+        </div>
+        <p class="text-xs text-gray-500 mt-1">At or below this many credits the banner above shows, and we email you once a month. Clear the box and save to go back to the default.</p>
+      </div>`}
       <div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap">
         ${w.mode !== 'credits' && html`<button class="btn" id="sms-mode-credits" disabled=${!!st.walletBusy} onClick=${() => setSmsMode(st, 'credits')}>Use MissedCall credits</button>`}
         ${w.mode !== 'own_key' && w.own_key_connected && html`<button class="btn" id="sms-mode-own" disabled=${!!st.walletBusy} onClick=${() => setSmsMode(st, 'own_key')}>Use my own Telnyx key</button>`}

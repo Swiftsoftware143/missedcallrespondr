@@ -51,6 +51,36 @@ pub const NO_CREDITS_SENTENCE: &str =
 pub const NO_KEY_SENTENCE: &str =
     "Connect your own Telnyx account to send texts, or switch back to MissedCall credits on the Plan & Billing screen.";
 
+/// The fraction of the monthly grant below which a low-balance alert fires, as a whole percent.
+/// Same default IncentiveSwift shipped (commit 47b55be7, kanban t_3695b751 follow-on).
+pub const ALERT_FRACTION_PERCENT: i64 = 20;
+
+/// The alert threshold when the plan grants no monthly credits (pack-only / Free = 0): 10 credits.
+pub const PACK_ONLY_ALERT_THRESHOLD: i64 = 10;
+
+/// The default alert threshold for a monthly grant: 20% of the grant, at least 1 credit.
+pub fn default_alert_threshold(grant: i64) -> i64 {
+    if grant > 0 {
+        (grant * ALERT_FRACTION_PERCENT / 100).max(1)
+    } else {
+        PACK_ONLY_ALERT_THRESHOLD
+    }
+}
+
+/// The low-balance banner sentence — ONE function so the API and the console print the same words.
+/// The number is the live balance, and the sentence never names the platform's provider: it names
+/// the customer's OWN account as the alternative.
+pub fn low_balance_banner(balance: i64) -> String {
+    if balance == 1 {
+        "You have 1 text credit left. Buy a pack, connect your own account, or wait for next month's grant."
+            .to_string()
+    } else {
+        format!(
+            "You have {balance} text credits left. Buy a pack, connect your own account, or wait for next month's grant."
+        )
+    }
+}
+
 /// The modes a workspace can be in (`tenants.sms_mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayMode {
@@ -337,6 +367,12 @@ pub async fn charge_text(
     .execute(pool)
     .await;
 
+    // The debit may have just crossed the low-balance threshold. Fire the once-per-period email if
+    // so. A failure here is logged and swallowed: an alert problem must never block a text.
+    if let Err(e) = maybe_alert_low_balance(pool, tenant_id, balance_after as i64).await {
+        tracing::warn!(%tenant_id, error = %e, "low-balance alert check failed after a charge");
+    }
+
     Ok(ChargeOutcome::Charged {
         balance_after: balance_after as i64,
     })
@@ -413,6 +449,103 @@ pub async fn is_metered(pool: &PgPool, tenant_id: Uuid) -> bool {
     matches!(sms_mode(pool, tenant_id).await, Ok(PayMode::Credits))
 }
 
+// ── low-balance alerts (kanban t_3a2fd1c5) ──────────────────────────────────────────────────────
+
+/// The workspace's effective alert threshold: its own override (`tenants.sms_alert_threshold`), or
+/// the default (20% of the monthly grant, or 10 credits when the plan grants none). `grant` is the
+/// value `plan_monthly_grant` already resolved.
+pub async fn alert_threshold_for(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    grant: i64,
+) -> Result<i64, AppError> {
+    let overridden: Option<i32> =
+        sqlx::query_scalar("SELECT sms_alert_threshold FROM tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(pool)
+            .await?
+            .flatten();
+    Ok(overridden
+        .map(i64::from)
+        .unwrap_or_else(|| default_alert_threshold(grant)))
+}
+
+/// Fire the once-per-period low-balance email when a credits-mode workspace is at or below its
+/// threshold. Returns true when THIS call claimed the period (whether or not a recipient existed).
+///
+/// Idempotency is the `tenants.sms_alert_sent_period` claim: the UPDATE below sets the current
+/// `YYYY-MM` only when it differs, and only the call that actually changed the row sends. Two
+/// readers racing for the first email both observe the claim and exactly one sends — never a
+/// second on every text. The email goes through the app's own mail path and never names the
+/// platform's provider (the body says "connect your own account", the customer's own bill).
+pub async fn maybe_alert_low_balance(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    balance: i64,
+) -> Result<bool, AppError> {
+    // BYO-key mode is never alerted: the workspace pays its own provider bill, its balance here is
+    // untouched, so "low balance" would be a lie about money it never holds.
+    if sms_mode(pool, tenant_id).await? != PayMode::Credits {
+        return Ok(false);
+    }
+    let grant = plan_monthly_grant(pool, tenant_id).await?;
+    // Unlimited plans never run low.
+    if grant < 0 {
+        return Ok(false);
+    }
+    let threshold = alert_threshold_for(pool, tenant_id, grant).await?;
+    // At or below threshold, but still holding at least one credit: the EMPTY wallet has its own
+    // refusal sentence and needs no email. The 1-credit state IS the last-text warning.
+    if balance > threshold || balance < 1 {
+        return Ok(false);
+    }
+
+    let period = period_of(Utc::now());
+    let claimed: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE tenants
+            SET sms_alert_sent_period = $2, updated_at = now()
+          WHERE id = $1 AND (sms_alert_sent_period IS DISTINCT FROM $2)
+          RETURNING id",
+    )
+    .bind(tenant_id)
+    .bind(&period)
+    .fetch_optional(pool)
+    .await?;
+
+    if claimed.is_none() {
+        return Ok(false);
+    }
+
+    // The workspace's own admin is the person to tell (the same recipient choice the plan-change
+    // mail makes): the tier/allowance belongs to them.
+    let who: Option<(String, String)> = sqlx::query_as(
+        "SELECT email, COALESCE(NULLIF(btrim(name), ''), '') FROM users \
+          WHERE tenant_id = $1 AND btrim(email) <> '' \
+          ORDER BY (role = 'admin') DESC, created_at ASC LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await
+    .unwrap_or(None);
+    let Some((to, name)) = who else {
+        return Ok(true);
+    };
+
+    let vars = serde_json::json!({
+        "name": name,
+        "balance": balance,
+        "threshold": threshold,
+    });
+    // The period is already claimed; a send failure is logged, not retried (an error here must
+    // never turn into a storm of retries, and record_last_send already wrote an honest history row).
+    if let Err(e) =
+        crate::email::send_template_email(pool, tenant_id, &to, "sms_low_balance", &vars).await
+    {
+        tracing::warn!(%tenant_id, error = %e, "low-balance SMS alert email failed");
+    }
+    Ok(true)
+}
+
 /// Is this workspace allowed to text at all right now (a yes/no check for the inbound-call gate:
 /// it spends NOTHING — the charge happens on the send)?
 pub async fn can_text(pool: &PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
@@ -469,6 +602,15 @@ pub struct WalletSummary {
     pub can_text: bool,
     /// The plain sentence shown instead of a text when this workspace cannot send one.
     pub refusal: Option<String>,
+    /// The threshold at which the low-balance banner shows: the workspace's own value, or the
+    /// default (20% of the monthly grant; 10 credits when the plan grants none).
+    pub alert_threshold: i64,
+    /// The workspace's own threshold when it has set one; null means the default is in force.
+    pub alert_threshold_override: Option<i32>,
+    /// True when the low-balance banner is showing: credits mode, metered, at/below the threshold.
+    pub below_threshold: bool,
+    /// The exact banner sentence, or null when no banner is due. Never shown in BYO-key mode.
+    pub low_balance_banner: Option<String>,
     pub last_charged_at: Option<DateTime<Utc>>,
     pub recent: Vec<LedgerLine>,
 }
@@ -499,6 +641,32 @@ pub async fn wallet_summary(
     let cap = rollover_cap(grant);
     let period = period_of(now);
     let month_start_at = month_start(now);
+
+    // The low-balance threshold (kanban t_3a2fd1c5): the workspace's own value if it set one, else
+    // the default. Read here so the banner, the threshold editor and the email all agree.
+    let alert_threshold_override: Option<i32> =
+        sqlx::query_scalar("SELECT sms_alert_threshold FROM tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(pool)
+            .await?
+            .flatten();
+    let alert_threshold = alert_threshold_override
+        .map(i64::from)
+        .unwrap_or_else(|| default_alert_threshold(grant));
+    // A wallet read is a crossing point too: a workspace that lands at/below its threshold without a
+    // send in between still gets its one alert for the month (the period claim is the idempotency).
+    if let Err(e) = maybe_alert_low_balance(pool, tenant_id, balance).await {
+        tracing::warn!(error = %e, "low-balance alert check failed on the wallet read");
+    }
+    // BYO-key mode is silent: the workspace pays its own provider bill, its balance here is
+    // untouched. Unlimited plans never run low. Zero credits has its own refusal sentence.
+    let below_threshold =
+        mode == PayMode::Credits && !unlimited && balance >= 1 && balance <= alert_threshold;
+    let low_balance_banner = if below_threshold {
+        Some(low_balance_banner(balance))
+    } else {
+        None
+    };
 
     let this_month_used: i64 = sqlx::query_scalar(
         "SELECT COALESCE(-SUM(amount), 0)::bigint FROM credit_transactions
@@ -614,6 +782,10 @@ pub async fn wallet_summary(
         platform_ready,
         can_text,
         refusal,
+        alert_threshold,
+        alert_threshold_override,
+        below_threshold,
+        low_balance_banner,
         last_charged_at,
         recent,
     })
@@ -649,5 +821,32 @@ mod tests {
         let next = next_grant_at(t);
         assert_eq!(period_of(next), "2027-01");
         assert_eq!(next.day(), 1);
+    }
+
+    #[test]
+    fn the_default_alert_threshold_is_twenty_percent_of_the_grant() {
+        assert_eq!(default_alert_threshold(50), 10);
+        assert_eq!(default_alert_threshold(10), 2);
+        // A tiny grant still gets a threshold of at least one credit, never zero.
+        assert_eq!(default_alert_threshold(1), 1);
+        // Unlimited (-1) never alerts; a pack-only / no-grant plan falls back to 10 credits.
+        assert_eq!(default_alert_threshold(-1), 10);
+        assert_eq!(default_alert_threshold(0), 10);
+    }
+
+    #[test]
+    fn the_banner_sentence_is_the_exact_pattern_and_never_names_the_provider() {
+        assert_eq!(
+            low_balance_banner(13),
+            "You have 13 text credits left. Buy a pack, connect your own account, or wait for next month's grant."
+        );
+        // The last-text warning keeps the same sentence with the singular noun.
+        assert_eq!(
+            low_balance_banner(1),
+            "You have 1 text credit left. Buy a pack, connect your own account, or wait for next month's grant."
+        );
+        for n in [1, 2, 10, 13] {
+            assert!(!low_balance_banner(n).to_lowercase().contains("telnyx"));
+        }
     }
 }

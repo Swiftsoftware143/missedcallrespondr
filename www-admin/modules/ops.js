@@ -930,7 +930,7 @@ const ImpersonateTenants = () => {
    generic failure. The button is inert until a row is picked and is armed with the count. */
 
 const TenantsScreen = () => {
-  const st = viewState('tenants', { list: null, err: null, picked: {}, busy: null, msg: null, ok: true, plans: [], showProbes: false, showPortfolio: false });
+  const st = viewState('tenants', { list: null, err: null, picked: {}, busy: null, msg: null, ok: true, plans: [], showProbes: false, showPortfolio: false, sms: null });
   // PROBE VISIBILITY (cron 2026-10-25). `list_all_tenants` holds harness-tagged workspaces back
   // unless the caller passes `?include_probe=1` (it binds exactly that bool; `~* '^CNRY'` rows stay
   // visible because the nightly canary is the proof the sweep works). This console never sent the
@@ -956,6 +956,10 @@ const TenantsScreen = () => {
       // plan created there appears here at the next render and nothing is hard-coded.
       try { const p = await API.get('/admin/plans'); st.plans = (p && p.plans) || []; }
       catch (e) { st.plans = []; }
+      // TEXT-CREDIT BALANCES (migrations/000121, kanban t_3a2fd1c5): every workspace's wallet from
+      // the same resolver the sender charges from, with the ones at/below their low-balance
+      // threshold flagged, so a low workspace is visible before its owner writes in.
+      try { st.sms = await API.get('/admin/sms/credits'); } catch (e) { st.sms = null; }
     } catch (e) { st.err = e.message; st.list = null; }
     st.busy = null; renderApp();
   };
@@ -1164,6 +1168,23 @@ const TenantsScreen = () => {
     <p class="text-xs text-gray-500 mb-2">Every customer <b>account</b> on the platform — probe accounts a test harness minted stay hidden until you tick <b>show probe accounts</b>, and your own companies stay out of this list (they are on the <b>Portfolio</b> screen) until you tick <b>include portfolio companies</b>. Tick the rows to retire, then delete them in one call. The account you are signed in as and the portfolio companies are refused by the API. A portfolio row carries a <span class="badge badge-yellow">portfolio</span> badge; a probe row carries a <span class="badge badge-yellow">probe</span> badge — "Select probes" ticks exactly those (the recorded harness tag OR a reserved test address), so clearing test accounts out does not mean guessing from the owner's address.</p>
     ${st.msg && html`<div class="text-sm mb-2 ${st.ok ? 'text-green-700' : 'text-red-600'}" data-tenants="status">${st.msg}</div>`}
     ${st.err && html`<div class="text-sm text-red-600 mb-2" data-tenants="status">Could not list tenants: ${st.err}</div>`}
+    ${st.sms && html`<div class="mb-3" data-tenants="sms-balances">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="text-sm font-bold text-gray-800">💬 Text-credit balances</h3>
+        <span class="text-xs ${st.sms.accounts_below_threshold > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'}" data-sms-below-count=${st.sms.accounts_below_threshold}>${st.sms.accounts_below_threshold} workspace(s) below their low-balance threshold</span>
+      </div>
+      <div class="overflow-auto" style="max-height:220px"><table class="table" id="smsBalancesTable" data-tenants="sms-balances-table">
+        <thead><tr><th>Workspace</th><th>Mode</th><th>Balance</th><th>Alert threshold</th><th>Status</th><th>Owner</th></tr></thead>
+        <tbody>${(st.sms.accounts || []).map(a => html`<tr data-sms-account=${a.slug || ''} data-below-threshold=${a.below_threshold ? 'yes' : 'no'}>
+          <td class="font-medium">${a.name || a.slug || a.id}</td>
+          <td>${a.mode === 'own_key' ? 'own key' : 'credits'}</td>
+          <td>${a.unlimited ? 'unlimited' : a.balance}</td>
+          <td>${a.unlimited ? '—' : String(a.alert_threshold) + (a.alert_threshold_override == null ? ' (default)' : ' (set)')}</td>
+          <td>${a.below_threshold ? html`<span class="badge badge-red" data-sms-low="1">low balance</span>` : (a.mode === 'own_key' ? html`<span class="text-xs text-gray-400">own key — no alerts</span>` : html`<span class="text-xs text-gray-400">ok</span>`)}</td>
+          <td class="text-xs text-gray-500">${a.owner_email || '—'}</td>
+        </tr>`)}</tbody>
+      </table></div>
+    </div>`}
     ${Array.isArray(st.list) ? html`<div class="overflow-auto" style="max-height:520px"><table class="table" id="tenantsTable" data-tenants="table">
       <thead><tr>
         <th style="width:36px"><input type="checkbox" id="tnAll" data-tenants="select-all" checked=${allPicked ? true : false} onChange=${e => toggleAll(e.target.checked)} /></th>

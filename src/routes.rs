@@ -1065,12 +1065,12 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/admin/tenants/:id/credits",
             post(crate::handlers::admin_handler::add_credits),
         )
-        // The monthly text-credit grant, on demand (migrations/000120, Muse bus 9484). Lazy and
-        // idempotent: the wallet read and every send catch the month up on their own, so this is
-        // the scheduler's convenience. Nested (not `.route(`) — the census in `auth::route_policy.rs`
-        // pins this file's `.route(` literals and the module declares its own.
+        // The monthly text-credit grant and the operator balance view (migrations/000120 + 000121,
+        // Muse bus 9484, kanban t_3a2fd1c5). Nested (not `.route(`) — the census in
+        // `auth::route_policy.rs` pins this file's `.route(` literals and the module declares its
+        // own: GET /api/v1/admin/sms/credits (balances) + POST /api/v1/admin/sms/credits/run-grants.
         .nest(
-            "/api/v1/admin/sms/credits",
+            "/api/v1/admin/sms",
             crate::handlers::sms_credits_handler::admin_router(),
         )
         // Re-open every plan's stored payment page on demand (cron 2026-11-13). A link proven once

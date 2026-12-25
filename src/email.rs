@@ -320,6 +320,10 @@ fn get_default_subject(template_type: &str, app_name: &str) -> String {
         // IncentiveSwift and ADASwift). Named for what it IS, so it cannot be mistaken for the
         // missed-call reply a caller receives.
         "branding_preview" => format!("A preview of your {} email branding", app_name),
+        // The low-balance alert for the text-credit wallet (kanban t_3a2fd1c5; the same pattern
+        // IncentiveSwift shipped in 47b55be7). Named for what the number means, so the subject
+        // alone tells the customer why the mail arrived — and it never names the provider.
+        "sms_low_balance" => format!("Low text-message credit balance — {app_name}"),
         _ => format!("{} Notification", app_name),
     }
 }
@@ -562,6 +566,26 @@ async fn send_inline(
                 &format!("A preview of your {app_name} email branding"),
                 &body,
                 "",
+            )
+            .await
+        }
+        // THE SMS WALLET'S LOW-BALANCE ALERT (kanban t_3a2fd1c5; the pattern IncentiveSwift shipped
+        // in 47b55be7). Reached when no stored `sms_low_balance` row exists (every install today).
+        // It carries the same sentence as the Plan & Billing banner and — like that banner — never
+        // names the platform's provider: the reader's alternative is their OWN account. Sent at
+        // most once per monthly period (the wallet's `sms_alert_sent_period` claim).
+        "sms_low_balance" => {
+            let balance = vars.get("balance").and_then(|v| v.as_i64()).unwrap_or(0);
+            let threshold = vars.get("threshold").and_then(|v| v.as_i64()).unwrap_or(0);
+            let (body, html_body) = sms_low_balance_bodies(name, balance, threshold, app_name);
+            send_email_request(
+                pool,
+                tenant_id,
+                template_type,
+                to,
+                &format!("Low text-message credit balance — {app_name}"),
+                &body,
+                &html_body,
             )
             .await
         }
@@ -942,6 +966,40 @@ fn inline_billing_request_receipt_body(
     format!(
         "Hi {name},\n\nThanks — we have your request:\n\n    {request_subject}{pay_block}\n\nNothing has been charged. A person (not a robot) reads it and answers you by email, and you can see where it stands under Tickets on your dashboard: {app_url}/dashboard\n\nIf you would rather not go ahead, reply to this message and we will close it.\n\n- The {app_name} Team"
     )
+}
+
+/// The inline `sms_low_balance` body (kanban t_3a2fd1c5; the same alert IncentiveSwift shipped in
+/// 47b55be7, same wording). The body repeats the console banner's sentence, so the customer reads
+/// the same thing on screen and in their inbox — and it says NOTHING about the platform's
+/// provider: the alternative it names is the customer's OWN account, which is theirs to connect.
+///
+/// Shared by the SENDER and the unit test, so the two can never drift.
+pub fn sms_low_balance_bodies(
+    name: &str,
+    balance: i64,
+    threshold: i64,
+    app_name: &str,
+) -> (String, String) {
+    let credits_word = if balance == 1 {
+        "text credit"
+    } else {
+        "text credits"
+    };
+    let body = format!(
+        "Hi {name},\n\nYou have {balance} {credits_word} left.\n\nBuy a pack, connect your own account, or wait for next month's grant.\n\nYour low-balance alert is set to {threshold} credits, and you will get at most one of these messages a month.\n\n- The {app_name} Team"
+    );
+    let safe_name = name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let html_body = format!(
+        "<html><body style=\"font-family:Arial,sans-serif;line-height:1.6;color:#333\">\
+         <p>Hi {safe_name},</p>\
+         <p>You have <strong>{balance} {credits_word}</strong> left.</p>\
+         <p>Buy a pack, connect your own account, or wait for next month's grant.</p>\
+         <p style=\"font-size:13px;color:#9ca3af\">Your low-balance alert is set to {threshold} credits, and you will get at most one of these messages a month.<br>- The {app_name} Team</p></body></html>"
+    );
+    (body, html_body)
 }
 
 /// The inline `branding_preview` body. Shared by the SENDER and the panel's render so the sample an
@@ -1899,5 +1957,35 @@ mod branding_tests {
         assert_eq!(mine["brand_name"], json!("Acme Plumbing"));
         assert_eq!(mine["logo_url"], json!(""));
         assert_eq!(mine["logo_is_own"], json!("no"));
+    }
+}
+
+#[cfg(test)]
+mod sms_low_balance_tests {
+    use super::sms_low_balance_bodies;
+
+    /// The email body repeats the console banner's sentence and says NOTHING about the platform's
+    /// provider (kanban t_3a2fd1c5): the alternative it names is the customer's own account.
+    #[test]
+    fn the_alert_body_matches_the_banner_and_never_names_the_provider() {
+        let (text, html) = sms_low_balance_bodies("Dana", 3, 10, "MissedCall Respondr");
+        assert!(text.contains("You have 3 text credits left."), "{text}");
+        assert!(
+            text.contains("Buy a pack, connect your own account, or wait for next month's grant.")
+        );
+        assert!(text.contains("at most one of these messages a month"));
+        // The last-text wording is singular on both parts.
+        let (one, one_html) = sms_low_balance_bodies("Dana", 1, 10, "MissedCall Respondr");
+        assert!(one.contains("You have 1 text credit left."), "{one}");
+        assert!(one_html.contains("<strong>1 text credit</strong>"));
+        // Never the provider.
+        for body in [&text, &html, &one, &one_html] {
+            let low = body.to_lowercase();
+            assert!(
+                !low.contains("telnyx"),
+                "the alert must not name the provider: {body}"
+            );
+            assert!(!low.contains("platform provider"));
+        }
     }
 }
