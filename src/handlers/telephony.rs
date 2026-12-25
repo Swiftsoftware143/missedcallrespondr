@@ -201,26 +201,39 @@ pub async fn resolve_sms(
             .await?
             .map(SmsRoute::Twilio)),
         TelephonyProvider::Telnyx => {
-            // BYOK first: a tenant key is only usable when the account also carries the messaging
-            // profile id Telnyx requires, which lives in the key row's metadata. Without it the
-            // platform row (which has one) is used, so a BYOK tenant whose metadata is incomplete
-            // keeps the behaviour they had before this seam existed.
-            if let Some((api_key, metadata)) =
-                tenant_provider_key(pool, tenant_id, TelephonyProvider::Telnyx).await?
-            {
-                let profile = metadata
-                    .as_ref()
-                    .and_then(|m| m.get("messaging_profile_id"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                if !profile.is_empty() {
-                    return Ok(Some(SmsRoute::Telnyx {
-                        api_key,
-                        messaging_profile_id: profile,
-                    }));
+            // WHICH ACCOUNT PAYS (migrations/000120, Muse bus 9484): the workspace's `sms_mode`
+            // decides. `own_key` = the workspace's own Telnyx account (their bill, credits
+            // untouched); `credits` = MissedCall's account, 1 credit per text. Before the wallet a
+            // stored BYOK key was always preferred over the platform row — that rule is now the
+            // `own_key` mode itself, and saving a Telnyx key switches the workspace there
+            // (`provider_keys_handler`).
+            let own_key_mode = matches!(
+                crate::sms_wallet::sms_mode(pool, tenant_id).await?,
+                crate::sms_wallet::PayMode::OwnKey
+            );
+            if own_key_mode {
+                // A tenant key is only usable when the account also carries the messaging profile
+                // id Telnyx requires, which lives in the key row's metadata.
+                if let Some((api_key, metadata)) =
+                    tenant_provider_key(pool, tenant_id, TelephonyProvider::Telnyx).await?
+                {
+                    let profile = metadata
+                        .as_ref()
+                        .and_then(|m| m.get("messaging_profile_id"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if !profile.is_empty() {
+                        return Ok(Some(SmsRoute::Telnyx {
+                            api_key,
+                            messaging_profile_id: profile,
+                        }));
+                    }
                 }
+                // `own_key` with nothing usable: NO platform fallback — otherwise the workspace
+                // would text on MissedCall's account while believing it pays its own bill.
+                return Ok(None);
             }
 
             let config = crate::handlers::telnyx_handler::get_telnyx_config(pool).await?;

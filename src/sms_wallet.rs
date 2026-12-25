@@ -1,0 +1,653 @@
+//! SMS credit wallet — the ONE place that decides how a text message is paid for in this app.
+//!
+//! Muse bus seq 9484 (David 2026-12-25): bring MissedCall Respondr onto the SAME SMS credits model
+//! IncentiveSwift shipped the same day (kanban t_3695b751, Prime's spec), reusing the plan
+//! entitlement this app already has.
+//!
+//! A workspace texts EITHER with MissedCall's Telnyx account (metered, `tenants.sms_mode =
+//! 'credits'`) OR with its own Telnyx key (`provider_keys`, mode `'own_key'` — their bill, credits
+//! untouched):
+//!
+//! * 1 credit = 1 text message.
+//! * The monthly grant is the plan's own entitlement: `features::plan_credit_allowance`
+//!   (`included_credits` + `bonus_credits`, resolved through `feature_limits` first). `-1` is the
+//!   fleet's unlimited sentinel (Enterprise), `0`/absent means the plan grants none, `N` grants N.
+//!   Nothing here hard-codes an amount.
+//! * Unused credits roll over, but the balance never exceeds [`ROLLOVER_CAP_MONTHS`] months of grant
+//!   (2 x grant). Going over the cap is recorded on the ledger as a 0-credit grant row.
+//! * A credit is taken atomically BEFORE the provider call and refunded if the provider refuses the
+//!   text — a refused text is never billed, and two texts racing for the last credit cannot both win.
+//! * An empty wallet refuses with one plain sentence ([`NO_CREDITS_SENTENCE`]).
+//!
+//! The grant is LAZY and CATCHES UP: [`ensure_monthly_grant`] grants every month since the last
+//! recorded grant, up to this month, capping the balance at each step. That is the same balance a
+//! monthly cron that never missed a tick would produce, so nothing depends on a scheduler being
+//! alive; the cron is a convenience (`POST /api/v1/admin/sms/credits/run-grants`).
+//!
+//! Ledger actions owned by this module: [`GRANT_ACTION`], [`SEND_ACTION`], [`REFUND_ACTION`] in
+//! `credit_transactions` (migrations/000120).
+
+use chrono::{DateTime, Datelike, TimeZone, Utc};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::AppError;
+
+/// One text message costs one credit.
+pub const SMS_COST: i32 = 1;
+/// Unused credits carry forward, but never more than this many months of grant.
+pub const ROLLOVER_CAP_MONTHS: i32 = 2;
+
+pub const GRANT_ACTION: &str = "sms_credit_grant";
+pub const SEND_ACTION: &str = "sms_send";
+pub const REFUND_ACTION: &str = "sms_refund";
+
+/// The plain refusal when a credits-mode wallet is empty. ONE constant so the API, the send path
+/// and the console screen print the same sentence.
+pub const NO_CREDITS_SENTENCE: &str =
+    "You have run out of text credits — top up or connect your own Telnyx account.";
+
+/// `own_key` mode with no key stored on the workspace.
+pub const NO_KEY_SENTENCE: &str =
+    "Connect your own Telnyx account to send texts, or switch back to MissedCall credits on the Plan & Billing screen.";
+
+/// The modes a workspace can be in (`tenants.sms_mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayMode {
+    Credits,
+    OwnKey,
+}
+
+impl PayMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PayMode::Credits => "credits",
+            PayMode::OwnKey => "own_key",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PayMode::Credits => "MissedCall credits",
+            PayMode::OwnKey => "My own Telnyx key",
+        }
+    }
+}
+
+// ── months ───────────────────────────────────────────────────────────────────────────────────────
+
+/// `YYYY-MM` (UTC) — the ledger reference_id of a monthly grant row.
+pub fn period_of(t: DateTime<Utc>) -> String {
+    format!("{:04}-{:02}", t.year(), t.month())
+}
+
+fn parse_period(p: &str) -> Option<(i32, u32)> {
+    let (y, m) = p.split_once('-')?;
+    let y: i32 = y.parse().ok()?;
+    let m: u32 = m.parse().ok()?;
+    if !(1..=12).contains(&m) || !(2000..=2200).contains(&y) {
+        return None;
+    }
+    Some((y, m))
+}
+
+/// The month after `p` as `YYYY-MM`.
+fn next_period(p: &str) -> Option<String> {
+    let (y, m) = parse_period(p)?;
+    if m == 12 {
+        Some(format!("{:04}-01", y + 1))
+    } else {
+        Some(format!("{:04}-{:02}", y, m + 1))
+    }
+}
+
+/// First instant of the following month, UTC — when the next monthly grant lands.
+pub fn next_grant_at(now: DateTime<Utc>) -> DateTime<Utc> {
+    let (y, m) = if now.month() == 12 {
+        (now.year() + 1, 1)
+    } else {
+        (now.year(), now.month() + 1)
+    };
+    Utc.with_ymd_and_hms(y, m, 1, 0, 0, 0)
+        .single()
+        .unwrap_or(now)
+}
+
+fn month_start(now: DateTime<Utc>) -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+        .single()
+        .unwrap_or(now)
+}
+
+// ── the plan's monthly grant (DATA) ──────────────────────────────────────────────────────────────
+
+/// The plan's monthly credit grant for this workspace, straight from the entitlement model the
+/// Admin console writes (`features::plan_credit_allowance`). -1 unlimited, 0 none, N credits.
+pub async fn plan_monthly_grant(pool: &PgPool, tenant_id: Uuid) -> Result<i64, AppError> {
+    Ok(crate::features::plan_credit_allowance(pool, tenant_id)
+        .await?
+        .unwrap_or(0))
+}
+
+/// Rollover cap in credits: 2 months of grant. 0 when the grant is unlimited or absent.
+pub fn rollover_cap(grant: i64) -> i64 {
+    if grant > 0 {
+        grant * ROLLOVER_CAP_MONTHS as i64
+    } else {
+        0
+    }
+}
+
+// ── the monthly grant ────────────────────────────────────────────────────────────────────────────
+
+/// Credit every monthly grant that is due and not yet recorded, up to and including `now`'s month.
+///
+/// Idempotent by construction: the ledger's partial unique index
+/// (`credit_transactions_sms_grant_uidx`, one row per workspace per month) decides a grant has
+/// already happened, and the balance update happens ONLY for the row that actually inserted.
+///
+/// FIRST RUN ON AN EXISTING WORKSPACE: every workspace was seated with the plan's `included_credits`
+/// as a one-off balance (signup, plan seating, the operator's assign-plan door) and has no grant
+/// ledger rows yet. That balance IS this month's grant, so the first run records it as a 0-credit
+/// baseline row for the current month instead of adding a second month on top: a free workspace
+/// holding its 50 starter credits ends up with 50, not 100. Workspaces at 0 get the normal grant.
+///
+/// Returns the credits added.
+pub async fn ensure_monthly_grant(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<i64, AppError> {
+    let grant = plan_monthly_grant(pool, tenant_id).await?;
+    if grant <= 0 {
+        // -1 = unlimited (nothing to grant, never runs out) | 0 = the plan includes none.
+        return Ok(0);
+    }
+    let cap = rollover_cap(grant);
+    let period = period_of(now);
+
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT max(reference_id) FROM credit_transactions
+          WHERE tenant_id = $1 AND action = $2",
+    )
+    .bind(tenant_id)
+    .bind(GRANT_ACTION)
+    .fetch_one(pool)
+    .await?;
+
+    let mut due: Vec<String> = Vec::new();
+    match last {
+        None => {
+            let balance: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(credit_balance, 0)::bigint FROM tenant_plans
+                  WHERE tenant_id = $1 AND status = 'active' LIMIT 1",
+            )
+            .bind(tenant_id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(0);
+            if balance > 0 {
+                // Baseline: this workspace already holds its first month's credits.
+                let already = std::cmp::min(balance, cap.max(grant));
+                let _ = sqlx::query(
+                    "INSERT INTO credit_transactions
+                         (tenant_id, amount, balance_after, action, reference_type, reference_id, description)
+                     VALUES ($1, 0, $2, $3, 'period', $4, $5)
+                     ON CONFLICT DO NOTHING",
+                )
+                .bind(tenant_id)
+                .bind(balance as i32)
+                .bind(GRANT_ACTION)
+                .bind(&period)
+                .bind(format!(
+                    "plan grant {period} already held as the seated balance ({} credits)",
+                    already
+                ))
+                .execute(pool)
+                .await?;
+                return Ok(0);
+            }
+            due.push(period.clone());
+        }
+        Some(l) => {
+            // Every month after the last recorded grant, up to and including this one.
+            let mut cursor = l;
+            while let Some(next) = next_period(&cursor) {
+                if next > period {
+                    break;
+                }
+                due.push(next.clone());
+                cursor = next;
+            }
+        }
+    }
+
+    let mut added = 0i64;
+    for p in due {
+        let balance: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(credit_balance, 0)::bigint FROM tenant_plans
+              WHERE tenant_id = $1 AND status = 'active' LIMIT 1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or(0);
+
+        let target = std::cmp::min(balance + grant, cap);
+        let add = (target - balance).max(0);
+        let capped = add < grant;
+
+        // The insert decides: if this month's row exists the balance is NOT touched.
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO credit_transactions
+                 (tenant_id, amount, balance_after, action, reference_type, reference_id, description)
+             VALUES ($1, $2, $3, $4, 'period', $5, $6)
+             ON CONFLICT DO NOTHING
+             RETURNING id",
+        )
+        .bind(tenant_id)
+        .bind(add as i32)
+        .bind(target as i32)
+        .bind(GRANT_ACTION)
+        .bind(&p)
+        .bind(if capped {
+            format!("monthly plan grant {p} ({} credits, capped at {}x the grant)", add, ROLLOVER_CAP_MONTHS)
+        } else {
+            format!("monthly plan grant {p} ({} credits)", add)
+        })
+        .fetch_optional(pool)
+        .await?;
+
+        if inserted.is_some() {
+            sqlx::query(
+                "UPDATE tenant_plans
+                    SET credit_balance = $1, updated_at = NOW()
+                  WHERE tenant_id = $2 AND status = 'active'",
+            )
+            .bind(target as i32)
+            .bind(tenant_id)
+            .execute(pool)
+            .await?;
+            added += add;
+        }
+    }
+
+    Ok(added)
+}
+
+// ── charging a text ──────────────────────────────────────────────────────────────────────────────
+
+pub enum ChargeOutcome {
+    Charged {
+        balance_after: i64,
+    },
+    /// The plan is unlimited (`included_credits = -1`): no balance is touched.
+    Unlimited,
+}
+
+/// Take ONE credit for one text, atomically. `Err(AppError::Conflict)` carries the plain refusal
+/// sentence when the wallet is empty.
+///
+/// The condition lives in the UPDATE: a row is returned only when a credit was really there to
+/// spend, so "no credit" moves nothing and two texts racing for the last credit cannot both win.
+pub async fn charge_text(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    to: &str,
+) -> Result<ChargeOutcome, AppError> {
+    let grant = plan_monthly_grant(pool, tenant_id).await?;
+    if grant < 0 {
+        return Ok(ChargeOutcome::Unlimited);
+    }
+
+    if let Err(e) = ensure_monthly_grant(pool, tenant_id, Utc::now()).await {
+        tracing::warn!(error = %e, %tenant_id, "monthly text-credit grant could not be applied before a send");
+    }
+
+    let balance_after: Option<i32> = sqlx::query_scalar(
+        "UPDATE tenant_plans
+            SET credit_balance = credit_balance - $1,
+                lifetime_credits = lifetime_credits + $1,
+                updated_at = NOW()
+          WHERE tenant_id = $2
+            AND status = 'active'
+            AND credit_balance >= $1
+         RETURNING credit_balance",
+    )
+    .bind(SMS_COST)
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let Some(balance_after) = balance_after else {
+        return Err(AppError::Conflict(NO_CREDITS_SENTENCE.to_string()));
+    };
+
+    let _ = sqlx::query(
+        "INSERT INTO credit_transactions
+             (tenant_id, amount, balance_after, action, reference_type, reference_id, description)
+         VALUES ($1, $2, $3, $4, 'sms', $5, $6)",
+    )
+    .bind(tenant_id)
+    .bind(-SMS_COST)
+    .bind(balance_after)
+    .bind(SEND_ACTION)
+    .bind(to)
+    .bind(format!("1 text message to {to}"))
+    .execute(pool)
+    .await;
+
+    Ok(ChargeOutcome::Charged {
+        balance_after: balance_after as i64,
+    })
+}
+
+/// Give the credit back when the provider refused the text. Returns the balance restored to.
+pub async fn refund_text(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    to: &str,
+    reason: &str,
+) -> Result<i64, AppError> {
+    let balance_after: Option<i32> = sqlx::query_scalar(
+        "UPDATE tenant_plans
+            SET credit_balance = credit_balance + $1,
+                lifetime_credits = GREATEST(lifetime_credits - $1, 0),
+                updated_at = NOW()
+          WHERE tenant_id = $2
+         RETURNING credit_balance",
+    )
+    .bind(SMS_COST)
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let balance_after = balance_after.unwrap_or(0);
+    let _ = sqlx::query(
+        "INSERT INTO credit_transactions
+             (tenant_id, amount, balance_after, action, reference_type, reference_id, description)
+         VALUES ($1, $2, $3, $4, 'sms', $5, $6)",
+    )
+    .bind(tenant_id)
+    .bind(SMS_COST)
+    .bind(balance_after)
+    .bind(REFUND_ACTION)
+    .bind(to)
+    .bind(format!(
+        "refund: the provider refused the text to {to} ({})",
+        reason.chars().take(160).collect::<String>()
+    ))
+    .execute(pool)
+    .await;
+
+    Ok(balance_after as i64)
+}
+
+// ── mode + own key ───────────────────────────────────────────────────────────────────────────────
+
+/// The workspace's chosen texting mode (`tenants.sms_mode`). Unknown values read as `credits`.
+pub async fn sms_mode(pool: &PgPool, tenant_id: Uuid) -> Result<PayMode, AppError> {
+    let mode: Option<String> = sqlx::query_scalar("SELECT sms_mode FROM tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(match mode.as_deref() {
+        Some("own_key") => PayMode::OwnKey,
+        _ => PayMode::Credits,
+    })
+}
+
+/// Does the workspace hold its own active Telnyx credential?
+pub async fn has_own_key(pool: &PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
+    crate::handlers::telephony::tenant_has_own_provider(
+        pool,
+        tenant_id,
+        crate::handlers::telephony::TelephonyProvider::Telnyx,
+    )
+    .await
+}
+
+/// True when a text to this workspace is metered against the MissedCall credit wallet: its mode is
+/// `credits` (the default). An `own_key` workspace pays its own provider.
+pub async fn is_metered(pool: &PgPool, tenant_id: Uuid) -> bool {
+    matches!(sms_mode(pool, tenant_id).await, Ok(PayMode::Credits))
+}
+
+/// Is this workspace allowed to text at all right now (a yes/no check for the inbound-call gate:
+/// it spends NOTHING — the charge happens on the send)?
+pub async fn can_text(pool: &PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
+    if sms_mode(pool, tenant_id).await? == PayMode::OwnKey {
+        return has_own_key(pool, tenant_id).await;
+    }
+    let grant = plan_monthly_grant(pool, tenant_id).await?;
+    if grant < 0 {
+        return Ok(true);
+    }
+    let balance: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(credit_balance, 0)::bigint FROM tenant_plans
+          WHERE tenant_id = $1 AND status = 'active' LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or(0);
+    Ok(balance >= SMS_COST as i64)
+}
+
+// ── the console screen's read ────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LedgerLine {
+    pub created_at: DateTime<Utc>,
+    pub action: String,
+    pub amount: i32,
+    pub balance_after: i32,
+    pub description: Option<String>,
+}
+
+/// One `credit_transactions` row as the wallet read selects it.
+type LedgerRow = (DateTime<Utc>, String, i32, i32, Option<String>);
+
+/// Everything the Texting panel (and any API caller) needs, in one read.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WalletSummary {
+    pub mode: String,
+    pub mode_label: String,
+    pub balance: i64,
+    /// The plan's monthly grant: -1 unlimited, 0 none, N credits.
+    pub monthly_grant: i64,
+    pub unlimited: bool,
+    pub rollover_cap: i64,
+    pub this_month_used: i64,
+    pub granted_this_month: i64,
+    pub next_grant_at: String,
+    /// What the next monthly grant will add if nothing is spent in between.
+    pub next_grant_amount: i64,
+    pub period: String,
+    pub own_key_connected: bool,
+    pub platform_ready: bool,
+    pub can_text: bool,
+    /// The plain sentence shown instead of a text when this workspace cannot send one.
+    pub refusal: Option<String>,
+    pub last_charged_at: Option<DateTime<Utc>>,
+    pub recent: Vec<LedgerLine>,
+}
+
+/// Read the wallet: catch up the monthly grant, then report balance, usage, the grant, the cap and
+/// whether the workspace can text right now.
+pub async fn wallet_summary(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<WalletSummary, AppError> {
+    if let Err(e) = ensure_monthly_grant(pool, tenant_id, now).await {
+        tracing::warn!(error = %e, "monthly text-credit grant could not be applied on read");
+    }
+
+    let mode = sms_mode(pool, tenant_id).await?;
+    let balance: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(credit_balance, 0)::bigint FROM tenant_plans
+          WHERE tenant_id = $1 AND status = 'active' LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or(0);
+
+    let grant = plan_monthly_grant(pool, tenant_id).await?;
+    let unlimited = grant < 0;
+    let cap = rollover_cap(grant);
+    let period = period_of(now);
+    let month_start_at = month_start(now);
+
+    let this_month_used: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(-SUM(amount), 0)::bigint FROM credit_transactions
+          WHERE tenant_id = $1 AND action = $2 AND created_at >= $3",
+    )
+    .bind(tenant_id)
+    .bind(SEND_ACTION)
+    .bind(month_start_at)
+    .fetch_one(pool)
+    .await?;
+
+    let granted_this_month: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount), 0)::bigint FROM credit_transactions
+          WHERE tenant_id = $1 AND action = $2 AND reference_id = $3",
+    )
+    .bind(tenant_id)
+    .bind(GRANT_ACTION)
+    .bind(&period)
+    .fetch_one(pool)
+    .await?;
+
+    let own_key_connected = has_own_key(pool, tenant_id).await?;
+    let platform_ready = crate::handlers::telnyx_handler::get_telnyx_config(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|c| {
+            let key = !c.api_key.trim().is_empty();
+            let profile = c
+                .messaging_profile_id
+                .as_deref()
+                .map(str::trim)
+                .map(|p| !p.is_empty())
+                .unwrap_or(false);
+            key && profile
+        })
+        .unwrap_or(false);
+    let next_grant_amount = if grant > 0 {
+        std::cmp::min(grant, (cap - balance).max(0))
+    } else {
+        0
+    };
+
+    // Can this workspace text right now? and if not, the one plain sentence it reads instead.
+    let (can_text, refusal) = if mode == PayMode::OwnKey {
+        if own_key_connected {
+            (true, None)
+        } else {
+            (false, Some(NO_KEY_SENTENCE.to_string()))
+        }
+    } else if !platform_ready {
+        (
+            false,
+            Some(
+                "Texting is not switched on for this installation yet. Please contact support."
+                    .to_string(),
+            ),
+        )
+    } else if unlimited || balance >= SMS_COST as i64 {
+        (true, None)
+    } else {
+        (false, Some(NO_CREDITS_SENTENCE.to_string()))
+    };
+
+    let last_charged_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT max(created_at) FROM credit_transactions WHERE tenant_id = $1 AND action = $2",
+    )
+    .bind(tenant_id)
+    .bind(SEND_ACTION)
+    .fetch_one(pool)
+    .await?;
+
+    let recent_rows: Vec<LedgerRow> = sqlx::query_as(
+        "SELECT created_at, action, amount, balance_after, description
+           FROM credit_transactions
+          WHERE tenant_id = $1 AND action IN ($2, $3, $4)
+          ORDER BY created_at DESC
+          LIMIT 8",
+    )
+    .bind(tenant_id)
+    .bind(GRANT_ACTION)
+    .bind(SEND_ACTION)
+    .bind(REFUND_ACTION)
+    .fetch_all(pool)
+    .await?;
+
+    let recent = recent_rows
+        .into_iter()
+        .map(
+            |(created_at, action, amount, balance_after, description)| LedgerLine {
+                created_at,
+                action,
+                amount,
+                balance_after,
+                description,
+            },
+        )
+        .collect();
+
+    Ok(WalletSummary {
+        mode: mode.as_str().to_string(),
+        mode_label: mode.label().to_string(),
+        balance,
+        monthly_grant: grant,
+        unlimited,
+        rollover_cap: cap,
+        this_month_used,
+        granted_this_month,
+        next_grant_at: next_grant_at(now).to_rfc3339(),
+        next_grant_amount,
+        period,
+        own_key_connected,
+        platform_ready,
+        can_text,
+        refusal,
+        last_charged_at,
+        recent,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_grant_period_is_utc_year_month() {
+        let t = Utc.with_ymd_and_hms(2026, 12, 25, 19, 0, 0).unwrap();
+        assert_eq!(period_of(t), "2026-12");
+    }
+
+    #[test]
+    fn the_next_period_rolls_the_year() {
+        assert_eq!(next_period("2026-12").as_deref(), Some("2027-01"));
+        assert_eq!(next_period("2026-01").as_deref(), Some("2026-02"));
+        assert_eq!(next_period("nope"), None);
+    }
+
+    #[test]
+    fn the_rollover_cap_is_two_months_of_grant() {
+        assert_eq!(rollover_cap(50), 100);
+        assert_eq!(rollover_cap(0), 0);
+        assert_eq!(rollover_cap(-1), 0);
+    }
+
+    #[test]
+    fn the_next_grant_is_the_first_of_next_month() {
+        let t = Utc.with_ymd_and_hms(2026, 12, 25, 19, 0, 0).unwrap();
+        let next = next_grant_at(t);
+        assert_eq!(period_of(next), "2027-01");
+        assert_eq!(next.day(), 1);
+    }
+}

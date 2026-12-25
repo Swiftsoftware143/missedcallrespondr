@@ -675,4 +675,14 @@ pub fn router() -> axum::Router<AppState> {
         // the audit surfaces the console renders
         .route("/keywords", GET(list_keywords))
         .route("/queue", GET(list_queue))
+        // the text-credit wallet (migrations/000120, Muse bus 9484) — see
+        // `crate::handlers::sms_credits_handler`
+        .route(
+            "/credits",
+            GET(crate::handlers::sms_credits_handler::get_sms_credits),
+        )
+        .route(
+            "/mode",
+            PUT(crate::handlers::sms_credits_handler::set_sms_mode),
+        )
 }

@@ -1085,9 +1085,16 @@ async fn deliver_now(
                     .to_string(),
             )
         })?;
-    let outcome: ProviderOutcome =
-        crate::handlers::message_handler::deliver_with_route(&route, &from, to, &prepared.body)
-            .await;
+    let outcome: ProviderOutcome = crate::handlers::message_handler::deliver_with_route(
+        pool,
+        tenant_id,
+        &route,
+        &from,
+        to,
+        &prepared.body,
+        true,
+    )
+    .await?;
 
     let message_id = record_message(
         pool,
@@ -1685,8 +1692,14 @@ pub(crate) async fn send_reply_with(
             return refused(format!("carrier route unavailable: {e}"));
         }
     };
-    let outcome =
-        crate::handlers::message_handler::deliver_with_route(&route, from, to, body).await;
+    let outcome = match crate::handlers::message_handler::deliver_with_route(
+        pool, tenant_id, &route, from, to, body, false,
+    )
+    .await
+    {
+        Ok(o) => o,
+        Err(e) => return refused(format!("{e}")),
+    };
     let ok = matches!(outcome.status, "queued" | "sent" | "delivered");
     let _ = record_message(
         pool,

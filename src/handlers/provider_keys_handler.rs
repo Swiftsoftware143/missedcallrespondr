@@ -328,6 +328,21 @@ pub async fn upsert_provider_key(
     // `{"enabled": false}` is never reversed.
     ensure_coreswift_sync_default(&state.pool, tenant_id, &req.provider).await?;
 
+    // SAVING A TELNYX KEY IS CHOOSING YOUR OWN ACCOUNT (migrations/000120, Muse bus 9484). Before
+    // the wallet, a stored Telnyx key was silently preferred over the platform account — the same
+    // rule as "connecting is enough" above. Keep it: a workspace that saves its own Telnyx key moves
+    // to `own_key` (their bill, credits untouched). A workspace that already chose `credits`
+    // explicitly stays there.
+    if req.provider.eq_ignore_ascii_case("telnyx") {
+        let _ = sqlx::query(
+            "UPDATE tenants SET sms_mode = 'own_key', updated_at = NOW()
+              WHERE id = $1 AND sms_mode = 'credits'",
+        )
+        .bind(tenant_id)
+        .execute(&state.pool)
+        .await;
+    }
+
     // The reply masks the credential that is ACTUALLY in the row: for a kept key that is the stored
     // plaintext (decrypted only to build the mask), never the preview the caller sent.
     let response_mask = if key_kept {

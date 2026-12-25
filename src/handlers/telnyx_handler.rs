@@ -128,45 +128,20 @@ async fn tenant_id_for_number(pool: &sqlx::PgPool, called_number: &str) -> Resul
         .ok_or_else(|| AppError::NotFound(format!("No tenant found for number: {}", called_number)))
 }
 
-/// Take ONE credit for this call; `true` when the call may proceed.
+/// May this workspace answer the call? `true` when the call may proceed.
 ///
-/// Measured defect (2026-10-17): this used to decrement FIRST and then answer `balance > 0`, so a
-/// tenant holding exactly one credit had it taken and was hung up on — fifty starter credits bought
-/// forty-nine handled calls, and the refused call still incremented `lifetime_credits`. The
-/// condition now lives in the UPDATE itself: a row is returned only when a credit was actually
-/// there to spend, so "no credit" spends nothing (no balance move, no lifetime bump, no charge for
-/// a call we refuse) and the LAST credit is spent on the last call it can pay for.
-async fn deduct_credit(pool: &sqlx::PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
-    // An UNLIMITED plan is not metered. The top plan's `feature_limits` grant every ceiling as -1
-    // (`max_calls`, `max_phone_numbers`, …) but the credit meter had no grant at all, so an
-    // Enterprise workspace seated by hand carried `credit_balance = 0` and the condition below hung
-    // up on EVERY inbound call for the customers paying the most (measured 2026-11-18: two live
-    // Enterprise tenants and one portfolio tenant at 0). Unlimited answers `true` and spends
-    // nothing, which is what "unlimited" has to mean for a meter to be honest.
-    if matches!(
-        crate::features::plan_credit_allowance(pool, tenant_id).await?,
-        Some(allowance) if allowance < 0
-    ) {
-        return Ok(true);
-    }
-    let result = sqlx::query_scalar::<_, Option<i32>>(
-        "UPDATE tenant_plans
-         SET credit_balance = credit_balance - 1,
-             lifetime_credits = lifetime_credits + 1,
-             updated_at = NOW()
-         WHERE tenant_id = $1 AND credit_balance > 0
-         RETURNING credit_balance",
-    )
-    .bind(tenant_id)
-    .fetch_optional(pool)
-    .await?;
-
-    // A returned row means the UPDATE matched and applied; `None` means the tenant had no active
-    // plan row OR no credit left, and in both cases nothing was written above.
-    match result {
-        Some(Some(_)) => Ok(true),
-        _ => Ok(false),
-    }
+/// THE METER MOVED TO THE SEND (migrations/000120, Muse bus 9484 / David 2026-12-25): 1 credit is
+/// now 1 TEXT MESSAGE, charged in `message_handler::deliver_with_route` and refunded when the
+/// provider refuses the text. This function therefore spends NOTHING — it only answers whether the
+/// inbound call should be handled at all (a workspace with an empty wallet and no key of its own is
+/// refused exactly as before, with no call row written for it). Charging here as well would bill a
+/// call once and a text again.
+///
+/// What it delegates to (`sms_wallet::can_text`): an `own_key` workspace needs its own key, an
+/// unlimited plan (Enterprise's `included_credits = -1`) always answers, anything else needs
+/// `credit_balance >= 1` — read exactly the way the charge reads it.
+async fn has_credit_to_answer(pool: &sqlx::PgPool, tenant_id: Uuid) -> Result<bool, AppError> {
+    crate::sms_wallet::can_text(pool, tenant_id).await
 }
 
 /// Check if the tenant has their own (BYOK) Telnyx API key.
@@ -1091,8 +1066,9 @@ pub(crate) async fn intake_inbound_call(
             .await?;
 
     if !byok {
-        // Spend a credit, if one is left (see `deduct_credit`: the last credit pays for a call)
-        let has_credits = deduct_credit(&state.pool, tenant_id).await?;
+        // May this workspace answer at all? Spends NOTHING — the credit is taken on the text the
+        // response rule sends (`message_handler::deliver_with_route`, migrations/000120).
+        let has_credits = has_credit_to_answer(&state.pool, tenant_id).await?;
         if !has_credits {
             tracing::warn!(
                 "Tenant {} has insufficient credits. Hanging up call from {}",

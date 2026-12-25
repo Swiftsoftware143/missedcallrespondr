@@ -45,6 +45,9 @@ pub mod provision_handler;
 pub mod response_rule_eval;
 pub mod response_rule_handler;
 pub mod roi_handler;
+/// The text-credit wallet API (migrations/000120, Muse bus 9484): nested under
+/// `/api/v1/sms/credits` and `/api/v1/admin/sms/credits` in `src/routes.rs`.
+pub mod sms_credits_handler;
 /// The fleet's ONE SMS door (card t_6f1e1587) — 10DLC gate, consent record, STOP/HELP/START,
 /// quiet hours, held queue. Its routes are declared in the module itself and nested under
 /// `/api/v1/sms` in `src/routes.rs`.

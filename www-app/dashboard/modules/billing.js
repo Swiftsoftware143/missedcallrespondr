@@ -36,11 +36,33 @@ const withdraw = async (st, t) => {
   st.withdrawing = null; renderApp();
 };
 
+// THE TEXT-CREDIT WALLET (migrations/000120, Muse bus 9484): GET /api/v1/sms/credits answers the
+// mode, balance, this month's usage and the next grant — the same read the send path charges from
+// (`sms_wallet::wallet_summary`), so this card can never show a balance the sender would not honour.
+const loadWallet = (st) => {
+  API.get('/sms/credits').then(w => {
+    st.wallet = w || null; st.walletLoaded = true; st.walletBusy = null; renderApp();
+  }).catch(() => { st.wallet = null; st.walletLoaded = true; st.walletBusy = null; renderApp(); });
+};
+
+const setSmsMode = async (st, mode) => {
+  st.walletBusy = mode; st.error = null; st.notice = null; renderApp();
+  try {
+    const w = await API.put('/sms/mode', { mode });
+    if (w && w.mode) st.wallet = w;
+    st.notice = mode === 'own_key'
+      ? 'Texts now go out on your own Telnyx account — your bill, MissedCall credits untouched.'
+      : 'Texts now use MissedCall credits — one credit covers one text message.';
+  } catch (e) { st.error = e.message; }
+  st.walletBusy = null; renderApp();
+};
+
 const Billing = () => {
-  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month' });
+  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null });
   if (!st.loaded && !st.busy) {
     st.busy = true;
     loadPlanRequests(st);
+    if (!st.walletLoaded) loadWallet(st);
     API.get('/plans').then(d => {
       const list = (d && d.plans) || d || [];
       st.plans = (Array.isArray(list) ? list : []).filter(p => p.is_active !== false);
@@ -184,9 +206,9 @@ const Billing = () => {
     multi_tenant: () => 'Multi-tenant',
     white_label: () => 'White label',
     priority_support: () => 'Priority support',
-    starter_credits: v => fmtNum(v) + ' starter credits',
-    included_credits: v => fmtNum(v) + ' included credits',
-    bonus_credits: v => fmtNum(v) + ' bonus credits',
+    starter_credits: v => fmtNum(v) + ' starter text credits',
+    included_credits: v => fmtNum(v) + ' text credits per month',
+    bonus_credits: v => fmtNum(v) + ' bonus text credits',
     max_phone_numbers: v => 'Up to ' + fmtNum(v) + (Number(v) === 1 ? ' phone number' : ' phone numbers'),
     max_leads: v => (Number(v) ? 'Up to ' + fmtNum(v) + ' leads' : 'Unlimited leads'),
     max_tags: v => (Number(v) ? 'Up to ' + fmtNum(v) + ' tags' : 'Unlimited tags')
@@ -389,8 +411,31 @@ const Billing = () => {
     }
     st.busy = false; renderApp();
   };
+  const walletCard = () => {
+    if (!st.walletLoaded) return html`<div class="card" id="texting-credits"><p class="text-sm text-gray-400">Loading your text credits…</p></div>`;
+    const w = st.wallet;
+    if (!w) return null;
+    const unlimited = !!w.unlimited;
+    const nextDate = w.next_grant_at ? new Date(w.next_grant_at) : null;
+    const nextLabel = nextDate && isFinite(nextDate.getTime())
+      ? nextDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      : 'the 1st';
+    return html`<div class="card" id="texting-credits" data-sms-mode=${w.mode || 'credits'}>
+      <h3 class="font-semibold mb-1">Texting credits</h3>
+      <p class="text-sm text-gray-600" id="texting-credits-mode">You text with: <strong>${w.mode_label || w.mode}</strong> — one credit covers one text message.</p>
+      ${unlimited
+        ? html`<p class="text-sm text-gray-700 mt-2" id="texting-credits-balance">Your plan includes unlimited text credits, so every missed call is answered by text.</p>`
+        : html`<p class="text-sm text-gray-700 mt-2" id="texting-credits-balance"><strong>${w.balance}</strong> text credits left · ${w.this_month_used} used this month · next monthly grant: ${w.next_grant_amount} on ${nextLabel} (unused credits roll over, up to ${w.rollover_cap}).</p>`}
+      ${w.refusal && html`<p class="text-sm text-red-700 mt-2" id="texting-credits-refusal">${w.refusal}</p>`}
+      <div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap">
+        ${w.mode !== 'credits' && html`<button class="btn" id="sms-mode-credits" disabled=${!!st.walletBusy} onClick=${() => setSmsMode(st, 'credits')}>Use MissedCall credits</button>`}
+        ${w.mode !== 'own_key' && w.own_key_connected && html`<button class="btn" id="sms-mode-own" disabled=${!!st.walletBusy} onClick=${() => setSmsMode(st, 'own_key')}>Use my own Telnyx key</button>`}
+      </div>
+    </div>`;
+  };
   return html`<div data-billing="screen">
     <h2 class="text-xl font-bold mb-4">Plan & Billing</h2>
+    ${walletCard()}
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700" id="billing-error">${st.error}</p></div>`}
     ${st.requestFor && html`<div class="card" style="border-left:4px solid #2563eb" id="billing-request">
       <p class="text-sm text-gray-700">You can still move plan: send the request and our team completes the switch for you.</p>

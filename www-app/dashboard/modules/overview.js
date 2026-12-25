@@ -50,7 +50,7 @@ const Overview = () => {
     const unlimitedPlan = Object.prototype.hasOwnProperty.call(al, 'included_credits')
       && isFinite(Number(al['included_credits'])) && Number(al['included_credits']) < 0;
     if (unlimitedPlan) {
-      return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">Your plan includes unlimited call credits, so every missed call is answered.</p>`;
+      return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">Your plan includes unlimited text credits, so every missed call is answered by text.</p>`;
     }
     if (n <= 0) {
       // TWO ARMS (cron 2026-11-08). `credits === 0` used to print ONE sentence, "No call credits
@@ -60,20 +60,24 @@ const Overview = () => {
       // read about their phone service was an alarm about credits they never had, with no route to
       // the screen that fixes it. The alarm is now reserved for a plan that DOES grant credits and
       // has spent them; a workspace with nothing granted gets a plain sentence and a link into
-      // Plan & Billing. The top-up route is unchanged and still true: the operator adds credits
-      // (admin_handler's manual add) — no screen of this app sells them.
+      // Plan & Billing.
+      //
+      // THE METER IS PER TEXT (migrations/000120, Muse bus 9484): one credit covers one text
+      // message, charged on the send and refunded if the provider refuses it. The monthly plan
+      // grant is applied lazily and unused credits roll over (up to 2x the grant), so the sentence
+      // names the refill the plan actually gives instead of the old "our team adds them" only.
       const declared = Object.prototype.hasOwnProperty.call(al, 'included_credits') ? Number(al['included_credits']) : NaN;
       if (isFinite(declared) && declared > 0) {
-        return html`<p class="text-sm" style="color:var(--danger);margin:8px 0 0" id="credit-note">You have used all ${declared} call credit${declared === 1 ? '' : 's'} this plan includes, so incoming calls are being refused. Credits are added by our team, not from this screen: message us from <a href="/contact.html" style="color:var(--danger);text-decoration:underline">our contact page</a> to top them up.</p>`;
+        return html`<p class="text-sm" style="color:var(--danger);margin:8px 0 0" id="credit-note">You have used all ${declared} text credit${declared === 1 ? '' : 's'} this plan includes, so missed-call replies are not being sent. Your plan adds ${declared} more on the 1st of each month, and unused credits roll over up to twice the monthly amount. To top up sooner, message us from <a href="/contact.html" style="color:var(--danger);text-decoration:underline">our contact page</a>.</p>`;
       }
-      return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">This workspace has no call credits, so a missed call cannot be answered yet. Credits are added by our team, not from this screen \u2014 message us from <a href="/contact.html" style="color:var(--accent);text-decoration:underline">our contact page</a> and we will switch them on. <a href="#" style="color:var(--accent);text-decoration:underline" onClick=${(e) => { e.preventDefault(); S.view = 'billing'; renderApp(); }}>Plan & Billing</a> shows what each plan includes.</p>`;
+      return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">This workspace has no text credits, so a missed call cannot be answered by text yet. Credits are added by our team, not from this screen \u2014 message us from <a href="/contact.html" style="color:var(--accent);text-decoration:underline">our contact page</a> and we will switch them on. <a href="#" style="color:var(--accent);text-decoration:underline" onClick=${(e) => { e.preventDefault(); S.view = 'billing'; renderApp(); }}>Plan & Billing</a> shows what each plan includes.</p>`;
     }
     const cap = Object.prototype.hasOwnProperty.call(al, 'included_credits') ? Number(al.included_credits) : null;
     // A balance ABOVE the plan's included number is normal (a top-up, or the plan's own bonus credits
     // — Pro Monthly grants 5,000 included + 1,500 bonus), and "6500 of 5000 left" reads like a
     // broken counter. State the count alone when it exceeds the allowance.
     const of = (cap !== null && isFinite(cap) && cap > 0 && n <= cap) ? ' of ' + cap : '';
-    return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">${n}${of} call credit${n === 1 ? '' : 's'} left</p>`;
+    return html`<p class="text-sm text-gray-600 mt-2" id="credit-note">${n}${of} text credit${n === 1 ? '' : 's'} left</p>`;
   };
   // Activity-feed labels. The four API-key actions are written by this app's own api_key_handler
   // for a tenant's OWN keys, so they reach this feed and used to render as raw machine tokens

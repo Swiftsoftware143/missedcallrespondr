@@ -48,6 +48,7 @@ mod routes;
 mod secret_box;
 mod security;
 mod sms;
+mod sms_wallet;
 mod state;
 mod validation;
 mod workspaces;

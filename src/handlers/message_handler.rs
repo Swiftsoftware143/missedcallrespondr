@@ -263,14 +263,37 @@ pub(crate) async fn apply_message_status(
 /// The route was already resolved by `telephony::resolve_sms`, which preferred a tenant's own BYOK
 /// credential and fell back to the operator's platform row. This function only chooses the
 /// transport; both return the same [`ProviderOutcome`] vocabulary.
+///
+/// ONE charge point (migrations/000120, Muse bus 9484): every metered text — the manual Send
+/// Message form, a response rule's automatic reply and the queue's own sends — passes through
+/// here, so the wallet is held in exactly one place. `metered = false` is the compliance arm
+/// (STOP/HELP/START confirmations and the booking conversation's replies): a confirmation the law
+/// requires is never billed. A credit is taken BEFORE the provider call (the atomic UPDATE in
+/// `sms_wallet::charge_text` refuses on an empty wallet with the plain sentence) and refunded when
+/// the provider refuses the message, so a refused text is never charged.
 pub(crate) async fn deliver_with_route(
+    pool: &sqlx::PgPool,
+    tenant_id: Uuid,
     route: &crate::handlers::telephony::SmsRoute,
     from: &str,
     to: &str,
     body: &str,
-) -> ProviderOutcome {
+    metered: bool,
+) -> Result<ProviderOutcome, AppError> {
     use crate::handlers::telephony::SmsRoute;
-    match route {
+
+    let mut charged = false;
+    if metered && crate::sms_wallet::is_metered(pool, tenant_id).await {
+        match crate::sms_wallet::charge_text(pool, tenant_id, to).await? {
+            crate::sms_wallet::ChargeOutcome::Charged { balance_after } => {
+                charged = true;
+                tracing::info!(%tenant_id, to = %to, balance_after, "text credit taken");
+            }
+            crate::sms_wallet::ChargeOutcome::Unlimited => {}
+        }
+    }
+
+    let outcome = match route {
         SmsRoute::Telnyx {
             api_key,
             messaging_profile_id,
@@ -288,7 +311,20 @@ pub(crate) async fn deliver_with_route(
         SmsRoute::Twilio(credential) => {
             crate::handlers::twilio_handler::deliver_sms(credential, from, to, body).await
         }
+    };
+
+    // A refused text is not billed: give the credit back.
+    if charged && outcome.status == "failed" {
+        let reason = outcome
+            .detail
+            .clone()
+            .unwrap_or_else(|| "the provider refused the message".to_string());
+        if let Err(e) = crate::sms_wallet::refund_text(pool, tenant_id, to, &reason).await {
+            tracing::error!(error = %e, %tenant_id, to = %to, "text credit refund FAILED after a refused send");
+        }
     }
+
+    Ok(outcome)
 }
 
 /// Hand one message to Telnyx and report what its answer means.
@@ -444,7 +480,16 @@ pub async fn create_message(
                         .to_string(),
                 )
             })?;
-        deliver_with_route(&route, own_number, req.to_number.trim(), &req.body).await
+        deliver_with_route(
+            &state.pool,
+            tenant_id,
+            &route,
+            own_number,
+            req.to_number.trim(),
+            &req.body,
+            true,
+        )
+        .await?
     } else {
         ProviderOutcome {
             provider_message_id: None,
@@ -558,7 +603,7 @@ pub(crate) async fn send_rule_sms(
                     )
                 })?;
 
-            deliver_with_route(&route, from, to, body).await
+            deliver_with_route(&state.pool, tenant_id, &route, from, to, body, true).await?
         }
     };
 
