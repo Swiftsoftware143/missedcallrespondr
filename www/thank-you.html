@@ -148,11 +148,11 @@ p{color:var(--text-secondary);font-size:15px;line-height:1.6;margin-bottom:20px}
       } else if (st === 'expired' || st === 'cancelled' || st === 'canceled') {
         set('⌛', 'This checkout expired',
             'Nothing was charged for this checkout.',
-            'Start again from the pricing page. If your card was charged, contact support.', 'error');
+            'Start again from Plan & Billing in your account. If your card was charged, contact support.', 'error');
       } else if (st === 'failed') {
         set('⚠️', 'That payment did not go through',
             'Your provider did not complete this payment, so nothing was charged by us.',
-            'Try again from the pricing page, or contact support if your card shows a charge.', 'error');
+            'Try again from Plan & Billing in your account, or contact support if your card shows a charge.', 'error');
       } else {
         // pending / open / anything else: the provider has not confirmed it yet.
         set('⏳', 'Payment not confirmed yet',

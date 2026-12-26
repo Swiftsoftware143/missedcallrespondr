@@ -463,9 +463,9 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <code>+15551234567</code>) and an optional label. How the number is acquired depends on the
     account: when the platform holds a Telnyx credential the number is bought on the platform's
     Telnyx account, and when the account has connected its own Telnyx key under
-    <a href="#integrations">Integrations</a> (Pro and Enterprise plans) the number must already be
-    yours on Telnyx and is registered here. How many an account may hold is the plan's own limit
-    (Free 1, Pro Monthly 5); at the cap, or when the platform has no Telnyx credential saved, the
+    <a href="#integrations">Integrations</a> the number must already be
+    yours on Telnyx and is registered here. How many an account may hold is the plan's own limit;
+    at the cap, or when the platform has no Telnyx credential saved, the
     server's own message is shown and nothing is added.
   </p>
 
@@ -545,7 +545,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <p>
     A text leaves through whichever provider owns the number the caller dialed. On a number the
     platform provides, the message goes out on the platform's own Telnyx account, so there is
-    nothing for you to enter. A Pro or Enterprise account that has connected its own Telnyx or
+    nothing for you to enter. An account that has connected its own Telnyx or
     Twilio key under <a href="#integrations">Integrations</a> sends on that account instead. If this
     installation has no provider account saved yet, a rule still fires and is logged, but the
     Messages screen stays empty because nothing was attempted — write to us from
@@ -718,7 +718,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     event's title, time, type or note; <strong>Delete</strong> removes it.
   </p>
   <p>
-    The calendar is part of the Enterprise plan. On a plan without it the screen still opens and
+    The calendar is included on the higher plans. On a plan without it the screen still opens and
     says so in the app's own words, with a link to the plans — no event is written and nothing is
     changed.
   </p>
@@ -870,7 +870,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     </thead>
     <tbody>
       <tr><td>CoreSwift CRM</td><td>CRM</td><td>Push leads into CoreSwift CRM — the integration every captured call flows into.</td></tr>
-      <tr><td>Telnyx</td><td>Telephony</td><td>Telnyx is the default. It's included with every plan: we run the Telnyx account, so calls, SMS and number management work without any key of your own. On Pro and above you can instead bring your own Telnyx account (BYOK) and paste its API key.</td></tr>
+      <tr><td>Telnyx</td><td>Telephony</td><td>Telnyx is the default. It's included with every plan: we run the Telnyx account, so calls, SMS and number management work without any key of your own. On a plan that allows it you can instead bring your own Telnyx account (BYOK) and paste its API key.</td></tr>
       <tr><td>Twilio</td><td>Telephony</td><td>Twilio is optional and bring-your-own (BYOK): connect your own Twilio account only if you prefer it. Paste your Twilio Account SID and Auth Token — they are checked with Twilio before they are saved.</td></tr>
       <tr><td>Mailgun, SendGrid, Sendiio</td><td>Email</td><td>Transactional and campaign email delivery.</td></tr>
     </tbody>
@@ -903,7 +903,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <p>
     The Telnyx card asks for <strong>your API key</strong>, a long code that starts with
     <code>KEY</code>. On the included plan the platform runs the Telnyx account and reads its own
-    signing key, so you enter nothing more. On Pro or above, when you connect
+    signing key, so you enter nothing more. On a plan that allows it, when you connect
     <strong>your own</strong> Telnyx account, also paste that account&rsquo;s <strong>public
     key</strong> &mdash; the code Telnyx uses to prove that a message really did come from your
     account.
@@ -1251,7 +1251,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
   <h2 id="plan-billing">💳 Plan &amp; Billing</h2>
   <p>
     The <strong>Plan &amp; Billing</strong> tab shows the plan this workspace is on right now (the
-    blue badge under <em>Your current plan</em>) and every plan this install sells, with its monthly
+    blue badge under <em>Your current plan</em>) and every plan this install sells, with its
     price and what it includes. Press <strong>Upgrade to …</strong> on the plan you want: checkout is
     hosted by the payment provider the install is connected to, so no card details are entered on
     this site. A plan already on your account reads <em>Your plan</em>, and the free tier reads
@@ -1266,8 +1266,8 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     when only one is live, only that one button is shown.
   </p>
   <p>
-    Every paid plan is sold <strong>month-to-month</strong>: you are charged the monthly price on
-    the tile each month, there is no annual term and no minimum commitment, and you can cancel at
+    Every paid plan is sold <strong>month-to-month</strong>: you are charged the price on the tile
+    each month, there is no annual term and no minimum commitment, and you can cancel at
     any time from this screen. A cancelled plan stays in place until the end of the month you have
     already paid for, then the workspace drops back to Free.
   </p>
