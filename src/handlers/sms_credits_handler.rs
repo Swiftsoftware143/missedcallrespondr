@@ -29,8 +29,26 @@ use crate::config::Claims;
 async fn summary_json(state: &AppState, tenant_id: Uuid) -> Result<Value, AppError> {
     let summary = sms_wallet::wallet_summary(&state.pool, tenant_id, Utc::now()).await?;
     let mut v = serde_json::to_value(&summary).map_err(|e| AppError::Internal(e.to_string()))?;
+    // CALL-MINUTE METER (migration 000123, kanban t_823a85fe): the same read carries the month's
+    // included call minutes, the metered usage from `call_logs` and the $0.03/min overage, so the
+    // Plan & Billing screen reads the whole meter from ONE answer. `billing_ready` is the same till
+    // truth GET /sms/credits/packs reports, so the overage line never claims money was collected.
+    let call_minutes = crate::call_minutes::summary(&state.pool, tenant_id, Utc::now()).await?;
+    let mut cm =
+        serde_json::to_value(&call_minutes).map_err(|e| AppError::Internal(e.to_string()))?;
+    let billing_ready =
+        crate::handlers::checkout_handler::get_active_provider(&state.pool, "stripe")
+            .await
+            .ok()
+            .flatten()
+            .map(|p| !p["api_key"].as_str().unwrap_or("").trim().is_empty())
+            .unwrap_or(false);
+    if let Some(obj) = cm.as_object_mut() {
+        obj.insert("billing_ready".to_string(), json!(billing_ready));
+    }
     if let Some(obj) = v.as_object_mut() {
         obj.insert("success".to_string(), json!(true));
+        obj.insert("call_minutes".to_string(), cm);
     }
     Ok(v)
 }

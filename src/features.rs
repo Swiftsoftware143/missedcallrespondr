@@ -580,6 +580,9 @@ pub async fn get_usage_json(pool: &PgPool, tenant_id: Uuid) -> serde_json::Value
             // The plan's call-credit grant. Read through the SAME resolver as the ceilings above so
             // the console can say "12 of 50" without a second source of truth.
             "included_credits",
+            // The monthly included CALL MINUTES (migration 000123, kanban t_823a85fe): metered,
+            // never a refusal — `call_minutes::summary` does the arithmetic and the overage.
+            "included_call_minutes",
         ] {
             if let Ok((Some(v), _)) = resolve_limit(pool, &slug, key).await {
                 allowances.insert(key.to_string(), serde_json::json!(v));

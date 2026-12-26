@@ -11,6 +11,7 @@ mod body_deadline;
 mod booking;
 mod branding;
 mod business_domain;
+mod call_minutes;
 mod checkout_rails;
 mod compliance;
 mod compliance_events;

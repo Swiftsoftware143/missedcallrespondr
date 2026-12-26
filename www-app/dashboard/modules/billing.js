@@ -491,6 +491,23 @@ const Billing = () => {
       </div>
     </div>`;
   };
+  // CALL MINUTES (migration 000123, kanban t_823a85fe): the approved ladder's call column is a
+  // monthly allowance of talk MINUTES, metered from call_logs.duration. Past the allowance minutes
+  // are overage at $0.03/min and a call is NEVER cut off. The sentence is the server's, so the
+  // screen cannot disagree with the meter.
+  const callMinutesCard = () => {
+    const w = st.wallet;
+    const cm = w && w.call_minutes;
+    if (!cm) return null;
+    const rate = (cm.call_minute_cents != null) ? '$' + (cm.call_minute_cents / 100).toFixed(2) : '$0.03';
+    return html`<div class="card" id="call-minutes" data-overage=${cm.overage_minutes > 0 ? 'yes' : 'no'} data-included=${cm.included_minutes}>
+      <h3 class="font-semibold mb-1">Call minutes</h3>
+      <p class="text-sm text-gray-700" id="call-minutes-line">${cm.line}</p>
+      ${cm.overage_line && html`<p class="text-sm text-gray-700 mt-1" id="call-minutes-overage">${cm.overage_line}</p>`}
+      ${cm.overage_minutes > 0 && cm.billing_ready === false && html`<p class="text-xs text-gray-500 mt-2" id="call-minutes-till-note">Card payment is not switched on for this installation yet — overage is metered and shown, and nothing is charged automatically.</p>`}
+      <p class="text-xs text-gray-500 mt-2">Each started minute of talk time counts as one minute. Over the allowance: ${rate} per minute. Calls are never cut off.</p>
+    </div>`;
+  };
   // PAID TEXT-CREDIT PACKS (migration 000122): the approved overage at $0.02 per extra text, sold
   // as packs whose price and size come from the server. No payment provider is armed on this
   // installation yet, so the note beside the buttons says so and the server answers a plain
@@ -511,6 +528,7 @@ const Billing = () => {
   return html`<div data-billing="screen">
     <h2 class="text-xl font-bold mb-4">Plan & Billing</h2>
     ${walletCard()}
+    ${callMinutesCard()}
     ${packsCard()}
     ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700" id="billing-error">${st.error}</p></div>`}
     ${st.requestFor && html`<div class="card" style="border-left:4px solid #2563eb" id="billing-request">

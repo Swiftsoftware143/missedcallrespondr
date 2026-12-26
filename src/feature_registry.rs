@@ -122,6 +122,19 @@ pub const REGISTRY: &[FeatureDef] = &[
         enforced_by: "POST /api/v1/calls (call_handler::create)",
         read_by_gate: true,
     },
+    // The ladder's call column as MINUTES (migration 000123, kanban t_823a85fe): metered from
+    // call_logs.duration and reported by call_minutes::summary. It is NOT a gate — minutes past
+    // the allowance are overage at $0.03/min and no call is ever refused — so read_by_gate = false
+    // (the literal is read in src/call_minutes.rs).
+    FeatureDef {
+        key: "included_call_minutes",
+        label: "Included call minutes",
+        kind: FeatureKind::Limit,
+        unit: Some("call minutes"),
+        storage: Storage::FeatureLimits,
+        enforced_by: "metered, never refused — src/call_minutes.rs (GET /api/v1/sms/credits)",
+        read_by_gate: false,
+    },
     FeatureDef {
         key: "max_messages",
         label: "Messages",
