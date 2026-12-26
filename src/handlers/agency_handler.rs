@@ -89,14 +89,23 @@ fn client_json(row: &sqlx::postgres::PgRow) -> Result<Value, AppError> {
     }))
 }
 
-const CLIENT_SELECT: &str =
+const CLIENT_SELECT_BY_TENANT: &str =
     "SELECT c.id, c.business, c.website, c.contact_name, c.phone, c.email, \
         c.access_email, c.status, c.notes, c.workspace_tenant_id, c.created_at, c.updated_at, \
         EXISTS (SELECT 1 FROM users u \
                  WHERE u.tenant_id = c.tenant_id \
                    AND u.role = 'client_analytics' \
                    AND lower(u.email) = lower(COALESCE(c.access_email, ''))) AS login_created \
-   FROM agency_clients c";
+   FROM agency_clients c WHERE c.tenant_id = $1 ORDER BY lower(c.business)";
+
+const CLIENT_SELECT_BY_ID: &str =
+    "SELECT c.id, c.business, c.website, c.contact_name, c.phone, c.email, \
+        c.access_email, c.status, c.notes, c.workspace_tenant_id, c.created_at, c.updated_at, \
+        EXISTS (SELECT 1 FROM users u \
+                 WHERE u.tenant_id = c.tenant_id \
+                   AND u.role = 'client_analytics' \
+                   AND lower(u.email) = lower(COALESCE(c.access_email, ''))) AS login_created \
+   FROM agency_clients c WHERE c.id = $1 AND c.tenant_id = $2";
 
 /// GET /api/v1/agency/clients — the agency's own roster.
 pub async fn list_clients(
@@ -104,12 +113,10 @@ pub async fn list_clients(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Value>, AppError> {
     require_agency(&state, &claims).await?;
-    let rows = sqlx::query(&format!(
-        "{CLIENT_SELECT} WHERE c.tenant_id = $1 ORDER BY lower(c.business)"
-    ))
-    .bind(claims.aid)
-    .fetch_all(&state.pool)
-    .await?;
+    let rows = sqlx::query(CLIENT_SELECT_BY_TENANT)
+        .bind(claims.aid)
+        .fetch_all(&state.pool)
+        .await?;
     let mut clients = Vec::with_capacity(rows.len());
     for r in &rows {
         clients.push(client_json(r)?);
@@ -378,13 +385,11 @@ pub async fn create_client(
         });
     }
 
-    let row = sqlx::query(&format!(
-        "{CLIENT_SELECT} WHERE c.id = $1 AND c.tenant_id = $2"
-    ))
-    .bind(id)
-    .bind(claims.aid)
-    .fetch_one(&state.pool)
-    .await?;
+    let row = sqlx::query(CLIENT_SELECT_BY_ID)
+        .bind(id)
+        .bind(claims.aid)
+        .fetch_one(&state.pool)
+        .await?;
 
     // CoreSwift (Muse bus 9574): find-or-create this client's company + contact in the agency's OWN
     // CoreSwift account. Never fails the save — the outcome (including why nothing was sent) rides
@@ -570,13 +575,11 @@ pub async fn update_client(
         }
     }
 
-    let row = sqlx::query(&format!(
-        "{CLIENT_SELECT} WHERE c.id = $1 AND c.tenant_id = $2"
-    ))
-    .bind(id)
-    .bind(claims.aid)
-    .fetch_one(&state.pool)
-    .await?;
+    let row = sqlx::query(CLIENT_SELECT_BY_ID)
+        .bind(id)
+        .bind(claims.aid)
+        .fetch_one(&state.pool)
+        .await?;
 
     // CoreSwift (Muse bus 9574): find-or-create this client's company + contact in the agency's OWN
     // CoreSwift account. Never fails the save — the outcome (including why nothing was sent) rides
