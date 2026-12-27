@@ -100,7 +100,7 @@ const saveAlertThreshold = async (st, raw) => {
 };
 
 const Billing = () => {
-  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null, walletThresholdEdit: null, packs: null, packsLoaded: false, packBusy: null });
+  const st = viewState('billing', { loaded: false, busy: false, plans: [], notice: null, error: null, buying: null, requestFor: null, requests: [], requestsLoaded: false, sessions: [], sessionsLoaded: false, withdrawing: null, till: null, tillTried: false, override: null, overrideTried: false, term: 'month', wallet: null, walletLoaded: false, walletBusy: null, walletThresholdEdit: null, packs: null, packsLoaded: false, packBusy: null });
   if (!st.loaded && !st.busy) {
     st.busy = true;
     loadPlanRequests(st);
@@ -127,6 +127,13 @@ const Billing = () => {
     st.tillTried = true;
     API.get('/checkout/status').then(d => { st.till = d || null; renderApp(); })
       .catch(() => { st.till = null; renderApp(); });
+  }
+  // Super-admin override (kanban t_c311b10d): /me/usage carries an `override` block when the
+  // super admin has lifted a limit on this account, so the billing screen can say it is on.
+  if (!st.overrideTried) {
+    st.overrideTried = true;
+    API.get('/me/usage').then(d => { st.override = (d && d.override) || null; renderApp(); })
+      .catch(() => { st.override = null; renderApp(); });
   }
   // ── PAYMENT HISTORY (2026-11-18) ─────────────────────────────────────────────────────────────
   // What this workspace has TRIED to buy, read from the app's own account-scoped route
@@ -526,6 +533,11 @@ const Billing = () => {
   };
   return html`<div data-billing="screen">
     <h2 class="text-xl font-bold mb-4">Plan & Billing</h2>
+    ${st.override && html`<div class="card" id="billing-override" data-billing-override="on" style="border-left:4px solid #d97706">
+      <h3 class="font-semibold">A plan limit is overridden for this account</h3>
+      <p class="text-sm text-gray-700">An override is ON${st.override.reason ? html` — reason: <strong>${st.override.reason}</strong>` : null}.</p>
+      <p class="text-xs text-gray-500">${st.override.client_cap != null ? html`Client cap: ${st.override.client_cap} · ` : null}${st.override.max_domains != null ? html`Domains: ${st.override.max_domains} · ` : null}${st.override.monthly_credit_cap != null ? html`Monthly credit cap: ${st.override.monthly_credit_cap} · ` : null}${st.override.daily_credit_ceiling != null ? html`Daily ceiling: ${st.override.daily_credit_ceiling}` : null}</p>
+    </div>`}
     ${walletCard()}
     ${callMinutesCard()}
     ${packsCard()}

@@ -79,6 +79,10 @@ fn client_json(row: &sqlx::postgres::PgRow) -> Result<Value, AppError> {
         "access_email": row.try_get::<Option<String>, _>("access_email").unwrap_or(None),
         "status": row.try_get::<String, _>("status").unwrap_or_else(|_| "active".to_string()),
         "notes": row.try_get::<Option<String>, _>("notes").unwrap_or(None),
+        "monthly_credit_cap": row.try_get::<Option<i32>, _>("monthly_credit_cap").unwrap_or(None),
+        "daily_credit_ceiling": row.try_get::<Option<i32>, _>("daily_credit_ceiling").unwrap_or(None),
+        "setup_credits_charged_at": row.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("setup_credits_charged_at").unwrap_or(None),
+        "line_fee_period": row.try_get::<Option<String>, _>("line_fee_period").unwrap_or(None),
         "workspace_tenant_id": row
             .try_get::<Option<Uuid>, _>("workspace_tenant_id")
             .unwrap_or(None)
@@ -92,6 +96,7 @@ fn client_json(row: &sqlx::postgres::PgRow) -> Result<Value, AppError> {
 const CLIENT_SELECT_BY_TENANT: &str =
     "SELECT c.id, c.business, c.website, c.contact_name, c.phone, c.email, \
         c.access_email, c.status, c.notes, c.workspace_tenant_id, c.created_at, c.updated_at, \
+        c.monthly_credit_cap, c.daily_credit_ceiling, c.setup_credits_charged_at, c.line_fee_period, \
         EXISTS (SELECT 1 FROM users u \
                  WHERE u.tenant_id = c.tenant_id \
                    AND u.role = 'client_analytics' \
@@ -101,6 +106,7 @@ const CLIENT_SELECT_BY_TENANT: &str =
 const CLIENT_SELECT_BY_ID: &str =
     "SELECT c.id, c.business, c.website, c.contact_name, c.phone, c.email, \
         c.access_email, c.status, c.notes, c.workspace_tenant_id, c.created_at, c.updated_at, \
+        c.monthly_credit_cap, c.daily_credit_ceiling, c.setup_credits_charged_at, c.line_fee_period, \
         EXISTS (SELECT 1 FROM users u \
                  WHERE u.tenant_id = c.tenant_id \
                    AND u.role = 'client_analytics' \
@@ -121,9 +127,24 @@ pub async fn list_clients(
     for r in &rows {
         clients.push(client_json(r)?);
     }
-    Ok(Json(
-        json!({ "success": true, "clients": clients, "count": clients.len() }),
-    ))
+    let limits = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    let active_count = crate::agency_plans::client_count(&state.pool, claims.aid).await?;
+    let at_cap = limits
+        .max_client_accounts
+        .map(|cap| active_count >= cap)
+        .unwrap_or(false);
+    let cap_offer = if at_cap {
+        crate::agency_plans::cap_offer(&state.pool, claims.aid).await?
+    } else {
+        Value::Null
+    };
+    Ok(Json(json!({
+        "success": true,
+        "clients": clients,
+        "count": clients.len(),
+        "limits": limits_json(&limits, active_count),
+        "cap_offer": cap_offer,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -292,6 +313,23 @@ pub async fn create_client(
     Json(body): Json<ClientInput>,
 ) -> Result<Json<Value>, AppError> {
     require_agency(&state, &claims).await?;
+    // Agency plan client cap (kanban t_c311b10d): at the cap a NEW client account is refused with
+    // "402 Payment Required" and the console renders the in-app upgrade offer from `/agency/limits`.
+    // A super-admin override (admin_overrides) lifts the cap for one workspace; there is no
+    // extra-client charge and no overage account.
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    if let Some(cap) = lim.max_client_accounts {
+        let count = crate::agency_plans::client_count(&state.pool, claims.aid).await?;
+        if count >= cap {
+            let offer = crate::agency_plans::cap_offer(&state.pool, claims.aid).await?;
+            let msg = offer
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Client limit reached.")
+                .to_string();
+            return Err(AppError::UpgradeRequired(msg));
+        }
+    }
     let business = body
         .business
         .as_deref()
@@ -960,5 +998,426 @@ pub fn router() -> Router<AppState> {
             "/clients/:id",
             axum::routing::put(update_client).delete(delete_client),
         )
+        .route(
+            "/clients/:id/credit-cap",
+            axum::routing::put(put_client_credit_cap),
+        )
+        // Agency plan limits + the client-cap offer (kanban t_c311b10d, migration 000128).
+        .route("/limits", GET(get_limits))
+        // The Agency settings tab: logo, colours, own domain, report choices.
+        .route("/settings", GET(get_settings).put(put_settings))
+        // The agency credit balance, plan grant, packs, per-client usage and change history.
+        .route("/credits", GET(get_credits))
         .route("/client/analytics", GET(client_analytics))
+}
+
+// ── Agency plan limits, settings tab, credit cap and credits (kanban t_c311b10d, migration 000128) ──
+
+/// The plan-limit block the console prints ("24 of 25 client accounts").
+fn limits_json(l: &crate::agency_plans::AgencyLimits, active_clients: i64) -> Value {
+    json!({
+        "plan_slug": l.plan_slug,
+        "plan_name": l.plan_name,
+        "is_agency_plan": l.is_agency_plan,
+        "max_client_accounts": l.max_client_accounts,
+        "clients_used": active_clients,
+        "max_domains": l.max_domains,
+        "included_credits": l.included_credits,
+        "client_line_fee_credits": l.line_fee_credits,
+        "client_setup_credits": l.setup_credits,
+        "client_daily_credit_ceiling": l.daily_client_ceiling,
+        "override_active": l.override_active,
+        "override_reason": l.override_reason,
+    })
+}
+
+/// `GET /api/v1/agency/limits` — the effective Agency limits for this workspace plus the cap offer
+/// when the client cap is reached.
+pub async fn get_limits(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    let used = crate::agency_plans::client_count(&state.pool, claims.aid).await?;
+    let at_cap = lim.max_client_accounts.map(|c| used >= c).unwrap_or(false);
+    let offer = if at_cap {
+        crate::agency_plans::cap_offer(&state.pool, claims.aid).await?
+    } else {
+        Value::Null
+    };
+    Ok(Json(json!({
+        "success": true,
+        "limits": limits_json(&lim, used),
+        "at_cap": at_cap,
+        "cap_offer": offer,
+    })))
+}
+
+/// `GET /api/v1/agency/settings` — the Agency settings tab (logo, colours, own domain, support
+/// email, which numbers clients see in reports).
+pub async fn get_settings(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let row = sqlx::query(
+        "SELECT logo_url, primary_color, accent_color, custom_domain, custom_domain_status, \
+                support_email, report_fields, report_schedule, updated_at \
+           FROM agency_settings WHERE tenant_id = $1",
+    )
+    .bind(claims.aid)
+    .fetch_optional(&state.pool)
+    .await?;
+    use sqlx::Row;
+    let settings = match row {
+        Some(r) => json!({
+            "logo_url": r.try_get::<Option<String>, _>("logo_url").ok().flatten(),
+            "primary_color": r.try_get::<Option<String>, _>("primary_color").ok().flatten(),
+            "accent_color": r.try_get::<Option<String>, _>("accent_color").ok().flatten(),
+            "custom_domain": r.try_get::<Option<String>, _>("custom_domain").ok().flatten(),
+            "custom_domain_status": r.try_get::<String, _>("custom_domain_status").unwrap_or_else(|_| "draft".to_string()),
+            "support_email": r.try_get::<Option<String>, _>("support_email").ok().flatten(),
+            "report_fields": r.try_get::<Value, _>("report_fields").unwrap_or(json!([])),
+            "report_schedule": r.try_get::<String, _>("report_schedule").unwrap_or_else(|_| "monthly".to_string()),
+            "updated_at": r.try_get::<chrono::DateTime<chrono::Utc>, _>("updated_at").ok(),
+        }),
+        None => json!({
+            "logo_url": Value::Null,
+            "primary_color": Value::Null,
+            "accent_color": Value::Null,
+            "custom_domain": Value::Null,
+            "custom_domain_status": "draft",
+            "support_email": Value::Null,
+            "report_fields": ["missed_calls", "replies", "bookings", "message_answers"],
+            "report_schedule": "monthly",
+            "updated_at": Value::Null,
+        }),
+    };
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    Ok(Json(json!({
+        "success": true,
+        "settings": settings,
+        "limits": {"max_domains": lim.max_domains, "plan_name": lim.plan_name},
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AgencySettingsInput {
+    pub logo_url: Option<String>,
+    pub primary_color: Option<String>,
+    pub accent_color: Option<String>,
+    pub custom_domain: Option<String>,
+    pub support_email: Option<String>,
+    pub report_fields: Option<Value>,
+    pub report_schedule: Option<String>,
+}
+
+/// A colour must be a plain `#rrggbb` hex so the live preview and the served portal agree.
+fn clean_color(v: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(raw) = v else { return Ok(None) };
+    let t = raw.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let ok = t.len() == 7 && t.starts_with('#') && t[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return Err(AppError::BadRequest(
+            "Colour must be a hex value like #2563eb.".to_string(),
+        ));
+    }
+    Ok(Some(t.to_lowercase()))
+}
+
+/// A custom domain is a bare host name (no scheme, no path).
+fn clean_host(v: Option<&str>, field: &str) -> Result<Option<String>, AppError> {
+    let Some(raw) = v else { return Ok(None) };
+    let t = raw.trim().trim_end_matches('/').to_lowercase();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    if t.contains("://") || t.contains('/') || t.contains(' ') || !t.contains('.') {
+        return Err(AppError::BadRequest(format!(
+            "{field} must be a bare host name like portal.youragency.com"
+        )));
+    }
+    crate::validation::check_len(field, &t, 253)?;
+    Ok(Some(t))
+}
+
+/// `PUT /api/v1/agency/settings` — save the Agency settings tab. The own-domain field is gated by
+/// the plan's `max_domains` (Agency 1 = 1, Agency 2 = 3, Agency 3 = 10; an override may lift it).
+pub async fn put_settings(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<AgencySettingsInput>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    let primary = clean_color(body.primary_color.as_deref())?;
+    let accent = clean_color(body.accent_color.as_deref())?;
+    let domain = clean_host(body.custom_domain.as_deref(), "custom_domain")?;
+    if domain.is_some() && lim.max_domains.unwrap_or(0) <= 0 {
+        return Err(AppError::UpgradeRequired(
+            "Your plan does not include an own domain. The extra domain add-on is $10 a month on Agency plans."
+                .to_string(),
+        ));
+    }
+    let support_email = match body.support_email.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => {
+            Some(crate::security::email_addr::normalize(s).map_err(AppError::BadRequest)?)
+        }
+        _ => None,
+    };
+    let logo_url = match body.logo_url.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => {
+            if !(s.starts_with("https://") || s.starts_with("http://")) {
+                return Err(AppError::BadRequest(
+                    "The logo address must be a full https:// link.".to_string(),
+                ));
+            }
+            crate::validation::check_len("logo_url", s, 500)?;
+            Some(s.to_string())
+        }
+        _ => None,
+    };
+    let schedule = match body.report_schedule.as_deref().map(str::trim) {
+        Some(s) if ["monthly", "off"].contains(&s) => s.to_string(),
+        Some(s) if !s.is_empty() => {
+            return Err(AppError::BadRequest(
+                "report_schedule must be monthly or off".to_string(),
+            ))
+        }
+        _ => "monthly".to_string(),
+    };
+    let report_fields = body.report_fields.clone();
+
+    sqlx::query(
+        "INSERT INTO agency_settings \
+             (tenant_id, logo_url, primary_color, accent_color, custom_domain, \
+              custom_domain_status, support_email, report_fields, report_schedule) \
+         VALUES ($1,$2,$3,$4,$5, \
+                 CASE WHEN $5 IS NULL THEN 'draft' ELSE 'pending' END, $6, \
+                 COALESCE($7, '[\"missed_calls\",\"replies\",\"bookings\",\"message_answers\"]'::jsonb), $8) \
+         ON CONFLICT (tenant_id) DO UPDATE SET \
+             logo_url = EXCLUDED.logo_url, \
+             primary_color = EXCLUDED.primary_color, \
+             accent_color = EXCLUDED.accent_color, \
+             custom_domain = EXCLUDED.custom_domain, \
+             custom_domain_status = CASE WHEN EXCLUDED.custom_domain IS NULL THEN 'draft' \
+                                         WHEN agency_settings.custom_domain IS NOT DISTINCT FROM EXCLUDED.custom_domain \
+                                             THEN agency_settings.custom_domain_status \
+                                         ELSE 'pending' END, \
+             support_email = EXCLUDED.support_email, \
+             report_fields = EXCLUDED.report_fields, \
+             report_schedule = EXCLUDED.report_schedule, \
+             updated_at = now()",
+    )
+    .bind(claims.aid)
+    .bind(&logo_url)
+    .bind(&primary)
+    .bind(&accent)
+    .bind(&domain)
+    .bind(&support_email)
+    .bind(&report_fields)
+    .bind(&schedule)
+    .execute(&state.pool)
+    .await?;
+
+    get_settings(State(state), Extension(claims)).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ClientCreditCapInput {
+    /// NULL / omitted clears the per-client monthly cap.
+    pub monthly_credit_cap: Option<i32>,
+    pub daily_credit_ceiling: Option<i32>,
+}
+
+/// `PUT /api/v1/agency/clients/:id/credit-cap` — the agency's own monthly credit cap for one client
+/// (and its daily ceiling, 750 by default).
+pub async fn put_client_credit_cap(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(id_str): Path<String>,
+    Json(body): Json<ClientCreditCapInput>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let id = Uuid::parse_str(id_str.trim())
+        .map_err(|_| AppError::BadRequest("client id is not a uuid".to_string()))?;
+    if let Some(c) = body.monthly_credit_cap {
+        if c < 0 {
+            return Err(AppError::BadRequest(
+                "monthly_credit_cap must be zero or more".to_string(),
+            ));
+        }
+    }
+    if let Some(c) = body.daily_credit_ceiling {
+        if c < 0 {
+            return Err(AppError::BadRequest(
+                "daily_credit_ceiling must be zero or more".to_string(),
+            ));
+        }
+    }
+    let updated = sqlx::query(
+        "UPDATE agency_clients SET monthly_credit_cap = $1, daily_credit_ceiling = $2, \
+                updated_at = now() \
+          WHERE id = $3 AND tenant_id = $4",
+    )
+    .bind(body.monthly_credit_cap)
+    .bind(body.daily_credit_ceiling)
+    .bind(id)
+    .bind(claims.aid)
+    .execute(&state.pool)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(AppError::NotFound("Client not found".to_string()));
+    }
+    let row = sqlx::query(CLIENT_SELECT_BY_ID)
+        .bind(id)
+        .bind(claims.aid)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(json!({"success": true, "client": client_json(&row)?})))
+}
+
+/// `GET /api/v1/agency/credits` — the agency's ONE credit balance (fed by the plan's included
+/// credits, which reset each month, and by the regular packs, which roll over), the per-client
+/// usage for this month, and the recent change history.
+pub async fn get_credits(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    let balance: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(credit_balance, 0)::bigint FROM tenant_plans \
+          WHERE tenant_id = $1 AND status = 'active' LIMIT 1",
+    )
+    .bind(claims.aid)
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or(0);
+
+    let pricing = crate::credit_pricing::load(&state.pool).await?;
+    let packs: Vec<Value> = pricing
+        .packs
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "label": p.label,
+                "credits": p.credits,
+                "price_cents": p.price_cents,
+                "rolls_over": true,
+            })
+        })
+        .collect();
+
+    let period: String = sqlx::query_scalar(
+        "SELECT to_char(date_trunc('month', now() AT TIME ZONE 'UTC'), 'YYYY-MM')",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let used_this_period: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(credits), 0)::bigint FROM credit_usage_events \
+          WHERE tenant_id = $1 AND day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date",
+    )
+    .bind(claims.aid)
+    .fetch_one(&state.pool)
+    .await?;
+
+    let usage_rows = sqlx::query(
+        "SELECT agency_client_id, COALESCE(SUM(credits), 0)::bigint AS credits \
+           FROM credit_usage_events \
+          WHERE tenant_id = $1 AND agency_client_id IS NOT NULL \
+            AND day >= date_trunc('month', now() AT TIME ZONE 'UTC')::date \
+          GROUP BY agency_client_id",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+    use sqlx::Row;
+    let per_client: Vec<(Uuid, i64)> = usage_rows
+        .iter()
+        .filter_map(|r| {
+            Some((
+                r.try_get::<Uuid, _>("agency_client_id").ok()?,
+                r.try_get::<i64, _>("credits").unwrap_or(0),
+            ))
+        })
+        .collect();
+
+    let client_rows = sqlx::query(
+        "SELECT id, business, status, monthly_credit_cap, daily_credit_ceiling, \
+                setup_credits_charged_at, line_fee_period \
+           FROM agency_clients WHERE tenant_id = $1 AND status <> 'archived' \
+          ORDER BY lower(business)",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+    let clients: Vec<Value> = client_rows
+        .iter()
+        .map(|r| {
+            let id = r.try_get::<Uuid, _>("id").ok();
+            let used = id
+                .and_then(|i| per_client.iter().find(|(cid, _)| *cid == i).map(|(_, c)| *c))
+                .unwrap_or(0);
+            json!({
+                "id": id.map(|u| u.to_string()),
+                "business": r.try_get::<String, _>("business").unwrap_or_default(),
+                "status": r.try_get::<String, _>("status").unwrap_or_else(|_| "active".to_string()),
+                "monthly_credit_cap": r.try_get::<Option<i32>, _>("monthly_credit_cap").ok().flatten(),
+                "daily_credit_ceiling": r.try_get::<Option<i32>, _>("daily_credit_ceiling").ok().flatten(),
+                "credits_used_this_period": used,
+                "setup_credits_charged": r.try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("setup_credits_charged_at").ok().flatten().is_some(),
+                "line_fee_period": r.try_get::<Option<String>, _>("line_fee_period").ok().flatten(),
+            })
+        })
+        .collect();
+
+    let history_rows = sqlx::query(
+        "SELECT amount, balance_after, action, description, created_at \
+           FROM credit_transactions WHERE tenant_id = $1 \
+          ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+    let history: Vec<Value> = history_rows
+        .iter()
+        .map(|r| {
+            json!({
+                "amount": r.try_get::<i32, _>("amount").unwrap_or(0),
+                "balance_after": r.try_get::<i32, _>("balance_after").unwrap_or(0),
+                "action": r.try_get::<String, _>("action").unwrap_or_default(),
+                "description": r.try_get::<Option<String>, _>("description").ok().flatten(),
+                "created_at": r.try_get::<chrono::DateTime<chrono::Utc>, _>("created_at").ok(),
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "success": true,
+        "balance": balance,
+        "period": period,
+        "plan": {
+            "slug": lim.plan_slug,
+            "name": lim.plan_name,
+            "included_credits": lim.included_credits,
+            "client_line_fee_credits": lim.line_fee_credits,
+            "client_setup_credits": lim.setup_credits,
+            "client_daily_credit_ceiling": lim.daily_client_ceiling,
+            "resets": "monthly",
+        },
+        "packs": packs,
+        "packs_roll_over": true,
+        "overage_enabled": false,
+        "usage_this_period": used_this_period,
+        "clients": clients,
+        "history": history,
+        "override_active": lim.override_active,
+    })))
 }

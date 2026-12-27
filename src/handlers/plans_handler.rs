@@ -132,12 +132,14 @@ async fn plans_payload(
     let sql = if only_active {
         "SELECT id, name, slug, description, price_monthly::float8 AS price_monthly, \
          price_yearly::float8 AS price_yearly, features, is_active, sort_order, payment_provider, \
-         purchase_url, created_at, updated_at FROM plans WHERE is_active = true \
+         purchase_url, created_at, updated_at, is_draft, is_agency_plan, max_client_accounts, \
+         max_domains FROM plans WHERE is_active = true \
          ORDER BY price_monthly ASC NULLS LAST, name ASC"
     } else {
         "SELECT id, name, slug, description, price_monthly::float8 AS price_monthly, \
          price_yearly::float8 AS price_yearly, features, is_active, sort_order, payment_provider, \
-         purchase_url, created_at, updated_at FROM plans ORDER BY price_monthly ASC NULLS LAST, name ASC"
+         purchase_url, created_at, updated_at, is_draft, is_agency_plan, max_client_accounts, \
+         max_domains FROM plans ORDER BY price_monthly ASC NULLS LAST, name ASC"
     };
     let rows = sqlx::query(sql).fetch_all(&state.pool).await?;
 
@@ -158,6 +160,12 @@ async fn plans_payload(
             // buyer never needs it in the browser, because `POST /checkout/create` hands them to it
             // server-side (handlers::checkout_handler::create_checkout_session).
             "purchase_url": r.try_get::<Option<String>,_>("purchase_url").ok().flatten(),
+            // DRAFT + Agency shape (kanban t_c311b10d, migration 000128): the operator's Plans
+            // table marks a draft row and prints the agency caps beside the price.
+            "is_draft": r.try_get::<bool,_>("is_draft").unwrap_or(false),
+            "is_agency_plan": r.try_get::<bool,_>("is_agency_plan").unwrap_or(false),
+            "max_client_accounts": r.try_get::<Option<i32>,_>("max_client_accounts").ok().flatten(),
+            "max_domains": r.try_get::<Option<i32>,_>("max_domains").ok().flatten(),
             "created_at": ts_utc(r, "created_at"),
             "updated_at": ts_utc(r, "updated_at"),
         })
@@ -1596,20 +1604,54 @@ pub async fn admin_assign_plan(
     // A workspace was therefore seated on a tier no surface sells, could not see it in its own
     // catalogue, and could not pick it again. The operator DOES have a re-activate control on the
     // Plans table, so seating a retired tier is never the intended action — refuse it by name.
-    let plan: Option<(Uuid, String, bool)> =
-        sqlx::query_as("SELECT id, name, is_active FROM plans WHERE id = $1")
+    let plan: Option<(Uuid, String, bool, bool)> =
+        sqlx::query_as("SELECT id, name, is_active, is_draft FROM plans WHERE id = $1")
             .bind(plan_id)
             .fetch_optional(&state.pool)
             .await?;
-    let Some((_, plan_name, plan_active)) = plan else {
+    let Some((_, plan_name, plan_active, plan_draft)) = plan else {
         return Err(AppError::NotFound(format!("No plan with id {plan_id}")));
     };
-    if !plan_active {
+    // A DRAFT plan (the three Agency tiers, migration 000128) may be seated ONLY on a test
+    // account: a customer must never be moved onto a tier the billing screen does not list.
+    let tenant_is_test: bool =
+        sqlx::query_scalar("SELECT is_test_account FROM tenants WHERE id = $1")
+            .bind(tenant_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten()
+            .unwrap_or(false);
+    if !plan_active && !(plan_draft && tenant_is_test) {
         return Err(AppError::Conflict(format!(
             "'{plan_name}' is retired, so it cannot be assigned: the customer's billing screen \
              would not list the plan they are on. Re-activate it on the Plans table first, then \
              assign it."
         )));
+    }
+
+    // AGENCY DOWNGRADE GUARD (kanban t_c311b10d, Duet 01MAWPQ4 note 174): an account may not be
+    // moved to a plan whose client cap is below the client accounts it already holds. Remove
+    // (archive) clients first — the roster is never silently truncated.
+    let new_max_clients: Option<i32> =
+        sqlx::query_scalar("SELECT max_client_accounts FROM plans WHERE id = $1")
+            .bind(plan_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten();
+    if let Some(cap) = new_max_clients {
+        let held: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM agency_clients WHERE tenant_id = $1 AND status <> 'archived'",
+        )
+        .bind(tenant_id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap_or(0);
+        if held > cap as i64 {
+            return Err(AppError::Conflict(format!(
+                "This account holds {held} client accounts, so it cannot move to '{plan_name}', \
+                 which allows {cap}. Archive clients first, then change the plan."
+            )));
+        }
     }
 
     // ONE row per tenant is the invariant this upsert relies on (kanban t_f5494ad5): the conflict

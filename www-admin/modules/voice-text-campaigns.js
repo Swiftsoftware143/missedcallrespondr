@@ -7,7 +7,10 @@
 // Routes: /respondr/admin/campaign-templates[...], /respondr/admin/analytics. They are answered
 // only for a platform-admin session: the app's campaigns middleware checks the session role and
 // adds the crate's RESPONDR_ADMIN_KEY server-side, so the key never reaches this browser.
-import { useEffect, useRef } from '../vendor/preact.js';
+// Hooks live in the SEPARATE vendor/hooks.js module (preact.js exports components only) —
+// importing them from preact.js broke the whole admin console module graph at boot (found by the
+// t_c311b10d screenshot run, 2026-12-27: "does not provide an export named 'useEffect'").
+import { useEffect, useRef } from '../vendor/hooks.js';
 import { html, API } from './core.js';
 import { mountAdmin } from './campaigns/campaigns-app.js';
 

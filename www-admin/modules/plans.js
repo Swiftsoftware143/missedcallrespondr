@@ -231,11 +231,12 @@ import { h, render, html, useState, useEffect, S, API, viewState, renderApp, set
 
       <div class="card">
         <h3 class="font-semibold mb-2">Plans</h3>
-        <table class="table"><thead><tr><th>Name</th><th>Slug</th><th>Price / mo</th><th>Payment page</th><th>Status</th><th>Actions</th></tr></thead>
+        <table class="table"><thead><tr><th>Name</th><th>Slug</th><th>Price / mo</th><th>Agency caps</th><th>Payment page</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${plans.map(p => html`<tr data-plan-id=${p.id}>
-            <td class="font-medium">${p.name} ${p.is_top ? html`<span class="badge badge-purple">top</span>` : ''}</td>
+            <td class="font-medium">${p.name} ${p.is_top ? html`<span class="badge badge-purple">top</span>` : ''}${p.is_draft ? html` <span class="badge badge-yellow" data-plan-draft="1">draft</span>` : ''}</td>
             <td class="text-gray-500 font-mono">${p.slug}</td>
             <td>$${p.price_monthly != null ? Number(p.price_monthly).toFixed(2) : '0.00'}</td>
+            <td class="text-xs">${p.is_agency_plan ? html`<span data-plan-agency-caps="1">${p.max_client_accounts != null ? p.max_client_accounts : '—'} clients · ${p.max_domains != null ? p.max_domains : '—'} domain${p.max_domains === 1 ? '' : 's'}</span>` : html`<span class="text-gray-400">—</span>`}</td>
             <td>${p.purchase_url ? html`<span class="badge badge-green" title=${p.purchase_url}>payment link</span>` : (p.is_active !== false && (Number(p.price_monthly || 0) + Number(p.price_yearly || 0)) > 0
                 ? html`<span class="badge badge-red" title="A plan on sale with no payment page cannot be bought: a customer who presses Upgrade can only file a request. Paste the checkout address your payment provider gives you for this price in Edit, then press Check payment pages.">⚠ cannot be bought</span>`
                 : html`<span class="text-gray-400 text-xs">—</span>`)}${payVerdict(p.id)}</td>

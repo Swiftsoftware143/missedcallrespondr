@@ -5,6 +5,8 @@
 
 mod activity;
 mod affiliate_provision;
+// Agency plan limits, the client cap and the super-admin override (kanban t_c311b10d).
+mod agency_plans;
 mod auth;
 mod billing_instructions;
 mod body_deadline;

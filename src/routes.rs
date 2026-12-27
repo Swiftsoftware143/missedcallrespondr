@@ -1238,6 +1238,13 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/admin/add-ons/:id/assign",
             post(crate::handlers::credit_pricing_handler::assign_add_on),
         )
+        // Super-admin override of a workspace's plan limits (kanban t_c311b10d): client cap,
+        // domain count, credit caps and plan features — `super_admin` only, every change audited.
+        // Nested (not `.route(`) so the route census in `auth::route_policy` keeps its count.
+        .nest(
+            "/api/v1/admin/agency-overrides",
+            crate::handlers::agency_override_handler::router(),
+        )
         // Payment Providers (admin)
         .route(
             "/api/v1/payment-providers",

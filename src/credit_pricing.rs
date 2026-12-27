@@ -774,12 +774,17 @@ pub struct Addon {
     pub sort_order: i64,
     /// How many workspaces hold it (a test account's row is counted too, never hidden).
     pub holders: i64,
+    /// Monthly price for an AGENCY client: 20% off the list price (000128).
+    pub agency_price_cents: Option<i64>,
+    /// TRUE for add-ons only an Agency plan may hold (own domain). 000128.
+    pub agency_only: bool,
 }
 
 pub async fn list_addons(pool: &PgPool) -> Result<Vec<Addon>, AppError> {
     let rows = sqlx::query(
         "SELECT a.id, a.slug, a.name, a.description, a.price_monthly_cents, a.credits_monthly,
-                a.unlocks, a.is_draft, a.is_active, a.sort_order,
+                a.unlocks, a.is_draft, a.is_active, a.sort_order, a.agency_price_cents,
+                a.agency_only,
                 (SELECT COUNT(*) FROM tenant_addons ta WHERE ta.addon_id = a.id)::bigint AS holders
            FROM plan_addons a
           ORDER BY a.sort_order, a.name",
@@ -800,6 +805,8 @@ pub async fn list_addons(pool: &PgPool) -> Result<Vec<Addon>, AppError> {
             is_active: r.get("is_active"),
             sort_order: i64::from(r.get::<i32, _>("sort_order")),
             holders: r.get("holders"),
+            agency_price_cents: r.get::<Option<i32>, _>("agency_price_cents").map(i64::from),
+            agency_only: r.get::<bool, _>("agency_only"),
         })
         .collect())
 }

@@ -54,6 +54,7 @@ export const ADMIN_PILLARS = [
     { id: 'plans', label: 'Plans & Features', icon: '💳', adminOnly: true },
     // Credit Pricing (DRAFT, kanban t_26081670): per-action credit costs, packs, overage, caps, add-ons.
     { id: 'credit-pricing', label: 'Credit Pricing', icon: '🪙', adminOnly: true },
+    { id: 'agency-overrides', label: 'Agency Overrides', icon: '🔓', adminOnly: true },
     { id: 'provisioning', label: 'Provisioning', icon: '🏷', adminOnly: true },
     { id: 'payment-providers', label: 'Payment Providers', icon: '💳', adminOnly: true },
     { id: 'my-plan', label: 'Plan & Pricing', icon: '🧾' }

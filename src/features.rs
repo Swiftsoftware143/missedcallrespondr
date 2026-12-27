@@ -605,6 +605,48 @@ pub async fn get_usage_json(pool: &PgPool, tenant_id: Uuid) -> serde_json::Value
     .ok()
     .flatten()
     .unwrap_or(0);
+    // Super-admin override (kanban t_c311b10d): the account's billing screen reads this to show
+    // that an override is on. `admin_overrides` is RLS-scoped to the tenant, so this is the
+    // workspace's own row under a tenant session and any row under `service_scope`.
+    type OverrideRow = (
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        String,
+        serde_json::Value,
+    );
+    let over: Option<OverrideRow> = sqlx::query_as(
+        "SELECT client_cap, max_domains, monthly_credit_cap, daily_credit_ceiling, reason, \
+                    to_jsonb(updated_at) \
+               FROM admin_overrides WHERE tenant_id = $1 AND is_active = true \
+              ORDER BY updated_at DESC LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    let override_json = match over {
+        Some((
+            client_cap,
+            max_domains,
+            monthly_credit_cap,
+            daily_credit_ceiling,
+            reason,
+            updated_at,
+        )) => {
+            serde_json::json!({
+                "client_cap": client_cap,
+                "max_domains": max_domains,
+                "monthly_credit_cap": monthly_credit_cap,
+                "daily_credit_ceiling": daily_credit_ceiling,
+                "reason": reason,
+                "updated_at": updated_at,
+            })
+        }
+        None => serde_json::Value::Null,
+    };
     serde_json::json!({
         "contacts": contacts,
         "leads": leads,
@@ -613,6 +655,7 @@ pub async fn get_usage_json(pool: &PgPool, tenant_id: Uuid) -> serde_json::Value
         "rules": rules,
         "users": users,
         "credits": credits,
-        "allowances": allowances
+        "allowances": allowances,
+        "override": override_json
     })
 }

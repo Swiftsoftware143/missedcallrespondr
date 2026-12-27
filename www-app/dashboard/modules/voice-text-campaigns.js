@@ -11,7 +11,10 @@
 //
 // Auth: the crate's makeApi does a same-origin fetch, so the session bearer is passed in as a
 // header (the console's token in sessionStorage, the same one core.js sends on /api/v1 calls).
-import { useEffect, useRef } from '../vendor/preact.js';
+// Hooks live in the SEPARATE vendor/hooks.js module (preact.js exports components only) —
+// importing them from preact.js broke the whole dashboard module graph at boot (found by the
+// t_c311b10d screenshot run, 2026-12-27: "does not provide an export named 'useEffect'").
+import { useEffect, useRef } from '../vendor/hooks.js';
 import { html, API } from './core.js';
 import { mountCampaigns, makeApi } from './campaigns/campaigns-app.js';
 
