@@ -153,7 +153,7 @@ def main():
 
     # ---- 4. read arm: scope A sees its own rows and none of B's --------------------------------
     probe = " UNION ALL ".join(
-        f"SELECT '{t}' AS t, count(*) FILTER (WHERE tenant_id = '{b}'::uuid) AS foreign_rows, "
+        f"SELECT '{t}' AS t, count(*) FILTER (WHERE tenant_id::text = '{b}') AS foreign_rows, "
         f"count(*) AS visible_rows FROM public.\"{t}\"" for t in tables)
     rc, out, err = psql(url, f"SELECT t, foreign_rows, visible_rows FROM ({probe}) p "
                              f"WHERE foreign_rows > 0 ORDER BY 1", stop=False, gucs=scope_a)
@@ -167,7 +167,7 @@ def main():
 
     rc, out, err = psql(url, "SELECT coalesce(sum(n),0) FROM (" +
                         " UNION ALL ".join(
-                            f"SELECT count(*)::bigint AS n FROM public.\"{t}\" WHERE tenant_id = '{a}'::uuid"
+                            f"SELECT count(*)::bigint AS n FROM public.\"{t}\" WHERE tenant_id::text = '{a}'"
                             for t in tables) + ") s", stop=False, gucs=scope_a)
     if rc != 0:
         bad("read arm (own rows)", err[:200])
