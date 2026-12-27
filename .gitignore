@@ -46,3 +46,6 @@ __pycache__/
 
 # the respondr-voice-text path crate builds into its own target/
 /crates/*/target/
+
+# crate-local lockfile (library crate; the host Cargo.lock is the one that is committed)
+crates/respondr-voice-text/Cargo.lock

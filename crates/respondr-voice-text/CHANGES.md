@@ -1,6 +1,7 @@
 # Change list: MissedCall Respondr voice and texting update (Dec 27, 2026)
 
-Source: the parked MissedCall Respondr list (16 items) in the "Agent Hub session audit", and
+Source: the parked MissedCall Respondr list (15 items; the 16th was deleted on David's Dec 27
+order) in the "Agent Hub session audit", and
 David's Dec 27 decision that anything voice or text belongs in MissedCall Respondr.
 
 ## Built (one module each, all behind switches that are off by default)
@@ -12,17 +13,16 @@ David's Dec 27 decision that anything voice or text belongs in MissedCall Respon
 | 3 | Call recording and urgency scoring | `features/recording.rs` | Announcement spoken before recording starts; transcript + recording link to CoreSwift; 0–100 score; hot-lead text to owner at 70+. |
 | 4 | Voicemail drops | `features/voicemail_drop.rs` | Plays after the beep, hangs up; a live person gets a short line instead of the recording. Treated as a call (consent, hours, limits). |
 | 5 | Book inside the text thread | `features/thread_booking.rs` | Numbered slots + booking link; reply 1–3 books; offer lasts 30 min. |
-| 6 | Respondr white label | `features/white_label.rs` | Agencies, client brands, brand falls back client → agency → default; can hide the product name. |
-| 7 | Two-minute alarm | `features/alarm.rs` | Pages the VA once when a missed call has no text after 120 s; sends from the alert number. |
-| 8 | Text-back that finds leads | `features/lead_finder.rs` | Caller-name and line-type lookup; no text to landlines; asks the client's qualifying questions; scores; pushes to CoreSwift with tags. Only people who called. |
-| 9 | Link an existing Respondr account | `features/hub_link.rs` | Hands missed calls to the client's Agent Hub deployment through its existing missed-call hook; Respondr then skips its own text-back (no double texts); falls back to Respondr if the hub call fails. |
-| 10 | Texting registration in the intake | `features/tendlc.rs` | All brand/campaign fields, checked for common carrier rejections before saving. |
-| 11 | 10DLC send gate | `gate.rs` | No text before approval. Status set by admin route (or imported). |
-| 12 | Quiet hours and text limits | `gate.rs` | 8am–9pm in the lead's time (area code, else client zone); 3 unprompted texts and 3 calls per person per 24 h; held messages go out at 8am. |
-| 13 | Consent records | `features/consent.rs` | Append-only, never deleted; CSV export (formula-safe); STOP honored across the whole client account for texts and calls. |
-| 14 | Per-client kill switch | `features/kill_switch.rs` | Stops every text and call for the client; staff alerts still go. |
-| 15 | Pause or cancel by text reply | `features/pause_by_text.rs` | PAUSE, RESUME, SKIP; cancel needs CANCEL PLAN then CONFIRM. |
-| 16 | Leak Check text intake | `features/leak_check.rs` | LEAK keyword = recorded consent; asks business name and main number; tells the VA. |
+| 6 | Two-minute alarm | `features/alarm.rs` | Pages the VA once when a missed call has no text after 120 s; sends from the alert number. |
+| 7 | Text-back that finds leads | `features/lead_finder.rs` | Caller-name and line-type lookup; no text to landlines; asks the client's qualifying questions; scores; pushes to CoreSwift with tags. Only people who called. |
+| 8 | Link an existing Respondr account | `features/hub_link.rs` | Hands missed calls to the client's Agent Hub deployment through its existing missed-call hook; Respondr then skips its own text-back (no double texts); falls back to Respondr if the hub call fails. |
+| 9 | Texting registration in the intake | `features/tendlc.rs` | All brand/campaign fields, checked for common carrier rejections before saving. |
+| 10 | 10DLC send gate | `gate.rs` | No text before approval. Status set by admin route (or imported). |
+| 11 | Quiet hours and text limits | `gate.rs` | 8am–9pm in the lead's time (area code, else client zone); 3 unprompted texts and 3 calls per person per 24 h; held messages go out at 8am. |
+| 12 | Consent records | `features/consent.rs` | Append-only, never deleted; CSV export (formula-safe); STOP honored across the whole client account for texts and calls. |
+| 13 | Per-client kill switch | `features/kill_switch.rs` | Stops every text and call for the client; staff alerts still go. |
+| 14 | Pause or cancel by text reply | `features/pause_by_text.rs` | PAUSE, RESUME, SKIP; cancel needs CANCEL PLAN then CONFIRM. |
+| 15 | Leak Check text intake | `features/leak_check.rs` | LEAK keyword = recorded consent; asks business name and main number; tells the VA. |
 
 Shared: `gate.rs` (the only way out for texts and calls), `events.rs` (hooks for Respondr's
 existing webhook and missed-call path), `worker.rs`, `routes.rs` (admin JSON, bearer key),

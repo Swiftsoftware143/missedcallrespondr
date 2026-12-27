@@ -36,7 +36,6 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
     if !svc.plans.has_plan(&tenant.id, from).await? {
         return Ok(false);
     }
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     let m = Messenger::new(svc);
     let Some(action) = action else {
         svc.store
@@ -48,7 +47,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                 expires_at: now + Duration::minutes(15),
             })
             .await?;
-        m.send(tenant, from, &format!("{}: to cancel your plan, reply CONFIRM within 15 minutes. To pause instead, reply PAUSE.", brand.sender_name), SendKind::Reply).await?;
+        m.send(tenant, from, &format!("{}: to cancel your plan, reply CONFIRM within 15 minutes. To pause instead, reply PAUSE.", tenant.business_name), SendKind::Reply).await?;
         return Ok(true);
     };
     if action == PlanAction::Cancel {
@@ -63,7 +62,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                 from,
                 &format!(
                     "{}: sorry, I couldn't change your plan. Someone from the team will text you.",
-                    brand.sender_name
+                    tenant.business_name
                 ),
                 SendKind::Reply,
             )
@@ -80,7 +79,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
     m.send(
         tenant,
         from,
-        format!("{}: {what} {detail}", brand.sender_name)
+        format!("{}: {what} {detail}", tenant.business_name)
             .trim()
             .to_string()
             .as_str(),

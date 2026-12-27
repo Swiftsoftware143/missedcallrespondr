@@ -21,8 +21,6 @@ pub struct Tenant {
     pub owner_phone: Option<String>,
     /// The VA to page for the two-minute alarm (falls back to `Config::default_va_phone`).
     pub va_phone: Option<String>,
-    /// Agency account this client sits under (white label), if any.
-    pub agency_id: Option<String>,
     /// Free-form business info the receptionist answers from (hours, services, area, prices).
     pub knowledge: Value,
 }
@@ -267,30 +265,6 @@ pub struct ThreadState {
     pub kind: String,
     pub data: Value,
     pub expires_at: DateTime<Utc>,
-}
-
-/// White-label brand for a client or an agency.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-pub struct Brand {
-    /// Tenant id or agency id the brand belongs to.
-    pub owner_id: String,
-    pub display_name: String,
-    /// Short name at the start of texts, e.g. "Acme Plumbing".
-    pub sender_name: String,
-    pub support_phone: Option<String>,
-    pub support_url: Option<String>,
-    pub logo_url: Option<String>,
-    /// Custom dashboard domain for the agency.
-    pub domain: Option<String>,
-    /// Hide "MissedCall Respondr" from everything the client and its customers see.
-    pub hide_product_name: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Agency {
-    pub id: String,
-    pub name: String,
-    pub owner_email: String,
 }
 
 /// Link from a Respondr client to a Swift Agent Hub deployment.

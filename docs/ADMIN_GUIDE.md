@@ -438,7 +438,7 @@ console nav above, a mounted route, or a live catalogue row:
 * pricing tiers are asserted **bidirectionally against `plans` + `feature_limits` + the plan's own
   `features` JSON**, read over the app's `DATABASE_URL`. The live catalogue is `Free` (50 included
   credits, `max_phone_numbers` 1), `Pro Monthly` ($49.00/mo, 5,000 included credits,
-  `max_phone_numbers` 5) and `Enterprise` (unlimited, `white_label` + `priority_support`). There is
+  `max_phone_numbers` 5) and `Enterprise` (unlimited, `priority_support`). There is
   no `Starter` plan and no $29 tier: a tier name or a number that is not in those rows is a defect.
 * a claim about the integration catalogue must exist in `available_providers` (10 rows: coreswift,
   deepseek, mailgun, nexweave, openai, sam_gov, sendgrid, sendiio, telnyx, twilio). There is no
@@ -569,7 +569,7 @@ inbound call", while no inbound-call path read the table — no rule had ever fi
 - **Templates are not involved.** `message_templates` is a library of saved text; a rule holds its own
   `response_content.text` and no placeholder is substituted anywhere in the sent message.
 
-## Voice + texting drop-in modules (the 16 parked capabilities)
+## Voice + texting drop-in modules (the 15 parked capabilities)
 
 David 2026-12-27 (kanban t_79a51143). Sixteen self-contained capabilities live in the path crate
 `crates/respondr-voice-text` and store in the `respondr_*` tables created by
@@ -584,7 +584,6 @@ per-tenant `respondr_tenant_features` row.
 | Call Recording | `call_recording` | Records + transcribes a call, scores urgency, alerts the owner on a hot lead |
 | Voicemail Drops | `voicemail_drop` | Leaves a pre-recorded voicemail at a scheduled time |
 | Thread Booking | `thread_booking` | Books a CoreSwift calendar slot from an SMS thread |
-| White Label & Agencies | `white_label` | Per-owner brand name/number and an agency roster of client accounts |
 | Two-Minute Alarm | `two_minute_alarm` | Alerts the owner two minutes after an unanswered call |
 | Lead Finder | `lead_finder` | Asks the caller two questions by SMS, scores the answers, saves the lead |
 | Agent Hub Link | `hub_link` | Hands a missed call to an Agent Hub deployment (`/hooks/missedcall/<key>`) |
@@ -609,7 +608,7 @@ per-tenant `respondr_tenant_features` row.
 - The crate's store (`PgStore`, `crates/respondr-voice-text/src/store/postgres.rs`) runs on the
   SERVICE pool (`app.service = on`). The 13 `respondr_*` tables that carry `tenant_id` are under
   the standard `tenant_isolation` policy with a TEXT tenant id; `respondr_tenants`,
-  `respondr_brands`, `respondr_agencies` are in `tenant_isolation_exempt` with their reason.
+  `respondr_tenants` is the one table in `tenant_isolation_exempt`, with its reason.
 - Known open item: `respondr_hub_links.shared_secret` is a real credential and is NOT yet sealed —
   the table carries a `key_version` sibling and the G1 finding is recorded in
   `scripts/arch/audit-baseline.tsv` (follow-up card).

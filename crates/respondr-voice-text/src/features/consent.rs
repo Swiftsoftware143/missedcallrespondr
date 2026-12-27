@@ -105,15 +105,10 @@ pub async fn handle_keywords(
         return Ok(Keyword::OptedIn);
     }
     if HELP_WORDS.contains(&w.as_str()) {
-        let brand = super::white_label::brand_for(svc, tenant).await?;
-        let phone = brand
-            .support_phone
-            .clone()
-            .or(tenant.owner_phone.clone())
-            .unwrap_or_default();
+        let phone = tenant.owner_phone.clone().unwrap_or_default();
         let msg = format!(
             "{}: for help call {phone}. Msg & data rates may apply. Reply STOP to opt out.",
-            brand.sender_name
+            tenant.business_name
         );
         let _ = Messenger::new(svc)
             .send(tenant, from, &msg, SendKind::Reply)

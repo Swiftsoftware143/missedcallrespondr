@@ -77,7 +77,6 @@ impl SqliteStore {
             messaging_profile_id: r.get("messaging_profile_id"),
             owner_phone: r.get("owner_phone"),
             va_phone: r.get("va_phone"),
-            agency_id: r.get("agency_id"),
             knowledge: pj(&s(r, "knowledge"))?,
         })
     }
@@ -155,11 +154,11 @@ impl Store for SqliteStore {
     }
     async fn save_tenant(&self, t: &Tenant) -> Result<()> {
         sqlx::query(
-            "INSERT INTO respondr_tenants (id, business_name, timezone, sending_number, call_connection_id, messaging_profile_id, owner_phone, va_phone, agency_id, knowledge)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "INSERT INTO respondr_tenants (id, business_name, timezone, sending_number, call_connection_id, messaging_profile_id, owner_phone, va_phone, knowledge)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET business_name = excluded.business_name, timezone = excluded.timezone, sending_number = excluded.sending_number,
                call_connection_id = excluded.call_connection_id, messaging_profile_id = excluded.messaging_profile_id, owner_phone = excluded.owner_phone,
-               va_phone = excluded.va_phone, agency_id = excluded.agency_id, knowledge = excluded.knowledge",
+               va_phone = excluded.va_phone, knowledge = excluded.knowledge",
         )
         .bind(&t.id)
         .bind(&t.business_name)
@@ -169,22 +168,11 @@ impl Store for SqliteStore {
         .bind(&t.messaging_profile_id)
         .bind(&t.owner_phone)
         .bind(&t.va_phone)
-        .bind(&t.agency_id)
         .bind(js(&t.knowledge)?)
         .execute(&self.pool)
         .await
         .map_err(e)?;
         Ok(())
-    }
-    async fn tenants_for_agency(&self, a: &str) -> Result<Vec<Tenant>> {
-        sqlx::query("SELECT * FROM respondr_tenants WHERE agency_id = ? ORDER BY business_name")
-            .bind(a)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(e)?
-            .iter()
-            .map(Self::tenant)
-            .collect()
     }
     async fn tenant_feature(&self, t: &str, f: Feature) -> Result<bool> {
         let v: Option<i64> = sqlx::query_scalar(
@@ -520,41 +508,6 @@ impl Store for SqliteStore {
         sqlx::query("DELETE FROM respondr_threads WHERE tenant_id = ? AND phone = ?")
             .bind(t)
             .bind(p)
-            .execute(&self.pool)
-            .await
-            .map_err(e)?;
-        Ok(())
-    }
-    async fn get_brand(&self, o: &str) -> Result<Option<Brand>> {
-        let v: Option<String> =
-            sqlx::query_scalar("SELECT record FROM respondr_brands WHERE owner_id = ?")
-                .bind(o)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(e)?;
-        v.map(|s| pj(&s)).transpose()
-    }
-    async fn save_brand(&self, b: &Brand) -> Result<()> {
-        sqlx::query("INSERT INTO respondr_brands (owner_id, record) VALUES (?, ?) ON CONFLICT(owner_id) DO UPDATE SET record = excluded.record").bind(&b.owner_id).bind(js(b)?).execute(&self.pool).await.map_err(e)?;
-        Ok(())
-    }
-    async fn get_agency(&self, id: &str) -> Result<Option<Agency>> {
-        let r = sqlx::query("SELECT * FROM respondr_agencies WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(e)?;
-        Ok(r.map(|r| Agency {
-            id: r.get("id"),
-            name: r.get("name"),
-            owner_email: r.get("owner_email"),
-        }))
-    }
-    async fn save_agency(&self, a: &Agency) -> Result<()> {
-        sqlx::query("INSERT INTO respondr_agencies (id, name, owner_email) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, owner_email = excluded.owner_email")
-            .bind(&a.id)
-            .bind(&a.name)
-            .bind(&a.owner_email)
             .execute(&self.pool)
             .await
             .map_err(e)?;

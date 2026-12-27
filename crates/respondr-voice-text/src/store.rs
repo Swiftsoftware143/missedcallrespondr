@@ -20,7 +20,6 @@ pub trait Store: Send + Sync {
     async fn get_tenant(&self, id: &str) -> Result<Option<Tenant>>;
     async fn tenant_by_number(&self, e164: &str) -> Result<Option<Tenant>>;
     async fn save_tenant(&self, t: &Tenant) -> Result<()>;
-    async fn tenants_for_agency(&self, agency_id: &str) -> Result<Vec<Tenant>>;
 
     // Per-client feature switches (missing row = off)
     async fn tenant_feature(&self, tenant_id: &str, f: Feature) -> Result<bool>;
@@ -83,12 +82,6 @@ pub trait Store: Send + Sync {
     async fn set_thread(&self, s: &ThreadState) -> Result<()>;
     async fn clear_thread(&self, tenant_id: &str, phone: &str) -> Result<()>;
 
-    // White label
-    async fn get_brand(&self, owner_id: &str) -> Result<Option<Brand>>;
-    async fn save_brand(&self, b: &Brand) -> Result<()>;
-    async fn get_agency(&self, id: &str) -> Result<Option<Agency>>;
-    async fn save_agency(&self, a: &Agency) -> Result<()>;
-
     // Agent Hub link
     async fn get_hub_link(&self, tenant_id: &str) -> Result<Option<HubLink>>;
     async fn save_hub_link(&self, l: &HubLink) -> Result<()>;
@@ -114,8 +107,6 @@ struct Mem {
     calls: Vec<CallRecord>,
     jobs: Vec<DeferredJob>,
     threads: Vec<ThreadState>,
-    brands: Vec<Brand>,
-    agencies: Vec<Agency>,
     hub_links: Vec<HubLink>,
     leak_checks: Vec<LeakCheck>,
     leads: Vec<QualifiedLead>,
@@ -171,17 +162,6 @@ impl Store for MemoryStore {
     async fn save_tenant(&self, t: &Tenant) -> Result<()> {
         upsert(&mut self.0.lock().unwrap().tenants, t, |x| x.id == t.id);
         Ok(())
-    }
-    async fn tenants_for_agency(&self, a: &str) -> Result<Vec<Tenant>> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .tenants
-            .iter()
-            .filter(|t| t.agency_id.as_deref() == Some(a))
-            .cloned()
-            .collect())
     }
     async fn tenant_feature(&self, t: &str, f: Feature) -> Result<bool> {
         Ok(self
@@ -432,36 +412,6 @@ impl Store for MemoryStore {
             .unwrap()
             .threads
             .retain(|s| !(s.tenant_id == t && s.phone == p));
-        Ok(())
-    }
-    async fn get_brand(&self, o: &str) -> Result<Option<Brand>> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .brands
-            .iter()
-            .find(|b| b.owner_id == o)
-            .cloned())
-    }
-    async fn save_brand(&self, b: &Brand) -> Result<()> {
-        upsert(&mut self.0.lock().unwrap().brands, b, |x| {
-            x.owner_id == b.owner_id
-        });
-        Ok(())
-    }
-    async fn get_agency(&self, id: &str) -> Result<Option<Agency>> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .agencies
-            .iter()
-            .find(|a| a.id == id)
-            .cloned())
-    }
-    async fn save_agency(&self, a: &Agency) -> Result<()> {
-        upsert(&mut self.0.lock().unwrap().agencies, a, |x| x.id == a.id);
         Ok(())
     }
     async fn get_hub_link(&self, t: &str) -> Result<Option<HubLink>> {

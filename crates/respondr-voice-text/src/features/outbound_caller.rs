@@ -79,8 +79,7 @@ pub async fn on_machine_result(
     result: &str,
 ) -> Result<()> {
     if result == "human" || result == "not_sure" {
-        let brand = super::white_label::brand_for(svc, tenant).await?;
-        let opener = format!("Hi, this is the automated assistant for {}, calling you back about your call a few minutes ago.", brand.sender_name);
+        let opener = format!("Hi, this is the automated assistant for {}, calling you back about your call a few minutes ago.", tenant.business_name);
         return receptionist::greet(svc, tenant, call, Some(&opener)).await;
     }
     // A machine: leave the team's voicemail if voicemail drops are on and one is set, else hang up.

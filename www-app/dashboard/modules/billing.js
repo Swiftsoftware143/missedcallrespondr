@@ -247,7 +247,6 @@ const Billing = () => {
     advanced_tags: () => 'Advanced tags',
     dual_routing: () => 'Dual routing',
     multi_tenant: () => 'Multi-tenant',
-    white_label: () => 'White label',
     priority_support: () => 'Priority support',
     starter_credits: v => fmtNum(v) + ' starter text credits',
     included_credits: v => fmtNum(v) + ' text credits per month',
@@ -256,7 +255,7 @@ const Billing = () => {
     max_leads: v => (Number(v) ? 'Up to ' + fmtNum(v) + ' leads' : 'Unlimited leads'),
     max_tags: v => (Number(v) ? 'Up to ' + fmtNum(v) + ' tags' : 'Unlimited tags')
   };
-  const FEATURE_ORDER = ['unlimited_leads', 'advanced_tags', 'dual_routing', 'multi_tenant', 'white_label',
+  const FEATURE_ORDER = ['unlimited_leads', 'advanced_tags', 'dual_routing', 'multi_tenant',
     'priority_support', 'included_credits', 'bonus_credits', 'starter_credits', 'max_phone_numbers',
     'max_leads', 'max_tags'];
   const features = p => {

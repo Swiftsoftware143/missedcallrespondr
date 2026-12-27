@@ -12,7 +12,6 @@ pub enum Feature {
     CallRecording,
     VoicemailDrop,
     ThreadBooking,
-    WhiteLabel,
     TwoMinuteAlarm,
     LeadFinder,
     HubLink,
@@ -26,13 +25,12 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 16] = [
+    pub const ALL: [Feature; 15] = [
         Feature::VoiceReceptionist,
         Feature::OutboundCaller,
         Feature::CallRecording,
         Feature::VoicemailDrop,
         Feature::ThreadBooking,
-        Feature::WhiteLabel,
         Feature::TwoMinuteAlarm,
         Feature::LeadFinder,
         Feature::HubLink,
@@ -52,7 +50,6 @@ impl Feature {
             Feature::CallRecording => "call_recording",
             Feature::VoicemailDrop => "voicemail_drop",
             Feature::ThreadBooking => "thread_booking",
-            Feature::WhiteLabel => "white_label",
             Feature::TwoMinuteAlarm => "two_minute_alarm",
             Feature::LeadFinder => "lead_finder",
             Feature::HubLink => "hub_link",
@@ -154,8 +151,6 @@ pub struct Config {
     pub alert_from_number: Option<String>,
     /// VA phone for the two-minute alarm when the client has none of its own.
     pub default_va_phone: Option<String>,
-    /// Name used when a client has no brand of its own.
-    pub default_brand_name: String,
 }
 
 impl Default for Config {
@@ -173,7 +168,6 @@ impl Default for Config {
             consent_retention_years: 4,
             alert_from_number: None,
             default_va_phone: None,
-            default_brand_name: "MissedCall Respondr".into(),
         }
     }
 }
@@ -213,11 +207,6 @@ impl Config {
         c.default_va_phone = std::env::var("RESPONDR_VA_PHONE")
             .ok()
             .and_then(|v| crate::phone::normalize(&v));
-        if let Ok(v) = std::env::var("RESPONDR_DEFAULT_BRAND") {
-            if !v.trim().is_empty() {
-                c.default_brand_name = v.trim().to_string();
-            }
-        }
         c
     }
 }

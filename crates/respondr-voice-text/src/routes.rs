@@ -38,13 +38,6 @@ pub fn router(svc: Services) -> Router {
             "/respondr/admin/tenants/:id/tendlc/status",
             put(tendlc_status),
         )
-        .route("/respondr/admin/tenants/:id/brand", put(brand))
-        .route("/respondr/admin/agencies", post(agency))
-        .route("/respondr/admin/agencies/:id/clients", get(agency_clients))
-        .route(
-            "/respondr/admin/agencies/:id/clients/:tenant",
-            put(agency_assign),
-        )
         .route(
             "/respondr/admin/tenants/:id/hub-link",
             put(hub_link_put).delete(hub_link_delete),
@@ -302,53 +295,6 @@ async fn tendlc_status(
     }
     let r = tendlc::set_status(&svc, &id, b.status, b.campaign_id).await?;
     ok(json!({"status": r.status, "campaign_id": r.campaign_id}))
-}
-
-async fn brand(
-    State(svc): State<Services>,
-    h: HeaderMap,
-    Path(id): Path<String>,
-    Json(b): Json<Brand>,
-) -> ApiResult {
-    admin(&svc, &h, Some(Feature::WhiteLabel))?;
-    svc.tenant(&id).await?;
-    ok(white_label::save_brand(&svc, Brand { owner_id: id, ..b }).await?)
-}
-
-#[derive(Deserialize)]
-struct AgencyBody {
-    name: String,
-    owner_email: String,
-    brand: Brand,
-}
-
-async fn agency(State(svc): State<Services>, h: HeaderMap, Json(b): Json<AgencyBody>) -> ApiResult {
-    admin(&svc, &h, Some(Feature::WhiteLabel))?;
-    ok(white_label::create_agency(&svc, &b.name, &b.owner_email, b.brand).await?)
-}
-
-async fn agency_clients(
-    State(svc): State<Services>,
-    h: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult {
-    admin(&svc, &h, Some(Feature::WhiteLabel))?;
-    let list: Vec<Value> = white_label::clients(&svc, &id)
-        .await?
-        .into_iter()
-        .map(|t| json!({"id": t.id, "business_name": t.business_name}))
-        .collect();
-    ok(list)
-}
-
-async fn agency_assign(
-    State(svc): State<Services>,
-    h: HeaderMap,
-    Path((id, tenant)): Path<(String, String)>,
-) -> ApiResult {
-    admin(&svc, &h, Some(Feature::WhiteLabel))?;
-    let t = white_label::assign_client(&svc, &id, &tenant).await?;
-    ok(json!({"id": t.id, "agency_id": t.agency_id}))
 }
 
 #[derive(Deserialize)]

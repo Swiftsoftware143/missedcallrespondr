@@ -7,7 +7,6 @@
 //! | Call recording and urgency scoring | [`recording`] | `call_recording` |
 //! | Voicemail drops | [`voicemail_drop`] | `voicemail_drop` |
 //! | Book inside the text thread | [`thread_booking`] | `thread_booking` |
-//! | Respondr white label | [`white_label`] | `white_label` |
 //! | Two-minute alarm | [`alarm`] | `two_minute_alarm` |
 //! | Text-back that finds leads | [`lead_finder`] | `lead_finder` |
 //! | Link an existing Respondr account | [`hub_link`] | `hub_link` |
@@ -37,7 +36,6 @@ pub mod recording;
 pub mod tendlc;
 pub mod thread_booking;
 pub mod voicemail_drop;
-pub mod white_label;
 
 /// Lowercased reply with punctuation trimmed, for keyword matching.
 pub fn keyword(text: &str) -> String {

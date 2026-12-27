@@ -2,7 +2,7 @@
 name = "respondr-voice-text"
 version = "0.1.0"
 edition = "2021"
-description = "MissedCall Respondr voice and texting update: 16 modules behind feature switches, with a send/call gate that enforces consent, quiet hours, limits, 10DLC and the kill switch."
+description = "MissedCall Respondr voice and texting update: 15 modules behind feature switches, with a send/call gate that enforces consent, quiet hours, limits, 10DLC and the kill switch."
 
 [lib]
 path = "src/lib.rs"

@@ -1,7 +1,7 @@
 //! Voice + texting drop-in modules — the Rust crate `respondr-voice-text` wired into THIS app
 //! (kanban t_79a51143, David 2026-12-27).
 //!
-//! The crate ships sixteen self-contained capabilities, each behind a switch that is OFF by
+//! The crate ships fifteen self-contained capabilities, each behind a switch that is OFF by
 //! default twice over: the app-wide switch (`RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>`) AND a
 //! per-tenant `respondr_tenant_features` row. Nothing in this module changes the app's existing
 //! behaviour while `RESPONDR_VOICE_TEXT` is unset:
@@ -144,14 +144,13 @@ pub fn spawn_worker(svc: &Option<Services>) {
     }
 }
 
-/// The sixteen capabilities, as the console and the guides name them.
-pub const CAPABILITIES: [(&str, &str); 16] = [
+/// The fifteen capabilities, as the console and the guides name them.
+pub const CAPABILITIES: [(&str, &str); 15] = [
     ("voice_receptionist", "Voice Receptionist"),
     ("outbound_caller", "Outbound Caller"),
     ("call_recording", "Call Recording"),
     ("voicemail_drop", "Voicemail Drops"),
     ("thread_booking", "Thread Booking"),
-    ("white_label", "White Label & Agencies"),
     ("two_minute_alarm", "Two-Minute Alarm"),
     ("lead_finder", "Lead Finder"),
     ("hub_link", "Agent Hub Link"),

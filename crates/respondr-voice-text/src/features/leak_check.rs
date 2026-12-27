@@ -12,7 +12,6 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
     if !svc.on(Feature::LeakCheck, &tenant.id).await? {
         return Ok(false);
     }
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     let m = Messenger::new(svc);
     let now = svc.clock.now();
     if keyword(text) == "leak" {
@@ -36,7 +35,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
             created_at: now,
         };
         svc.store.save_leak_check(&lc).await?;
-        m.send(tenant, from, &format!("{}: thanks for asking for a free Leak Check! What's your business name? Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.", brand.sender_name), SendKind::Reply).await?;
+        m.send(tenant, from, &format!("{}: thanks for asking for a free Leak Check! What's your business name? Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.", tenant.business_name), SendKind::Reply).await?;
         return Ok(true);
     }
     let Some(mut lc) = svc.store.open_leak_check(&tenant.id, from).await? else {
@@ -55,7 +54,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                 from,
                 &format!(
                     "{}: got it. What's the main phone number your customers call?",
-                    brand.sender_name
+                    tenant.business_name
                 ),
                 SendKind::Reply,
             )
@@ -68,7 +67,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                     from,
                     &format!(
                         "{}: I couldn't read that number. Please send it like 813-555-0100.",
-                        brand.sender_name
+                        tenant.business_name
                     ),
                     SendKind::Reply,
                 )
@@ -83,7 +82,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                 from,
                 &format!(
                     "{}: thanks! We'll check missed calls on {p} and text you the results.",
-                    brand.sender_name
+                    tenant.business_name
                 ),
                 SendKind::Reply,
             )

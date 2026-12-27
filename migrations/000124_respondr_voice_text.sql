@@ -1,9 +1,9 @@
--- 000124_respondr_voice_text.sql — the 16 parked VOICE + TEXTING capabilities as drop-in modules
+-- 000124_respondr_voice_text.sql — the 15 parked VOICE + TEXTING capabilities as drop-in modules
 -- (David 2026-12-27, kanban t_79a51143; crate crates/respondr-voice-text).
 --
 -- WHAT THIS MIGRATION ESTABLISHES
 --
---   1. The 16 `respondr_*` tables the crate `respondr-voice-text` stores through (`PgStore`,
+--   1. The 14 `respondr_*` tables the crate `respondr-voice-text` stores through (`PgStore`,
 --      crates/respondr-voice-text/src/store/postgres.rs). New tables only — no existing table is
 --      altered, dropped or re-shaped. Every switch is OFF by default: a tenant gets a capability
 --      only when (a) the app-wide env switch is on AND (b) a `respondr_tenant_features` row says so.
@@ -13,8 +13,8 @@
 --      TEXT (the crate's own key type, the text form of `tenants.id`), so the policy compares the
 --      text GUC directly. The crate's store runs on the SERVICE pool (`app.service = on`), which
 --      the policy admits; a request-scoped connection (`app.tenant_id` set) sees only its own rows.
---      The three tables with no `tenant_id` (respondr_tenants, respondr_brands, respondr_agencies)
---      are registered in `tenant_isolation_exempt` with their reason.
+--      The one table with no `tenant_id` (respondr_tenants) is registered in
+--      `tenant_isolation_exempt` with its reason.
 --
 --   3. ONE LEAD BANK provenance (David 2026-12-27, binding): `leads` gains the provenance pair a
 --      module stamps at lead creation — which campaign the lead came from and the way it arrived:
@@ -30,7 +30,7 @@
 -- Idempotent: CREATE TABLE IF NOT EXISTS, ADD COLUMN IF NOT EXISTS, CREATE INDEX IF NOT EXISTS,
 -- ON CONFLICT DO NOTHING.
 
--- ── 1. the 16 respondr_* tables ───────────────────────────────────────────────────────────────
+-- ── 1. the 14 respondr_* tables ───────────────────────────────────────────────────────────────
 -- Columns are exactly what crates/respondr-voice-text/src/store/postgres.rs binds. Times are TEXT
 -- holding UTC RFC 3339 with microseconds and a Z, so they sort as text (the crate's own format).
 -- Every tenant-bearing table also carries `created_at timestamptz` (the ARCHITECTURE audit floor).
@@ -44,10 +44,8 @@ CREATE TABLE IF NOT EXISTS respondr_tenants (
     messaging_profile_id TEXT,
     owner_phone TEXT,
     va_phone TEXT,
-    agency_id TEXT,
     knowledge TEXT NOT NULL DEFAULT '{}'
 );
-CREATE INDEX IF NOT EXISTS respondr_tenants_agency ON respondr_tenants(agency_id);
 
 CREATE TABLE IF NOT EXISTS respondr_tenant_features (
     tenant_id TEXT NOT NULL,
@@ -157,17 +155,6 @@ CREATE TABLE IF NOT EXISTS respondr_threads (
     PRIMARY KEY (tenant_id, phone)
 );
 
-CREATE TABLE IF NOT EXISTS respondr_brands (
-    owner_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS respondr_agencies (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    owner_email TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS respondr_hub_links (
     tenant_id TEXT PRIMARY KEY,
     hub_base_url TEXT NOT NULL,
@@ -204,7 +191,7 @@ CREATE TABLE IF NOT EXISTS respondr_leads (
 COMMENT ON TABLE respondr_tenants IS
     'Crate view of a MissedCall Respondr client account (migration 000124, crates/respondr-voice-text). id = text form of tenants.id. No tenant_id column: this IS the tenant.';
 COMMENT ON TABLE respondr_tenant_features IS
-    'Per-client capability switches for the 16 voice/texting modules. No row = off. Migration 000124.';
+    'Per-client capability switches for the 15 voice/texting modules. No row = off. Migration 000124.';
 COMMENT ON TABLE respondr_consents IS
     'Append-only consent record (granted/revoked per phone + channel) for the voice/texting modules. Kept at least 4 years. Migration 000124.';
 COMMENT ON TABLE respondr_suppressions IS
@@ -223,10 +210,6 @@ COMMENT ON TABLE respondr_jobs IS
     'Deferred jobs (callbacks, voicemail drops, reminders) drained by the crate worker. Migration 000124.';
 COMMENT ON TABLE respondr_threads IS
     'Live SMS conversation state per tenant + phone for the thread-driven modules (lead finder, booking, pause by text). Migration 000124.';
-COMMENT ON TABLE respondr_brands IS
-    'White-label brand settings per owner (respondr white_label module). Migration 000124.';
-COMMENT ON TABLE respondr_agencies IS
-    'Agency roster for the white-label module (an agency owns several respondr client accounts). Migration 000124.';
 COMMENT ON TABLE respondr_hub_links IS
     'Per-tenant link to an Agent Hub deployment (base url, deployment key, shared secret, mode). Migration 000124.';
 COMMENT ON TABLE respondr_leak_checks IS
@@ -262,12 +245,10 @@ BEGIN
     END LOOP;
 END $$;
 
--- The three tables with no tenant_id: the tenant root, the brand row keyed by owner, the agency
--- roster. Registered with their reason (the boot gate refuses an unregistered table).
+-- The one table with no tenant_id: the tenant root. Registered with its reason (the boot gate
+-- refuses an unregistered table).
 INSERT INTO tenant_isolation_exempt (table_name, reason) VALUES
-    ('respondr_tenants',  'respondr client-account view; its id IS the tenant (text form of tenants.id)'),
-    ('respondr_brands',   'white-label brand settings keyed by owner_id, not by tenant'),
-    ('respondr_agencies', 'agency roster for the white-label module (an agency owns several accounts)')
+    ('respondr_tenants',  'respondr client-account view; its id IS the tenant (text form of tenants.id)')
 ON CONFLICT DO NOTHING;
 
 -- The app connects as `app_mcr` (not the owner), so it needs its own grants.
@@ -277,7 +258,7 @@ BEGIN
         GRANT SELECT, INSERT, UPDATE, DELETE ON
             respondr_tenants, respondr_tenant_features, respondr_consents, respondr_suppressions,
             respondr_outbound, respondr_tendlc, respondr_kill_switch, respondr_missed_calls,
-            respondr_calls, respondr_jobs, respondr_threads, respondr_brands, respondr_agencies,
+            respondr_calls, respondr_jobs, respondr_threads,
             respondr_hub_links, respondr_leak_checks, respondr_leads
         TO app_mcr;
     END IF;

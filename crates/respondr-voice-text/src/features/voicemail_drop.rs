@@ -60,7 +60,6 @@ pub async fn on_machine_result(
         return svc.store.save_call(call).await;
     }
     // A person picked up: don't play a recording at them.
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     call.state = CallState::Ended;
     call.outcome = Some("person answered".into());
     svc.store.save_call(call).await?;
@@ -69,7 +68,7 @@ pub async fn on_machine_result(
         &call.call_control_id,
         &format!(
             "Hi, this is {}. Sorry to bother you, we'll try you another time. Goodbye.",
-            brand.sender_name
+            tenant.business_name
         ),
     )
     .await

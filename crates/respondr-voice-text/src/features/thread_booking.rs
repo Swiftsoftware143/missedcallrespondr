@@ -19,7 +19,6 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
         return Ok(false);
     }
     let now = svc.clock.now();
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     let m = Messenger::new(svc);
     if let Some(st) = svc
         .store
@@ -54,7 +53,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                         from,
                         &format!(
                             "{}: you're booked for {}. Reply here if you need to change it.",
-                            brand.sender_name, slot.label
+                            tenant.business_name, slot.label
                         ),
                         SendKind::Reply,
                     )
@@ -67,7 +66,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
                         from,
                         &format!(
                             "{}: sorry, that time just filled. Reply BOOK to see new times.",
-                            brand.sender_name
+                            tenant.business_name
                         ),
                         SendKind::Reply,
                     )
@@ -99,10 +98,10 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
         .ok()
         .flatten();
     if slots.is_empty() && link.is_none() {
-        m.send(tenant, from, &format!("{}: I don't see open times right now. Someone from the team will text you to set one up.", brand.sender_name), SendKind::Reply).await?;
+        m.send(tenant, from, &format!("{}: I don't see open times right now. Someone from the team will text you to set one up.", tenant.business_name), SendKind::Reply).await?;
         return Ok(true);
     }
-    let mut msg = format!("{}: here are the next open times:", brand.sender_name);
+    let mut msg = format!("{}: here are the next open times:", tenant.business_name);
     for (i, s) in slots.iter().enumerate() {
         msg.push_str(&format!("\n{}) {}", i + 1, s.label));
     }

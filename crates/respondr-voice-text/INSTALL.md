@@ -27,7 +27,7 @@ Run `cargo test` in the crate first (53 offline tests, no network, no real numbe
 - **Postgres:** `migrations/postgres/...sql` creates the same tables. There is no Postgres `Store`
   yet: implement the `store::Store` trait over these tables (the SQLite impl is the template; swap
   `?` for `$1..` and `INSERT OR IGNORE` for `ON CONFLICT DO NOTHING`).
-- 16 new tables, all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
+- 14 new tables, all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
 - **Fill `respondr_tenants`** with one row per client (id, business name, time zone, the
   Respondr number in E.164, Telnyx Call Control connection id, messaging profile id, owner
   phone, VA phone, `knowledge` JSON). Or implement `Store::get_tenant` / `tenant_by_number`
@@ -66,7 +66,7 @@ Secrets (never in code): `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `CORESWIFT_BASE_
 
 Settings: `RESPONDR_DATABASE_URL`, `RESPONDR_ALERT_FROM_NUMBER` (number the VA/owner alerts come
 from, so a client's kill switch doesn't silence the alarm), `RESPONDR_VA_PHONE` (fallback VA),
-`RESPONDR_DEFAULT_BRAND`, `RESPONDR_QUIET_START_HOUR` (8), `RESPONDR_QUIET_END_HOUR` (21),
+`RESPONDR_QUIET_START_HOUR` (8), `RESPONDR_QUIET_END_HOUR` (21),
 `RESPONDR_MAX_TEXTS_PER_DAY` (3), `RESPONDR_MAX_CALLS_PER_DAY` (3), `RESPONDR_CALLBACK_DELAY_SECS`
 (60), `RESPONDR_ALARM_AFTER_SECS` (120), `RESPONDR_TEXT_BACK_REQUIRES_CONSENT` (off).
 
@@ -93,7 +93,6 @@ Both must be on. Turn on one at a time, on SwiftSoftware's own line first.
 | `thread_booking` | slot list + link in the text thread | CoreSwift slots/book/link paths |
 | `pause_by_text` | PAUSE / RESUME / SKIP / CANCEL PLAN + CONFIRM | a real `RecurringPlans` |
 | `leak_check` | LEAK keyword intake | on SwiftImpact's own number only |
-| `white_label` | `PUT .../brand`, agencies routes; brand in all copy | — |
 | `voice_receptionist` | answers calls (after hours by default; `knowledge.receptionist.mode = "always"`) | Call Control app on the number, transcription on the Telnyx account |
 | `call_recording` | announcement + recording + urgency score + hot-lead text | `voice_receptionist` |
 | `outbound_caller` | `POST .../callback`; callbacks after missed calls | voice consent records |

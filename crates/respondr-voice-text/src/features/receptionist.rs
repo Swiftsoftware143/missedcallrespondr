@@ -114,12 +114,11 @@ pub async fn greet(
     call: &mut CallRecord,
     opener: Option<&str>,
 ) -> Result<()> {
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     let rec = recording::announcement(svc, &tenant.id).await?;
     let hello = opener.map(String::from).unwrap_or_else(|| {
         format!(
             "Thanks for calling {}. You've reached the automated assistant.",
-            brand.sender_name
+            tenant.business_name
         )
     });
     let text = format!("{hello} {rec} How can I help you today?").replace("  ", " ");
@@ -218,8 +217,7 @@ pub async fn on_transcript(
                         call.offered_slots.clear();
                         call.state = CallState::Listening;
                         speak(svc, call, &format!("You're booked for {}. I'll text you a confirmation. Is there anything else?", slot.label)).await?;
-                        let brand = super::white_label::brand_for(svc, tenant).await?;
-                        let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you're booked for {}. Reply here if you need to change it.", brand.sender_name, slot.label), SendKind::Reply).await;
+                        let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you're booked for {}. Reply here if you need to change it.", tenant.business_name, slot.label), SendKind::Reply).await;
                     }
                     Err(e) => {
                         tracing::warn!(error = %e, "booking failed");

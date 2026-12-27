@@ -98,7 +98,6 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
     if let Some(q) = qs.get(idx) {
         answers.push((q.clone(), text.trim().chars().take(500).collect()));
     }
-    let brand = super::white_label::brand_for(svc, tenant).await?;
     let m = Messenger::new(svc);
     if let Some(next) = qs.get(idx + 1) {
         st.data["idx"] = json!(idx + 1);
@@ -107,7 +106,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
         m.send(
             tenant,
             from,
-            &format!("{}: thanks! {next}", brand.sender_name),
+            &format!("{}: thanks! {next}", tenant.business_name),
             SendKind::Reply,
         )
         .await?;
@@ -153,7 +152,7 @@ pub async fn on_inbound(svc: &Services, tenant: &Tenant, from: &str, text: &str)
         from,
         &format!(
             "{}: thanks, that's everything we need. Someone from the team will reach out shortly.",
-            brand.sender_name
+            tenant.business_name
         ),
         SendKind::Reply,
     )

@@ -39,7 +39,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureKind {
-    /// On/off capability (calendar, BYOK, white-label).
+    /// On/off capability (calendar, BYOK, dual routing).
     Boolean,
     /// Metered allowance (`max_*`), compared against live usage.
     Limit,

@@ -74,7 +74,7 @@ pub enum Source {
     FeatureLimits,
     /// `plans.features->>key` — a per-plan override written by the panel's raw JSON action.
     FeaturesJson,
-    /// A dedicated `plans` column (`max_leads`, `has_white_label`, …).
+    /// A dedicated `plans` column (`max_leads`, `has_multi_tenant`, …).
     Column,
     /// The plan declares nothing — the absence rule decides.
     Unset,
@@ -197,7 +197,6 @@ pub async fn resolve_flag(
     let sql = match feature_key {
         "has_dual_routing" => Some("SELECT has_dual_routing FROM plans WHERE slug = $1"),
         "has_multi_tenant" => Some("SELECT has_multi_tenant FROM plans WHERE slug = $1"),
-        "has_white_label" => Some("SELECT has_white_label FROM plans WHERE slug = $1"),
         _ => None,
     };
     if let Some(sql) = sql {

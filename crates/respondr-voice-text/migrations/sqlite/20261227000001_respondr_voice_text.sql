@@ -13,10 +13,8 @@ CREATE TABLE IF NOT EXISTS respondr_tenants (
     messaging_profile_id TEXT,
     owner_phone TEXT,
     va_phone TEXT,
-    agency_id TEXT,
     knowledge TEXT NOT NULL DEFAULT '{}'
 );
-CREATE INDEX IF NOT EXISTS respondr_tenants_agency ON respondr_tenants(agency_id);
 
 -- Per-client switches. No row = off.
 CREATE TABLE IF NOT EXISTS respondr_tenant_features (
@@ -118,17 +116,6 @@ CREATE TABLE IF NOT EXISTS respondr_threads (
     data TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     PRIMARY KEY (tenant_id, phone)
-);
-
-CREATE TABLE IF NOT EXISTS respondr_brands (
-    owner_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS respondr_agencies (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    owner_email TEXT NOT NULL
 );
 
 -- shared_secret must match the Agent Hub deployment's shared_secret setting.
