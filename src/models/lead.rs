@@ -19,6 +19,16 @@ pub struct Lead {
     /// Arbitrary form answers carried on the capture (kanban t_19e2157f), kept verbatim.
     #[serde(default)]
     pub custom_fields: Value,
+    /// Provenance pair stamped AT CAPTURE by the module that captured the lead (migration 000124,
+    /// kanban t_79a51143): the campaign it came from and the way it arrived. NULL = unknown.
+    #[serde(default)]
+    pub campaign_id: Option<Uuid>,
+    #[serde(default)]
+    pub campaign_name: Option<String>,
+    #[serde(default)]
+    pub arrival_channel: Option<String>,
+    #[serde(default)]
+    pub arrival_detail: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

@@ -1,0 +1,43 @@
+[package]
+name = "respondr-voice-text"
+version = "0.1.0"
+edition = "2021"
+description = "MissedCall Respondr voice and texting update: 16 modules behind feature switches, with a send/call gate that enforces consent, quiet hours, limits, 10DLC and the kill switch."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["sqlite-store", "http-clients"]
+# SqliteStore (sqlx sqlite) - crate-local tests and examples only; the host app uses postgres-store.
+sqlite-store = ["dep:sqlx", "sqlx/sqlite"]
+# PgStore (sqlx postgres): the MissedCall Respondr host store.
+postgres-store = ["dep:sqlx", "sqlx/postgres"]
+# Real HTTP clients for Telnyx, CoreSwift and Agent Hub (reqwest).
+http-clients = ["dep:reqwest"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+axum = "0.7"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "chrono", "json", "macros", "migrate"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[[example]]
+name = "host_wiring"
+required-features = ["sqlite-store", "http-clients"]

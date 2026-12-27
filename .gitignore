@@ -43,3 +43,6 @@ credentials.json
 !*.sample
 !*.template
 __pycache__/
+
+# the respondr-voice-text path crate builds into its own target/
+/crates/*/target/

@@ -1,0 +1,252 @@
+//! Feature switches and settings. Everything is off until switched on twice: once for the whole
+//! app (env) and once for the client account (`tenant_features` table).
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feature {
+    VoiceReceptionist,
+    OutboundCaller,
+    CallRecording,
+    VoicemailDrop,
+    ThreadBooking,
+    WhiteLabel,
+    TwoMinuteAlarm,
+    LeadFinder,
+    HubLink,
+    TendlcIntake,
+    TendlcGate,
+    QuietHours,
+    ConsentRecords,
+    KillSwitch,
+    PauseByText,
+    LeakCheck,
+}
+
+impl Feature {
+    pub const ALL: [Feature; 16] = [
+        Feature::VoiceReceptionist,
+        Feature::OutboundCaller,
+        Feature::CallRecording,
+        Feature::VoicemailDrop,
+        Feature::ThreadBooking,
+        Feature::WhiteLabel,
+        Feature::TwoMinuteAlarm,
+        Feature::LeadFinder,
+        Feature::HubLink,
+        Feature::TendlcIntake,
+        Feature::TendlcGate,
+        Feature::QuietHours,
+        Feature::ConsentRecords,
+        Feature::KillSwitch,
+        Feature::PauseByText,
+        Feature::LeakCheck,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Feature::VoiceReceptionist => "voice_receptionist",
+            Feature::OutboundCaller => "outbound_caller",
+            Feature::CallRecording => "call_recording",
+            Feature::VoicemailDrop => "voicemail_drop",
+            Feature::ThreadBooking => "thread_booking",
+            Feature::WhiteLabel => "white_label",
+            Feature::TwoMinuteAlarm => "two_minute_alarm",
+            Feature::LeadFinder => "lead_finder",
+            Feature::HubLink => "hub_link",
+            Feature::TendlcIntake => "tendlc_intake",
+            Feature::TendlcGate => "tendlc_gate",
+            Feature::QuietHours => "quiet_hours",
+            Feature::ConsentRecords => "consent_records",
+            Feature::KillSwitch => "kill_switch",
+            Feature::PauseByText => "pause_by_text",
+            Feature::LeakCheck => "leak_check",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Feature> {
+        Feature::ALL
+            .iter()
+            .copied()
+            .find(|f| f.as_str() == s.trim())
+    }
+}
+
+/// App-wide switches. Read from `RESPONDR_FEATURES` (comma list) and/or one
+/// `RESPONDR_FEATURE_<NAME>=1` per feature. Nothing in the list means everything is off.
+#[derive(Debug, Clone, Default)]
+pub struct Switches {
+    on: HashSet<Feature>,
+}
+
+impl Switches {
+    pub fn none() -> Self {
+        Self::default()
+    }
+    pub fn with(mut self, f: Feature) -> Self {
+        self.on.insert(f);
+        self
+    }
+    pub fn all() -> Self {
+        Self {
+            on: Feature::ALL.into_iter().collect(),
+        }
+    }
+    pub fn is_on(&self, f: Feature) -> bool {
+        self.on.contains(&f)
+    }
+    pub fn from_env() -> Self {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+        let mut s = Self::default();
+        if let Some(list) = get("RESPONDR_FEATURES") {
+            for name in list.split(',') {
+                if let Some(f) = Feature::parse(name) {
+                    s.on.insert(f);
+                }
+            }
+        }
+        for f in Feature::ALL {
+            let key = format!("RESPONDR_FEATURE_{}", f.as_str().to_uppercase());
+            match get(&key).as_deref().map(str::trim) {
+                Some("1") | Some("true") | Some("on") => {
+                    s.on.insert(f);
+                }
+                Some("0") | Some("false") | Some("off") => {
+                    s.on.remove(&f);
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+}
+
+/// Settings that are not secrets. Secrets (API keys) come from env in `services::Services::from_env`
+/// and are never written in code.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Config {
+    /// Earliest local hour (lead's time) for an unprompted text or call.
+    pub quiet_start_hour: u32,
+    /// Hour at which unprompted texts and calls stop (exclusive), lead's time.
+    pub quiet_end_hour: u32,
+    /// Most unprompted texts to one person in a rolling 24 hours, per client account.
+    pub max_unprompted_texts_per_day: u32,
+    /// Most unprompted calls (callbacks, voicemail drops) to one person in a rolling 24 hours.
+    pub max_unprompted_calls_per_day: u32,
+    /// Whether the missed-call text-back needs a consent record first. Off matches how Respondr
+    /// texts back today (the caller reached out first). Ask a lawyer before relying on that.
+    pub text_back_requires_consent: bool,
+    /// Seconds after a missed call before the outbound callback dials (target: under 2 minutes).
+    pub callback_delay_secs: i64,
+    /// Seconds a missed call can go without a text before the VA is paged.
+    pub alarm_after_secs: i64,
+    /// Urgency score (0 to 100) at which a call counts as a hot lead.
+    pub hot_lead_threshold: u8,
+    /// Most back-and-forth turns the receptionist takes before it takes a message.
+    pub receptionist_max_turns: u32,
+    /// Years a consent record must be kept. Records are never deleted by this crate.
+    pub consent_retention_years: u32,
+    /// Sender for staff alerts (VA pages), so a client's kill switch doesn't silence the alarm.
+    pub alert_from_number: Option<String>,
+    /// VA phone for the two-minute alarm when the client has none of its own.
+    pub default_va_phone: Option<String>,
+    /// Name used when a client has no brand of its own.
+    pub default_brand_name: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            quiet_start_hour: 8,
+            quiet_end_hour: 21,
+            max_unprompted_texts_per_day: 3,
+            max_unprompted_calls_per_day: 3,
+            text_back_requires_consent: false,
+            callback_delay_secs: 60,
+            alarm_after_secs: 120,
+            hot_lead_threshold: 70,
+            receptionist_max_turns: 8,
+            consent_retention_years: 4,
+            alert_from_number: None,
+            default_va_phone: None,
+            default_brand_name: "MissedCall Respondr".into(),
+        }
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let mut c = Config::default();
+        let num = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.trim().parse::<i64>().ok())
+        };
+        if let Some(v) = num("RESPONDR_QUIET_START_HOUR") {
+            c.quiet_start_hour = v.clamp(0, 23) as u32;
+        }
+        if let Some(v) = num("RESPONDR_QUIET_END_HOUR") {
+            c.quiet_end_hour = v.clamp(1, 24) as u32;
+        }
+        if let Some(v) = num("RESPONDR_MAX_TEXTS_PER_DAY") {
+            c.max_unprompted_texts_per_day = v.max(0) as u32;
+        }
+        if let Some(v) = num("RESPONDR_MAX_CALLS_PER_DAY") {
+            c.max_unprompted_calls_per_day = v.max(0) as u32;
+        }
+        if let Some(v) = num("RESPONDR_CALLBACK_DELAY_SECS") {
+            c.callback_delay_secs = v.clamp(0, 600);
+        }
+        if let Some(v) = num("RESPONDR_ALARM_AFTER_SECS") {
+            c.alarm_after_secs = v.clamp(30, 3600);
+        }
+        if let Ok(v) = std::env::var("RESPONDR_TEXT_BACK_REQUIRES_CONSENT") {
+            c.text_back_requires_consent = matches!(v.trim(), "1" | "true" | "on");
+        }
+        c.alert_from_number = std::env::var("RESPONDR_ALERT_FROM_NUMBER")
+            .ok()
+            .and_then(|v| crate::phone::normalize(&v));
+        c.default_va_phone = std::env::var("RESPONDR_VA_PHONE")
+            .ok()
+            .and_then(|v| crate::phone::normalize(&v));
+        if let Ok(v) = std::env::var("RESPONDR_DEFAULT_BRAND") {
+            if !v.trim().is_empty() {
+                c.default_brand_name = v.trim().to_string();
+            }
+        }
+        c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn everything_off_by_default() {
+        let s = Switches::from_lookup(|_| None);
+        assert!(Feature::ALL.iter().all(|f| !s.is_on(*f)));
+    }
+    #[test]
+    fn env_list_and_single_switches() {
+        let s = Switches::from_lookup(|k| match k {
+            "RESPONDR_FEATURES" => Some("voice_receptionist, kill_switch,nonsense".into()),
+            "RESPONDR_FEATURE_KILL_SWITCH" => Some("0".into()),
+            "RESPONDR_FEATURE_LEAK_CHECK" => Some("1".into()),
+            _ => None,
+        });
+        assert!(s.is_on(Feature::VoiceReceptionist));
+        assert!(!s.is_on(Feature::KillSwitch));
+        assert!(s.is_on(Feature::LeakCheck));
+        assert!(!s.is_on(Feature::OutboundCaller));
+    }
+    #[test]
+    fn names_round_trip() {
+        for f in Feature::ALL {
+            assert_eq!(Feature::parse(f.as_str()), Some(f));
+        }
+    }
+}

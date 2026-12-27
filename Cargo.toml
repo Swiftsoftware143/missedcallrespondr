@@ -44,6 +44,11 @@ base64 = "0.22"
 # contract, the tenancy/404 rule, the audit line and the tool registry; the app supplies only its
 # resolver and its tools (src/mcp_door.rs).
 mcp-door = { git = "https://github.com/Swiftsoftware143/mcp-door", rev = "795033790d27c98d74f0e9bdf2ca7ef3b12e5d61" }
+# The 16 parked voice + texting capabilities as drop-in modules (kanban t_79a51143, David
+# 2026-12-27). A path crate inside this repo: `respondr-voice-text` (axum 0.7 / sqlx 0.8 postgres /
+# reqwest 0.12, adapted to this app's versions). OFF unless `RESPONDR_VOICE_TEXT=1` — see
+# src/voice_text.rs. The sqlite store is crate-local (tests) and stays off here.
+respondr-voice-text = { path = "crates/respondr-voice-text", default-features = false, features = ["http-clients", "postgres-store"] }
 
 [dev-dependencies]
 # Tests only: `ServiceExt::oneshot` drives a real Router through the middleware stack so the

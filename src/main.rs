@@ -52,6 +52,7 @@ mod sms;
 mod sms_wallet;
 mod state;
 mod validation;
+mod voice_text;
 mod workspaces;
 
 /// The ONE app-specific datum for `src/integration_schema.rs` (fleet-canonical generic module).
@@ -368,11 +369,17 @@ async fn main() -> anyhow::Result<()> {
         r2: crate::r2_storage::R2::from_env(),
     };
 
+    // Voice + texting drop-in modules (kanban t_79a51143): OFF unless RESPONDR_VOICE_TEXT=1.
+    // Built before the router so a broken wiring is a startup failure, and started beside the other
+    // boot workers because the crate worker must outlive every request. No-op when the switch is off.
+    let voice_text_svc = crate::voice_text::build(service_pool.clone());
+    crate::voice_text::spawn_worker(&voice_text_svc);
+
     // PATH C (kanban t_e57bb1c3): settles a ring-first call whose webhook never arrived, so a caller
     // can never be left parked on a silent line past the ring window.
     crate::handlers::call_routing::spawn_sweeper(app_state.clone());
 
-    let app = routes::create_router(app_state, mcp_door);
+    let app = crate::voice_text::mount(routes::create_router(app_state, mcp_door), &voice_text_svc);
     let addr: SocketAddr = format!("{}:{}", cfg.server_host, cfg.server_port).parse()?;
     tracing::info!("MissedCall Respondr starting on {}", addr);
 
@@ -458,7 +465,10 @@ fn check_routes_mode() {
         r2: crate::r2_storage::R2::from_env(),
     };
 
-    let _graph = routes::create_router(app_state, mcp_door);
+    let _graph = crate::voice_text::mount(
+        routes::create_router(app_state, mcp_door),
+        &crate::voice_text::build(service_pool.clone()),
+    );
 
     println!("ROUTES-OK");
     std::process::exit(0);

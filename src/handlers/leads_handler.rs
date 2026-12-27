@@ -19,6 +19,12 @@ pub struct ListQuery {
     pub offset: Option<i64>,
     pub search: Option<String>,
     pub status: Option<String>,
+    /// Lead Bank provenance filters (kanban t_79a51143): the campaign the lead came from and the
+    /// way it arrived, combinable (e.g. campaign + channel + tags).
+    pub campaign_id: Option<Uuid>,
+    pub arrival_channel: Option<String>,
+    /// Comma-separated tags; every named tag must be on the lead (reads the account's tags store).
+    pub tags: Option<String>,
 }
 
 pub async fn list(
@@ -28,49 +34,46 @@ pub async fn list(
 ) -> Result<Json<Vec<Lead>>, AppError> {
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
     let offset = q.offset.unwrap_or(0).max(0);
-    let items = if let (Some(status), Some(search)) = (&q.status, &q.search) {
-        let pat = format!("%{}%", search);
-        sqlx::query_as::<_, Lead>(
-            "SELECT * FROM leads WHERE tenant_id = $1 AND status = $2 AND (name ILIKE $3 OR phone ILIKE $3 OR email ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-        )
-        .bind(claims.aid)
-        .bind(status)
-        .bind(&pat)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&state.pool)
-        .await?
-    } else if let Some(status) = &q.status {
-        sqlx::query_as::<_, Lead>(
-            "SELECT * FROM leads WHERE tenant_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-        )
-        .bind(claims.aid)
-        .bind(status)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&state.pool)
-        .await?
-    } else if let Some(search) = &q.search {
-        let pat = format!("%{}%", search);
-        sqlx::query_as::<_, Lead>(
-            "SELECT * FROM leads WHERE tenant_id = $1 AND (name ILIKE $2 OR phone ILIKE $2 OR email ILIKE $2) ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-        )
-        .bind(claims.aid)
-        .bind(&pat)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&state.pool)
-        .await?
-    } else {
-        sqlx::query_as::<_, Lead>(
-            "SELECT * FROM leads WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-        )
-        .bind(claims.aid)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&state.pool)
-        .await?
-    };
+    let pat: Option<String> = q.search.as_ref().map(|s| format!("%{}%", s));
+    let campaign = q.campaign_id;
+    let channel: Option<String> = q
+        .arrival_channel
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let tags: Option<Vec<String>> = q
+        .tags
+        .as_deref()
+        .map(|s| {
+            s.split(',')
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
+    // ONE query with optional predicates so every combination (campaign, arrival channel, tags,
+    // status, text search) composes; NULL binds mean "this filter is not in use".
+    let items = sqlx::query_as::<_, Lead>(
+        "SELECT * FROM leads
+          WHERE tenant_id = $1
+            AND ($2::uuid IS NULL OR campaign_id = $2)
+            AND ($3::text IS NULL OR arrival_channel = $3)
+            AND ($4::text[] IS NULL OR COALESCE(tags, '{}'::text[]) @> $4)
+            AND ($5::text IS NULL OR status = $5)
+            AND ($6::text IS NULL OR name ILIKE $6 OR phone ILIKE $6 OR email ILIKE $6)
+          ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    )
+    .bind(claims.aid)
+    .bind(campaign)
+    .bind(&channel)
+    .bind(&tags)
+    .bind(&q.status)
+    .bind(&pat)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.pool)
+    .await?;
     Ok(Json(items))
 }
 

@@ -569,6 +569,69 @@ inbound call", while no inbound-call path read the table — no rule had ever fi
 - **Templates are not involved.** `message_templates` is a library of saved text; a rule holds its own
   `response_content.text` and no placeholder is substituted anywhere in the sent message.
 
+## Voice + texting drop-in modules (the 16 parked capabilities)
+
+David 2026-12-27 (kanban t_79a51143). Sixteen self-contained capabilities live in the path crate
+`crates/respondr-voice-text` and store in the `respondr_*` tables created by
+`migrations/000124_respondr_voice_text.sql`. Every one is OFF by default twice over: the app-wide
+switch in `RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>` (crate `Switches::from_env`) AND a
+per-tenant `respondr_tenant_features` row.
+
+| Capability | Switch key | What it does |
+|---|---|---|
+| Voice Receptionist | `voice_receptionist` | Answers an inbound call, takes a message, texts the caller the booking link |
+| Outbound Caller | `outbound_caller` | Places an outbound call through the gate (quiet hours, consent, frequency) |
+| Call Recording | `call_recording` | Records + transcribes a call, scores urgency, alerts the owner on a hot lead |
+| Voicemail Drops | `voicemail_drop` | Leaves a pre-recorded voicemail at a scheduled time |
+| Thread Booking | `thread_booking` | Books a CoreSwift calendar slot from an SMS thread |
+| White Label & Agencies | `white_label` | Per-owner brand name/number and an agency roster of client accounts |
+| Two-Minute Alarm | `two_minute_alarm` | Alerts the owner two minutes after an unanswered call |
+| Lead Finder | `lead_finder` | Asks the caller two questions by SMS, scores the answers, saves the lead |
+| Agent Hub Link | `hub_link` | Hands a missed call to an Agent Hub deployment (`/hooks/missedcall/<key>`) |
+| 10DLC Intake | `tendlc_intake` | Collects the business registration details for a messaging campaign |
+| 10DLC Gate | `tendlc_gate` | Blocks SMS sends until the registration is approved |
+| Quiet Hours | `quiet_hours` | Holds non-staff sends/calls outside the configured local window |
+| Consent Records | `consent_records` | Append-only granted/revoked consent per phone + channel |
+| Kill Switch | `kill_switch` | One per-account emergency stop for every non-staff send and call |
+| Pause by Text | `pause_by_text` | STOP / START / PAUSE keywords pause or resume the caller's own texts |
+| Leak Check | `leak_check` | Chases an incomplete capture flow that never finished |
+
+### How the wiring is switched on
+
+- `RESPONDR_VOICE_TEXT=1` mounts the crate router and spawns its 15-second worker. Unset, the app
+  behaves exactly as before: no router, no worker, no background query.
+- The crate router is merged in `src/main.rs` (`crate::voice_text::mount`) and is NOT inside the
+  `/api/v1` auth boundary: `POST /respondr/telnyx/webhook` checks the Telnyx signature, and
+  `/respondr/admin/*` requires `Authorization: Bearer $RESPONDR_ADMIN_KEY` (24+ characters; unset
+  means every admin call is refused). Keep it behind the app's own admin access in production.
+- `voice_text::build` refuses to mount when `TELNYX_API_KEY`, `CORESWIFT_API_KEY` are missing and
+  logs the reason once at boot.
+- The crate's store (`PgStore`, `crates/respondr-voice-text/src/store/postgres.rs`) runs on the
+  SERVICE pool (`app.service = on`). The 13 `respondr_*` tables that carry `tenant_id` are under
+  the standard `tenant_isolation` policy with a TEXT tenant id; `respondr_tenants`,
+  `respondr_brands`, `respondr_agencies` are in `tenant_isolation_exempt` with their reason.
+- Known open item: `respondr_hub_links.shared_secret` is a real credential and is NOT yet sealed —
+  the table carries a `key_version` sibling and the G1 finding is recorded in
+  `scripts/arch/audit-baseline.tsv` (follow-up card).
+
+### ONE Lead Bank provenance
+
+`leads` carries the provenance pair stamped at creation (migration 000124):
+
+| column | meaning |
+|---|---|
+| `campaign_id` | `campaigns.id` the lead came from; NULL = no campaign attached |
+| `campaign_name` | snapshot of the campaign name at capture time |
+| `arrival_channel` | `voice_receptionist` / `missed_call_textback` / `outbound_caller` / `voicemail_drop` / `sms_reply` / ... ; NULL = unknown |
+| `arrival_detail` | free-form detail (the module that captured the lead) |
+
+`GET /api/v1/leads` accepts `campaign_id`, `arrival_channel` and `tags` (comma-separated; every
+tag must be on the lead) in addition to `status` and `search`; the filters combine. The console
+Leads screen renders them above the table and shows **Came from** / **Arrived via** columns.
+Every module that captures a lead stamps these columns at capture (the crate's
+`PgStore::save_lead` writes the `respondr_leads` record and the `leads` row together); nothing is
+re-derived later and an unknown value stays NULL.
+
 ## Monitoring
 
 - Logs: `journalctl -u missedcallrespondr -n 100 --no-pager`
