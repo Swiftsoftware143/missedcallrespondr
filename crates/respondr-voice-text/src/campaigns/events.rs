@@ -11,11 +11,16 @@ use crate::{Feature, Result};
 use chrono::Duration;
 
 async fn kill_on(cs: &CampaignServices, tenant_id: &str) -> Result<bool> {
-    Ok(cs.on(Feature::KillSwitch, tenant_id).await? && kill_switch::is_on(&cs.svc, tenant_id).await?)
+    Ok(cs.on(Feature::KillSwitch, tenant_id).await?
+        && kill_switch::is_on(&cs.svc, tenant_id).await?)
 }
 
 /// Telnyx call events. Answers an incoming call when the active campaign is a call menu.
-pub async fn on_call_event(cs: &CampaignServices, event_type: &str, p: &serde_json::Value) -> Result<Handled> {
+pub async fn on_call_event(
+    cs: &CampaignServices,
+    event_type: &str,
+    p: &serde_json::Value,
+) -> Result<Handled> {
     let id = p["call_control_id"].as_str().unwrap_or("");
     if event_type == "call.initiated" && p["direction"].as_str() == Some("incoming") {
         let to = crate::phone::normalize(p["to"].as_str().unwrap_or("")).unwrap_or_default();
@@ -25,8 +30,24 @@ pub async fn on_call_event(cs: &CampaignServices, event_type: &str, p: &serde_js
                 if let Some(pick) = schedule::pick(cs, &t, &to, &from).await? {
                     if pick.campaign.flow.trigger == Trigger::InboundCall {
                         // Out of credits: don't answer, so the call rings through as it did before.
-                        if cs.meter.can_spend(&t.id, Action::CallMinute, cs.costs.cost(Action::CallMinute, 1)).await? {
-                            runner::start(cs, &t, pick, &from, Trigger::InboundCall, Some(id.to_string())).await?;
+                        if cs
+                            .meter
+                            .can_spend(
+                                &t.id,
+                                Action::CallMinute,
+                                cs.costs.cost(Action::CallMinute, 1),
+                            )
+                            .await?
+                        {
+                            runner::start(
+                                cs,
+                                &t,
+                                pick,
+                                &from,
+                                Trigger::InboundCall,
+                                Some(id.to_string()),
+                            )
+                            .await?;
                             return Ok(Handled::Yes);
                         }
                     }
@@ -45,14 +66,37 @@ pub async fn on_call_event(cs: &CampaignServices, event_type: &str, p: &serde_js
         }
     }
     // Calls the existing modules own. Count receptionist minutes and outcomes for the dashboard.
-    let before = if event_type == "call.hangup" { cs.svc.store.call_by_control_id(id).await? } else { None };
+    let before = if event_type == "call.hangup" {
+        cs.svc.store.call_by_control_id(id).await?
+    } else {
+        None
+    };
     let h = crate::events::on_call_event(&cs.svc, event_type, p).await?;
     if let Some(call) = before.filter(|c| c.purpose == "receptionist") {
         let after = cs.svc.store.call_by_control_id(id).await?.unwrap_or(call);
-        let run = cs.store.latest_run(&after.tenant_id, &after.caller, after.started_at - Duration::minutes(5)).await?;
-        let mins = usage::started_minutes((after.ended_at.unwrap_or_else(|| cs.svc.clock.now()) - after.started_at).num_seconds());
-        let base = run.clone().unwrap_or_else(|| stub_run(&after.tenant_id, &after.caller, cs.svc.clock.now()));
-        runner::spend(cs, &base, Action::ReceptionistMinute, mins, kinds::RECEPTIONIST_MINUTES, None).await?;
+        let run = cs
+            .store
+            .latest_run(
+                &after.tenant_id,
+                &after.caller,
+                after.started_at - Duration::minutes(5),
+            )
+            .await?;
+        let mins = usage::started_minutes(
+            (after.ended_at.unwrap_or_else(|| cs.svc.clock.now()) - after.started_at).num_seconds(),
+        );
+        let base = run
+            .clone()
+            .unwrap_or_else(|| stub_run(&after.tenant_id, &after.caller, cs.svc.clock.now()));
+        runner::spend(
+            cs,
+            &base,
+            Action::ReceptionistMinute,
+            mins,
+            kinds::RECEPTIONIST_MINUTES,
+            None,
+        )
+        .await?;
         let outcome = after.outcome.clone().unwrap_or_default();
         if outcome.starts_with("booked") {
             runner::event(cs, &base, kinds::BOOKED, Some("by phone".into()), 0, 0).await?;
@@ -98,7 +142,11 @@ pub struct MissedCallResult {
 }
 
 /// Call from Respondr's missed-call path, before it texts back.
-pub async fn on_missed_call(cs: &CampaignServices, tenant_id: &str, caller: &str) -> Result<MissedCallResult> {
+pub async fn on_missed_call(
+    cs: &CampaignServices,
+    tenant_id: &str,
+    caller: &str,
+) -> Result<MissedCallResult> {
     let caller = crate::phone::normalize(caller).unwrap_or_else(|| caller.to_string());
     let plan = crate::events::on_missed_call(&cs.svc, tenant_id, &caller).await?;
     let t = cs.svc.tenant(tenant_id).await?;
@@ -107,8 +155,19 @@ pub async fn on_missed_call(cs: &CampaignServices, tenant_id: &str, caller: &str
     if plan.line.is_some() {
         runner::spend(cs, &base, Action::LeadLookup, 1, "lead_lookup", None).await?;
     }
-    runner::event(cs, &base, kinds::MISSED_CALL, Some(plan.reason.into()), 0, 0).await?;
-    let mut out = MissedCallResult { plan, campaign_run: None };
+    runner::event(
+        cs,
+        &base,
+        kinds::MISSED_CALL,
+        Some(plan.reason.into()),
+        0,
+        0,
+    )
+    .await?;
+    let mut out = MissedCallResult {
+        plan,
+        campaign_run: None,
+    };
     if !out.plan.text_back || !cs.on(Feature::CampaignFlows, tenant_id).await? {
         return Ok(out);
     }
@@ -124,10 +183,19 @@ pub async fn on_missed_call(cs: &CampaignServices, tenant_id: &str, caller: &str
 
 /// Inbound texts. STOP / START / HELP always first; then a run waiting for this person's reply;
 /// then a time offer; then an inbound-text campaign; then the existing modules.
-pub async fn on_inbound_sms(cs: &CampaignServices, to: &str, from: &str, text: &str) -> Result<Handled> {
+pub async fn on_inbound_sms(
+    cs: &CampaignServices,
+    to: &str,
+    from: &str,
+    text: &str,
+) -> Result<Handled> {
     let to = crate::phone::normalize(to).unwrap_or_default();
-    let Some(from) = crate::phone::normalize(from) else { return Ok(Handled::No) };
-    let Some(t) = cs.svc.store.tenant_by_number(&to).await? else { return Ok(Handled::No) };
+    let Some(from) = crate::phone::normalize(from) else {
+        return Ok(Handled::No);
+    };
+    let Some(t) = cs.svc.store.tenant_by_number(&to).await? else {
+        return Ok(Handled::No);
+    };
     match consent::handle_keywords(&cs.svc, &t, &from, text).await? {
         consent::Keyword::OptedOut => {
             if let Some(mut run) = cs.store.active_run(&t.id, &from).await? {
@@ -138,13 +206,49 @@ pub async fn on_inbound_sms(cs: &CampaignServices, to: &str, from: &str, text: &
         consent::Keyword::None => {}
         _ => return Ok(Handled::Yes),
     }
-    if cs.svc.store.is_suppressed(&t.id, &from, crate::types::Channel::Sms).await? {
+    if cs
+        .svc
+        .store
+        .is_suppressed(&t.id, &from, crate::types::Channel::Sms)
+        .await?
+    {
         return Ok(Handled::Yes);
     }
     let flows_on = cs.on(Feature::CampaignFlows, &t.id).await?;
-    let active = if flows_on { cs.store.active_run(&t.id, &from).await? } else { None };
+    // A lead closed as not interested who texts again is a lead again (STOP was handled above).
+    if flows_on && cs.store.is_closed(&t.id, &from).await? {
+        cs.store.reopen_lead(&t.id, &from).await?;
+        let now = cs.svc.clock.now();
+        let run = cs
+            .store
+            .latest_run(&t.id, &from, now - Duration::days(365))
+            .await?
+            .unwrap_or_else(|| stub_run(&t.id, &from, now));
+        runner::event(
+            cs,
+            &run,
+            kinds::REOPENED,
+            Some(text.chars().take(160).collect()),
+            0,
+            0,
+        )
+        .await?;
+        digest::alert_reopened(cs, &t, &from).await?;
+    }
+    let active = if flows_on {
+        cs.store.active_run(&t.id, &from).await?
+    } else {
+        None
+    };
     // A reply to times we offered ("2") books before anything else reads it.
-    if cs.svc.store.get_thread(&t.id, &from).await?.map(|s| s.kind == "booking_offer").unwrap_or(false) {
+    if cs
+        .svc
+        .store
+        .get_thread(&t.id, &from)
+        .await?
+        .map(|s| s.kind == "booking_offer")
+        .unwrap_or(false)
+    {
         match thread_booking::handle(&cs.svc, &t, &from, text).await? {
             thread_booking::Outcome::Booked(b) => {
                 record_booking(cs, &t.id, &from, Some(&b.id)).await?;
@@ -159,14 +263,21 @@ pub async fn on_inbound_sms(cs: &CampaignServices, to: &str, from: &str, text: &
             return Ok(Handled::Yes);
         }
     }
-    if flows_on
-        && !kill_on(cs, &t.id).await?
-        && cs.store.active_run(&t.id, &from).await?.is_none()
+    if flows_on && !kill_on(cs, &t.id).await? && cs.store.active_run(&t.id, &from).await?.is_none()
     {
         if let Some(pick) = schedule::pick(cs, &t, &to, &from).await? {
             if pick.campaign.flow.trigger == Trigger::InboundText {
-                let mut run = runner::start(cs, &t, pick, &from, Trigger::InboundText, None).await?;
-                runner::spend(cs, &run, Action::SmsReceived, usage::segments(text), kinds::SMS_RECEIVED, None).await?;
+                let mut run =
+                    runner::start(cs, &t, pick, &from, Trigger::InboundText, None).await?;
+                runner::spend(
+                    cs,
+                    &run,
+                    Action::SmsReceived,
+                    usage::segments(text),
+                    kinds::SMS_RECEIVED,
+                    None,
+                )
+                .await?;
                 run.vars.insert("_replied".into(), "1".into());
                 runner::event(cs, &run, kinds::REPLIED, Some("texted first".into()), 0, 0).await?;
                 cs.store.save_run(&run).await?;
@@ -180,8 +291,17 @@ pub async fn on_inbound_sms(cs: &CampaignServices, to: &str, from: &str, text: &
 
 /// Credits a booking to the person's latest campaign run (last 14 days). Called for bookings made
 /// by text here; call it from CoreSwift's booking webhook for bookings made through the link.
-pub async fn record_booking(cs: &CampaignServices, tenant_id: &str, phone: &str, booking_id: Option<&str>) -> Result<()> {
+pub async fn record_booking(
+    cs: &CampaignServices,
+    tenant_id: &str,
+    phone: &str,
+    booking_id: Option<&str>,
+) -> Result<()> {
     let now = cs.svc.clock.now();
-    let run = cs.store.latest_run(tenant_id, phone, now - Duration::days(14)).await?.unwrap_or_else(|| stub_run(tenant_id, phone, now));
+    let run = cs
+        .store
+        .latest_run(tenant_id, phone, now - Duration::days(14))
+        .await?
+        .unwrap_or_else(|| stub_run(tenant_id, phone, now));
     runner::event(cs, &run, kinds::BOOKED, booking_id.map(String::from), 0, 0).await
 }

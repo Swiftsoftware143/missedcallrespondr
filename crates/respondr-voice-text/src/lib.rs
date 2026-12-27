@@ -27,6 +27,7 @@ pub mod gate;
 pub mod hub;
 pub mod phone;
 pub mod plans;
+pub mod portal;
 pub mod routes;
 pub mod services;
 pub mod store;

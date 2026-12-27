@@ -47,10 +47,23 @@ impl Offer {
             msg.push_str(&format!("\n{}) {}", i + 1, s.label));
         }
         if !self.slots.is_empty() {
-            msg.push_str(&format!("\nReply {} to book.", (1..=self.slots.len()).map(|n| n.to_string()).collect::<Vec<_>>().join(", ")));
+            msg.push_str(&format!(
+                "\nReply {} to book.",
+                (1..=self.slots.len())
+                    .map(|n| n.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
         }
         if let Some(l) = &self.link {
-            msg.push_str(&format!("\n{} {l}", if self.slots.is_empty() { "Pick a time here:" } else { "Or pick any time here:" }));
+            msg.push_str(&format!(
+                "\n{} {l}",
+                if self.slots.is_empty() {
+                    "Pick a time here:"
+                } else {
+                    "Or pick any time here:"
+                }
+            ));
         }
         msg
     }
@@ -63,32 +76,68 @@ pub fn booking_hours(tenant: &Tenant) -> Vec<TimeWindow> {
 
 fn allowed(svc: &Services, tenant: &Tenant, s: &Slot, hours: &[TimeWindow]) -> bool {
     let now = svc.clock.now();
-    if s.starts_at < now + Duration::minutes(svc.cfg.booking_min_notice_mins) || s.starts_at > now + Duration::days(svc.cfg.booking_days_ahead) {
+    if s.starts_at < now + Duration::minutes(svc.cfg.booking_min_notice_mins)
+        || s.starts_at > now + Duration::days(svc.cfg.booking_days_ahead)
+    {
         return false;
     }
     if hours.is_empty() {
         return true;
     }
-    let tz: chrono_tz::Tz = tenant.timezone.parse().unwrap_or(chrono_tz::America::New_York);
+    let tz: chrono_tz::Tz = tenant
+        .timezone
+        .parse()
+        .unwrap_or(chrono_tz::America::New_York);
     let local = s.starts_at.with_timezone(&tz);
     let wd = local.weekday().num_days_from_monday() as u8;
-    hours.iter().any(|w| w.contains(wd, local.hour() * 60 + local.minute()))
+    hours
+        .iter()
+        .any(|w| w.contains(wd, local.hour() * 60 + local.minute()))
 }
 
 /// Open times to offer (at most `limit`), read from the CoreSwift calendar now.
 pub async fn offer(svc: &Services, tenant: &Tenant, phone: &str, limit: usize) -> Offer {
-    let link = svc.coreswift.booking_link(&tenant.id, phone).await.ok().flatten();
+    let link = svc
+        .coreswift
+        .booking_link(&tenant.id, phone)
+        .await
+        .ok()
+        .flatten();
     let hours = booking_hours(tenant);
-    match svc.coreswift.open_slots(&tenant.id, (limit * 4).max(8)).await {
+    match svc
+        .coreswift
+        .open_slots(&tenant.id, (limit * 4).max(8))
+        .await
+    {
         Ok(all) => {
-            let slots: Vec<Slot> = all.into_iter().filter(|s| allowed(svc, tenant, s, &hours)).take(limit).collect();
-            let source = if slots.is_empty() && link.is_none() { Source::Nothing } else { Source::Calendar };
-            Offer { slots, link, source }
+            let slots: Vec<Slot> = all
+                .into_iter()
+                .filter(|s| allowed(svc, tenant, s, &hours))
+                .take(limit)
+                .collect();
+            let source = if slots.is_empty() && link.is_none() {
+                Source::Nothing
+            } else {
+                Source::Calendar
+            };
+            Offer {
+                slots,
+                link,
+                source,
+            }
         }
         Err(e) => {
             tracing::warn!(error = %e, tenant = %tenant.id, "CoreSwift calendar unreachable; offering the link");
-            let source = if link.is_some() { Source::LinkOnly } else { Source::Nothing };
-            Offer { slots: vec![], link, source }
+            let source = if link.is_some() {
+                Source::LinkOnly
+            } else {
+                Source::Nothing
+            };
+            Offer {
+                slots: vec![],
+                link,
+                source,
+            }
         }
     }
 }
@@ -97,18 +146,41 @@ pub async fn offer(svc: &Services, tenant: &Tenant, phone: &str, limit: usize) -
 pub enum Booked {
     Booked(Booking),
     /// The time filled before the person picked it. `fresh` holds new times.
-    Taken { fresh: Offer },
+    Taken {
+        fresh: Offer,
+    },
     /// CoreSwift couldn't be reached or refused; `link` is the fallback.
-    Failed { link: Option<String> },
+    Failed {
+        link: Option<String>,
+    },
 }
 
 /// Re-checks that the time is still open on the calendar, then books it.
-pub async fn book(svc: &Services, tenant: &Tenant, slot: &Slot, phone: &str, name: Option<&str>, note: &str) -> Booked {
-    let link = || async { svc.coreswift.booking_link(&tenant.id, phone).await.ok().flatten() };
+pub async fn book(
+    svc: &Services,
+    tenant: &Tenant,
+    slot: &Slot,
+    phone: &str,
+    name: Option<&str>,
+    note: &str,
+) -> Booked {
+    let link = || async {
+        svc.coreswift
+            .booking_link(&tenant.id, phone)
+            .await
+            .ok()
+            .flatten()
+    };
     match svc.coreswift.open_slots(&tenant.id, 50).await {
         Ok(now_open) => {
-            if !now_open.iter().any(|s| s.id == slot.id && s.starts_at == slot.starts_at) || !allowed(svc, tenant, slot, &booking_hours(tenant)) {
-                return Booked::Taken { fresh: offer(svc, tenant, phone, 3).await };
+            if !now_open
+                .iter()
+                .any(|s| s.id == slot.id && s.starts_at == slot.starts_at)
+                || !allowed(svc, tenant, slot, &booking_hours(tenant))
+            {
+                return Booked::Taken {
+                    fresh: offer(svc, tenant, phone, 3).await,
+                };
             }
         }
         Err(e) => {
@@ -116,7 +188,11 @@ pub async fn book(svc: &Services, tenant: &Tenant, slot: &Slot, phone: &str, nam
             return Booked::Failed { link: link().await };
         }
     }
-    match svc.coreswift.book(&tenant.id, &slot.id, phone, name, note).await {
+    match svc
+        .coreswift
+        .book(&tenant.id, &slot.id, phone, name, note)
+        .await
+    {
         Ok(b) => Booked::Booked(b),
         Err(e) => {
             tracing::warn!(error = %e, "CoreSwift booking failed");
@@ -138,9 +214,13 @@ mod tests {
         assert_eq!(o.slots.len(), 3);
         // Only mornings: the mock calendar's times are 9am, 11am, 1pm... Eastern on Jan 6.
         let mut t = k.tenant.clone();
-        t.knowledge["booking_hours"] = serde_json::json!([{"days": [], "start_min": 540, "end_min": 720}]);
+        t.knowledge["booking_hours"] =
+            serde_json::json!([{"days": [], "start_min": 540, "end_min": 720}]);
         let o = offer(&k.svc, &t, CALLER, 3).await;
-        assert_eq!(o.slots.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["slot-1", "slot-2"]);
+        assert_eq!(
+            o.slots.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["slot-1", "slot-2"]
+        );
     }
 
     #[tokio::test]
@@ -156,13 +236,36 @@ mod tests {
         let k = kit().await;
         let o = offer(&k.svc, &k.tenant, CALLER, 3).await;
         k.cs.taken.lock().unwrap().push("slot-1".into());
-        assert!(matches!(book(&k.svc, &k.tenant, &o.slots[0], CALLER, None, "t").await, Booked::Taken { .. }));
+        assert!(matches!(
+            book(&k.svc, &k.tenant, &o.slots[0], CALLER, None, "t").await,
+            Booked::Taken { .. }
+        ));
         assert!(k.cs.booked.lock().unwrap().is_empty());
-        assert!(matches!(book(&k.svc, &k.tenant, &o.slots[1], CALLER, None, "t").await, Booked::Booked(_)));
+        assert!(matches!(
+            book(&k.svc, &k.tenant, &o.slots[1], CALLER, None, "t").await,
+            Booked::Booked(_)
+        ));
         *k.cs.down.lock().unwrap() = true;
         let o = offer(&k.svc, &k.tenant, CALLER, 3).await;
         assert_eq!(o.source, Source::LinkOnly);
-        assert!(o.as_text("Pick a time:").contains("https://book.example.com/acme"));
-        assert!(matches!(book(&k.svc, &k.tenant, &o.slots.first().cloned().unwrap_or_else(|| Slot { id: "slot-3".into(), starts_at: k.svc.clock.now(), label: "x".into() }), CALLER, None, "t").await, Booked::Failed { link: Some(_) }));
+        assert!(o
+            .as_text("Pick a time:")
+            .contains("https://book.example.com/acme"));
+        assert!(matches!(
+            book(
+                &k.svc,
+                &k.tenant,
+                &o.slots.first().cloned().unwrap_or_else(|| Slot {
+                    id: "slot-3".into(),
+                    starts_at: k.svc.clock.now(),
+                    label: "x".into()
+                }),
+                CALLER,
+                None,
+                "t"
+            )
+            .await,
+            Booked::Failed { link: Some(_) }
+        ));
     }
 }

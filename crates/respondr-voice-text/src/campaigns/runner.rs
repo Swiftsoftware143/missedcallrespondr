@@ -7,15 +7,17 @@
 //! replies; the first text after their call is the text-back; anything else is unprompted and
 //! needs consent. Before a step that costs credits the client's wallet is asked first.
 
-use super::flow::{Flow, NodeKind, Trigger, render};
-use super::usage::{Action, segments, started_minutes};
+use super::flow::{render, Flow, NodeKind, Trigger};
+use super::usage::{segments, started_minutes, Action};
 use super::*;
-use crate::features::{consent::STOP_WORDS, keyword, outbound_caller, receptionist, thread_booking};
+use crate::features::{
+    consent::STOP_WORDS, keyword, outbound_caller, receptionist, thread_booking,
+};
 use crate::gate::{self, BlockReason, Messenger, Sent};
 use crate::types::{SendKind, Tenant};
 use crate::{Error, Feature, Result};
 use chrono::{Datelike, Duration, Timelike};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 /// Most steps one event may move a run, so a loop drawn by mistake can't run away.
 const MAX_STEPS: usize = 40;
@@ -27,10 +29,20 @@ enum Step {
 }
 
 fn waiting_call() -> Waiting {
-    Waiting { kind: WaitKind::Call, until: None }
+    Waiting {
+        kind: WaitKind::Call,
+        until: None,
+    }
 }
 
-pub(crate) async fn event(cs: &CampaignServices, run: &Run, kind: &str, detail: Option<String>, credits: u32, units: u32) -> Result<()> {
+pub(crate) async fn event(
+    cs: &CampaignServices,
+    run: &Run,
+    kind: &str,
+    detail: Option<String>,
+    credits: u32,
+    units: u32,
+) -> Result<()> {
     cs.store
         .add_event(&Event {
             id: new_id(),
@@ -51,8 +63,19 @@ pub(crate) async fn event(cs: &CampaignServices, run: &Run, kind: &str, detail: 
 }
 
 /// Charges the wallet and records the event. Returns the credits charged.
-pub(crate) async fn spend(cs: &CampaignServices, run: &Run, a: Action, units: u32, kind: &str, detail: Option<String>) -> Result<u32> {
-    let credits = if units == 0 { 0 } else { cs.costs.cost(a, units) };
+pub(crate) async fn spend(
+    cs: &CampaignServices,
+    run: &Run,
+    a: Action,
+    units: u32,
+    kind: &str,
+    detail: Option<String>,
+) -> Result<u32> {
+    let credits = if units == 0 {
+        0
+    } else {
+        cs.costs.cost(a, units)
+    };
     if credits > 0 {
         cs.meter.charge(&run.tenant_id, a, units, credits).await?;
     }
@@ -61,13 +84,29 @@ pub(crate) async fn spend(cs: &CampaignServices, run: &Run, a: Action, units: u3
 }
 
 /// Starts a run. For an inbound call the call is answered here and the flow starts on `call.answered`.
-pub async fn start(cs: &CampaignServices, tenant: &Tenant, pick: schedule::Pick, phone: &str, trigger: Trigger, call_control_id: Option<String>) -> Result<Run> {
+pub async fn start(
+    cs: &CampaignServices,
+    tenant: &Tenant,
+    pick: schedule::Pick,
+    phone: &str,
+    trigger: Trigger,
+    call_control_id: Option<String>,
+) -> Result<Run> {
     let now = cs.svc.clock.now();
     let flow = &pick.campaign.flow;
-    let start = flow.start().ok_or_else(|| Error::Invalid("campaign has no Start step".into()))?;
+    let start = flow
+        .start()
+        .ok_or_else(|| Error::Invalid("campaign has no Start step".into()))?;
     let mut vars = vars_for(tenant, &pick.campaign);
-    if let Ok(Some(name)) = cs.svc.store.leads_for_tenant(&tenant.id).await.map(|l| l.into_iter().find(|x| x.phone == phone).and_then(|x| x.name)) {
-        vars.insert("caller_first_name".into(), name.split_whitespace().next().unwrap_or("").to_string());
+    if let Ok(Some(name)) = cs.svc.store.leads_for_tenant(&tenant.id).await.map(|l| {
+        l.into_iter()
+            .find(|x| x.phone == phone)
+            .and_then(|x| x.name)
+    }) {
+        vars.insert(
+            "caller_first_name".into(),
+            name.split_whitespace().next().unwrap_or("").to_string(),
+        );
     }
     let mut run = Run {
         id: new_id(),
@@ -84,16 +123,35 @@ pub async fn start(cs: &CampaignServices, tenant: &Tenant, pick: schedule::Pick,
         call_live: false,
         call_answered_at: None,
         texts_sent: 0,
-        last_inbound_at: if trigger == Trigger::InboundText { Some(now) } else { None },
+        last_inbound_at: if trigger == Trigger::InboundText {
+            Some(now)
+        } else {
+            None
+        },
         vars,
         status: RunStatus::Active,
         started_at: now,
         updated_at: now,
     };
-    event(cs, &run, kinds::ENTERED, Some(trigger.as_str().into()), 0, 0).await?;
+    event(
+        cs,
+        &run,
+        kinds::ENTERED,
+        Some(trigger.as_str().into()),
+        0,
+        0,
+    )
+    .await?;
     if trigger == Trigger::InboundCall {
-        let cc = call_control_id.ok_or_else(|| Error::Invalid("an inbound call needs its call_control_id".into()))?;
-        gate::call_action(&cs.svc, &cc, "answer", json!({"client_state": base64_state(&run.id)})).await?;
+        let cc = call_control_id
+            .ok_or_else(|| Error::Invalid("an inbound call needs its call_control_id".into()))?;
+        gate::call_action(
+            &cs.svc,
+            &cc,
+            "answer",
+            json!({"client_state": base64_state(&run.id)}),
+        )
+        .await?;
         run.waiting = Some(waiting_call());
         run.vars.insert("_await".into(), "answered".into());
         cs.store.save_run(&run).await?;
@@ -110,7 +168,13 @@ fn base64_state(run_id: &str) -> String {
 }
 
 /// Moves the run out of its current step through `port`, then on until something waits.
-pub async fn advance(cs: &CampaignServices, tenant: &Tenant, flow: &Flow, run: &mut Run, port: &str) -> Result<()> {
+pub async fn advance(
+    cs: &CampaignServices,
+    tenant: &Tenant,
+    flow: &Flow,
+    run: &mut Run,
+    port: &str,
+) -> Result<()> {
     run.waiting = None;
     run.vars.remove("_await");
     let mut port = port.to_string();
@@ -151,9 +215,15 @@ pub async fn stop(cs: &CampaignServices, run: &mut Run, why: &str) -> Result<()>
 }
 
 fn send_kind(run: &Run, now: DateTime<Utc>) -> SendKind {
-    if run.last_inbound_at.map(|t| now - t < Duration::hours(24)).unwrap_or(false) {
+    if run
+        .last_inbound_at
+        .map(|t| now - t < Duration::hours(24))
+        .unwrap_or(false)
+    {
         SendKind::Reply
-    } else if run.texts_sent == 0 && matches!(run.trigger, Trigger::InboundCall | Trigger::MissedCall) {
+    } else if run.texts_sent == 0
+        && matches!(run.trigger, Trigger::InboundCall | Trigger::MissedCall)
+    {
         SendKind::TextBack
     } else {
         SendKind::Unprompted
@@ -165,30 +235,78 @@ async fn text(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, body: &str)
     let now = cs.svc.clock.now();
     let kind = send_kind(run, now);
     if kind == SendKind::Unprompted && cs.store.is_closed(&tenant.id, &run.phone).await? {
-        event(cs, run, kinds::SMS_BLOCKED, Some("lead closed".into()), 0, 0).await?;
+        event(
+            cs,
+            run,
+            kinds::SMS_BLOCKED,
+            Some("lead closed".into()),
+            0,
+            0,
+        )
+        .await?;
         return Ok(true);
     }
     // The gate adds the opt-out line to text-backs and unprompted texts; count it.
-    let segs = if matches!(kind, SendKind::TextBack | SendKind::Unprompted) && !body.to_uppercase().contains("STOP") { segments(&format!("{body} Reply STOP to opt out.")) } else { segments(body) };
+    let segs = if matches!(kind, SendKind::TextBack | SendKind::Unprompted)
+        && !body.to_uppercase().contains("STOP")
+    {
+        segments(&format!("{body} Reply STOP to opt out."))
+    } else {
+        segments(body)
+    };
     let cost = cs.costs.cost(Action::SmsSent, segs);
-    if !cs.meter.can_spend(&tenant.id, Action::SmsSent, cost).await? {
-        event(cs, run, kinds::SMS_BLOCKED, Some("out of credits".into()), 0, 0).await?;
+    if !cs
+        .meter
+        .can_spend(&tenant.id, Action::SmsSent, cost)
+        .await?
+    {
+        event(
+            cs,
+            run,
+            kinds::SMS_BLOCKED,
+            Some("out of credits".into()),
+            0,
+            0,
+        )
+        .await?;
         return Ok(true);
     }
-    match Messenger::new(&cs.svc).send(tenant, &run.phone, body, kind).await {
+    match Messenger::new(&cs.svc)
+        .send(tenant, &run.phone, body, kind)
+        .await
+    {
         Ok(Sent::Sent(_)) => {
             run.texts_sent += 1;
-            spend(cs, run, Action::SmsSent, segs, kinds::SMS_SENT, Some(kind.as_str().into())).await?;
+            spend(
+                cs,
+                run,
+                Action::SmsSent,
+                segs,
+                kinds::SMS_SENT,
+                Some(kind.as_str().into()),
+            )
+            .await?;
             Ok(true)
         }
         Ok(Sent::Deferred { until, .. }) => {
             run.texts_sent += 1;
-            event(cs, run, kinds::SMS_HELD, Some(format!("quiet hours until {}", until.to_rfc3339())), 0, segs).await?;
+            event(
+                cs,
+                run,
+                kinds::SMS_HELD,
+                Some(format!("quiet hours until {}", until.to_rfc3339())),
+                0,
+                segs,
+            )
+            .await?;
             Ok(true)
         }
         Err(Error::Blocked(r)) => {
             event(cs, run, kinds::SMS_BLOCKED, Some(r.to_string()), 0, 0).await?;
-            Ok(!matches!(r, BlockReason::OptedOut | BlockReason::KillSwitch))
+            Ok(!matches!(
+                r,
+                BlockReason::OptedOut | BlockReason::KillSwitch
+            ))
         }
         Err(e) => Err(e),
     }
@@ -197,33 +315,63 @@ async fn text(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, body: &str)
 async fn staff(cs: &CampaignServices, tenant: &Tenant, run: &Run, msg: &str) -> Result<()> {
     if let Some(owner) = tenant.owner_phone.clone() {
         let body = format!("{msg} Lead: {}.", run.phone);
-        if let Err(e) = Messenger::new(&cs.svc).send(tenant, &owner, &body, SendKind::StaffAlert).await {
+        if let Err(e) = Messenger::new(&cs.svc)
+            .send(tenant, &owner, &body, SendKind::StaffAlert)
+            .await
+        {
             tracing::warn!(error = %e, "owner alert not sent");
         }
     }
     Ok(())
 }
 
-async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &NodeKind) -> Result<Step> {
+async fn execute(
+    cs: &CampaignServices,
+    tenant: &Tenant,
+    run: &mut Run,
+    kind: &NodeKind,
+) -> Result<Step> {
     let now = cs.svc.clock.now();
     let r = |t: &str, run: &Run| render(t, &run.vars);
     let cc = run.call_control_id.clone().unwrap_or_default();
     if let Some(f) = kind.needs_feature() {
         if !cs.on(f, &tenant.id).await? {
             // An add-on step whose add-on is off: skip it (first output), never fail the caller.
-            event(cs, run, "step_skipped", Some(format!("{} needs {}", kind.type_name(), f.as_str())), 0, 0).await?;
+            event(
+                cs,
+                run,
+                "step_skipped",
+                Some(format!("{} needs {}", kind.type_name(), f.as_str())),
+                0,
+                0,
+            )
+            .await?;
             return Ok(match kind {
                 NodeKind::Receptionist => Step::End,
                 NodeKind::OfferTimes { .. } | NodeKind::SendBookingLink { .. } => {
                     // Without booking in the thread, still give the link if there is one.
-                    if let Ok(Some(l)) = cs.svc.coreswift.booking_link(&tenant.id, &run.phone).await {
-                        if !text(cs, tenant, run, &format!("{}: you can pick a time here: {l}", tenant.business_name)).await? {
+                    if let Ok(Some(l)) = cs.svc.coreswift.booking_link(&tenant.id, &run.phone).await
+                    {
+                        if !text(
+                            cs,
+                            tenant,
+                            run,
+                            &format!("{}: you can pick a time here: {l}", tenant.business_name),
+                        )
+                        .await?
+                        {
                             return Ok(Step::End);
                         }
                     }
                     Step::Go("next".into())
                 }
-                other => Step::Go(other.ports().first().cloned().unwrap_or_else(|| "next".into())),
+                other => Step::Go(
+                    other
+                        .ports()
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "next".into()),
+                ),
             });
         }
     }
@@ -234,12 +382,19 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
                 return Ok(Step::Go("next".into()));
             }
             match audio_url.as_deref().filter(|u| !u.is_empty()) {
-                Some(u) => gate::call_action(&cs.svc, &cc, "playback_start", json!({"audio_url": u})).await?,
+                Some(u) => {
+                    gate::call_action(&cs.svc, &cc, "playback_start", json!({"audio_url": u}))
+                        .await?
+                }
                 None => gate::say(&cs.svc, &cc, &r(t, run)).await?,
             }
             Step::Wait(waiting_call(), "played")
         }
-        NodeKind::Menu { prompt, digits, timeout_secs } => {
+        NodeKind::Menu {
+            prompt,
+            digits,
+            timeout_secs,
+        } => {
             if !run.call_live {
                 return Ok(Step::Go("timeout".into()));
             }
@@ -265,7 +420,13 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
             }
             Step::Go("next".into())
         }
-        NodeKind::WaitForReply { wait_hours, .. } => Step::Wait(Waiting { kind: WaitKind::Reply, until: Some(now + Duration::hours(*wait_hours as i64)) }, "reply"),
+        NodeKind::WaitForReply { wait_hours, .. } => Step::Wait(
+            Waiting {
+                kind: WaitKind::Reply,
+                until: Some(now + Duration::hours(*wait_hours as i64)),
+            },
+            "reply",
+        ),
         NodeKind::SplitTest { test_key, routes } => {
             let key = format!("{}:{}", run.campaign_id, test_key);
             let w: Vec<u32> = routes.iter().map(|x| x.weight).collect();
@@ -280,24 +441,66 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
             Step::Go(port)
         }
         NodeKind::Schedule { branches } => {
-            let tz: chrono_tz::Tz = tenant.timezone.parse().unwrap_or(chrono_tz::America::New_York);
+            let tz: chrono_tz::Tz = tenant
+                .timezone
+                .parse()
+                .unwrap_or(chrono_tz::America::New_York);
             let l = now.with_timezone(&tz);
-            let (wd, m) = (l.weekday().num_days_from_monday() as u8, l.hour() * 60 + l.minute());
-            Step::Go(branches.iter().find(|b| b.window.contains(wd, m)).map(|b| b.port.clone()).unwrap_or_else(|| "otherwise".into()))
+            let (wd, m) = (
+                l.weekday().num_days_from_monday() as u8,
+                l.hour() * 60 + l.minute(),
+            );
+            Step::Go(
+                branches
+                    .iter()
+                    .find(|b| b.window.contains(wd, m))
+                    .map(|b| b.port.clone())
+                    .unwrap_or_else(|| "otherwise".into()),
+            )
         }
         NodeKind::OfferTimes { intro } => {
             let offer = crate::booking::offer(&cs.svc, tenant, &run.phone, 3).await;
             let segs = segments(&offer.as_text(intro));
             let cost = cs.costs.cost(Action::SmsSent, segs);
-            if !cs.meter.can_spend(&tenant.id, Action::SmsSent, cost).await? {
-                event(cs, run, kinds::SMS_BLOCKED, Some("out of credits".into()), 0, 0).await?;
+            if !cs
+                .meter
+                .can_spend(&tenant.id, Action::SmsSent, cost)
+                .await?
+            {
+                event(
+                    cs,
+                    run,
+                    kinds::SMS_BLOCKED,
+                    Some("out of credits".into()),
+                    0,
+                    0,
+                )
+                .await?;
                 return Ok(Step::Go("next".into()));
             }
-            match thread_booking::send_offer(&cs.svc, tenant, &run.phone, &offer, &r(intro, run)).await {
+            match thread_booking::send_offer(&cs.svc, tenant, &run.phone, &offer, &r(intro, run))
+                .await
+            {
                 Ok(Sent::Sent(_)) => {
                     run.texts_sent += 1;
-                    spend(cs, run, Action::SmsSent, segs, kinds::SMS_SENT, Some("times".into())).await?;
-                    event(cs, run, kinds::TIMES_OFFERED, Some(format!("{} times, {:?}", offer.slots.len(), offer.source)), 0, offer.slots.len() as u32).await?;
+                    spend(
+                        cs,
+                        run,
+                        Action::SmsSent,
+                        segs,
+                        kinds::SMS_SENT,
+                        Some("times".into()),
+                    )
+                    .await?;
+                    event(
+                        cs,
+                        run,
+                        kinds::TIMES_OFFERED,
+                        Some(format!("{} times, {:?}", offer.slots.len(), offer.source)),
+                        0,
+                        offer.slots.len() as u32,
+                    )
+                    .await?;
                 }
                 Ok(Sent::Deferred { .. }) => event(cs, run, kinds::SMS_HELD, None, 0, segs).await?,
                 Err(Error::Blocked(b)) => {
@@ -311,7 +514,13 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
             Step::Go("next".into())
         }
         NodeKind::SendBookingLink { text: t } => {
-            let link = cs.svc.coreswift.booking_link(&tenant.id, &run.phone).await.ok().flatten();
+            let link = cs
+                .svc
+                .coreswift
+                .booking_link(&tenant.id, &run.phone)
+                .await
+                .ok()
+                .flatten();
             if let Some(l) = link {
                 run.vars.insert("booking_link".into(), l);
             }
@@ -326,19 +535,40 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
             }
             let mut detail = "staff asked to call back".to_string();
             if cs.on(Feature::OutboundCaller, &tenant.id).await? {
-                match outbound_caller::schedule(&cs.svc, &tenant.id, &run.phone, "asked for a callback by text").await {
+                match outbound_caller::schedule(
+                    &cs.svc,
+                    &tenant.id,
+                    &run.phone,
+                    "asked for a callback by text",
+                )
+                .await
+                {
                     Ok(_) => detail = "automatic callback booked".into(),
                     Err(Error::Blocked(b)) => detail = format!("no automatic callback: {b}"),
                     Err(e) => return Err(e),
                 }
             }
-            staff(cs, tenant, run, &format!("Call back: a lead in {} asked for a call.", campaign_name(cs, run).await)).await?;
+            staff(
+                cs,
+                tenant,
+                run,
+                &format!(
+                    "Call back: a lead in {} asked for a call.",
+                    campaign_name(cs, run).await
+                ),
+            )
+            .await?;
             event(cs, run, kinds::CALLBACK_OFFERED, Some(detail), 0, 0).await?;
             Step::Go("next".into())
         }
         NodeKind::NotifyOwner { text: t } => {
             staff(cs, tenant, run, &r(t, run)).await?;
             event(cs, run, kinds::OWNER_NOTIFIED, None, 0, 0).await?;
+            Step::Go("next".into())
+        }
+        NodeKind::OwnerSummary { text: t } => {
+            // No text now: the line waits for the owner's daily summary (see `digest`).
+            event(cs, run, kinds::OWNER_SUMMARY, Some(r(t, run)), 0, 0).await?;
             Step::Go("next".into())
         }
         NodeKind::CloseLead { reason } => {
@@ -368,14 +598,25 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
                         spend(cs, run, Action::Transfer, 1, kinds::TRANSFERRED, None).await?;
                     }
                     None => {
-                        gate::say(&cs.svc, &cc, "Sorry, no one can take the call right now. We'll text you shortly.").await?;
+                        gate::say(
+                            &cs.svc,
+                            &cc,
+                            "Sorry, no one can take the call right now. We'll text you shortly.",
+                        )
+                        .await?;
                         gate::call_action(&cs.svc, &cc, "hangup", json!({})).await?;
                     }
                 }
             }
             Step::End
         }
-        NodeKind::Wait { minutes } => Step::Wait(Waiting { kind: WaitKind::Timer, until: Some(now + Duration::minutes(*minutes as i64)) }, "timer"),
+        NodeKind::Wait { minutes } => Step::Wait(
+            Waiting {
+                kind: WaitKind::Timer,
+                until: Some(now + Duration::minutes(*minutes as i64)),
+            },
+            "timer",
+        ),
         NodeKind::Hangup => {
             if run.call_live {
                 gate::call_action(&cs.svc, &cc, "hangup", json!({})).await?;
@@ -389,7 +630,13 @@ async fn execute(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, kind: &N
 }
 
 async fn campaign_name(cs: &CampaignServices, run: &Run) -> String {
-    cs.store.get_campaign(&run.campaign_id).await.ok().flatten().map(|c| c.name).unwrap_or_else(|| "a campaign".into())
+    cs.store
+        .get_campaign(&run.campaign_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|c| c.name)
+        .unwrap_or_else(|| "a campaign".into())
 }
 
 /// Bills the call's minutes once, when the flow is done with the call.
@@ -406,9 +653,16 @@ async fn charge_call_minutes(cs: &CampaignServices, run: &mut Run) -> Result<()>
 }
 
 /// A Telnyx call event for a call a run owns.
-pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &str, p: &Value) -> Result<()> {
+pub async fn on_call_event(
+    cs: &CampaignServices,
+    run: &mut Run,
+    event_type: &str,
+    p: &Value,
+) -> Result<()> {
     let tenant = cs.svc.tenant(&run.tenant_id).await?;
-    let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else { return finish(cs, run).await };
+    let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else {
+        return finish(cs, run).await;
+    };
     let awaiting = run.vars.get("_await").cloned().unwrap_or_default();
     let cc = run.call_control_id.clone().unwrap_or_default();
     match (event_type, awaiting.as_str()) {
@@ -418,9 +672,15 @@ pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &st
             event(cs, run, kinds::CALL_ANSWERED, None, 0, 0).await?;
             advance(cs, &tenant, &c.flow, run, "next").await
         }
-        ("call.speak.ended" | "call.playback.ended", "played") => advance(cs, &tenant, &c.flow, run, "next").await,
+        ("call.speak.ended" | "call.playback.ended", "played") => {
+            advance(cs, &tenant, &c.flow, run, "next").await
+        }
         ("call.speak.ended", "vm_prompt") => {
-            let max = run.vars.get("_vm_max").and_then(|v| v.parse::<u32>().ok()).unwrap_or(120);
+            let max = run
+                .vars
+                .get("_vm_max")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(120);
             gate::call_action(&cs.svc, &cc, "record_start", json!({"format": "mp3", "channels": "single", "play_beep": true, "max_length": max, "timeout_secs": 15})).await?;
             run.vars.insert("_await".into(), "vm_record".into());
             cs.store.save_run(run).await
@@ -428,8 +688,11 @@ pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &st
         ("call.gather.ended", "gather") => {
             let digits = p["digits"].as_str().unwrap_or("").to_string();
             let status = p["status"].as_str().unwrap_or("");
-            let Some(node) = c.flow.node(&run.node).cloned() else { return finish(cs, run).await };
-            let valid = matches!(&node.kind, NodeKind::Menu { digits: d, .. } if d.contains(&digits));
+            let Some(node) = c.flow.node(&run.node).cloned() else {
+                return finish(cs, run).await;
+            };
+            let valid =
+                matches!(&node.kind, NodeKind::Menu { digits: d, .. } if d.contains(&digits));
             let port = if valid {
                 "key"
             } else if digits.is_empty() || status == "call_hangup" {
@@ -447,20 +710,35 @@ pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &st
             }
         }
         ("call.recording.saved", "vm_record") => {
-            let url = p["recording_urls"]["mp3"].as_str().or(p["public_recording_urls"]["mp3"].as_str()).unwrap_or("").to_string();
-            let secs = p["recording_duration_millis"].as_i64().map(|ms| ms / 1000).unwrap_or_else(|| {
-                // call.recording.saved carries no duration: derive it from the two timestamps.
-                let t = |k: &str| p[k].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok());
-                match (t("recording_started_at"), t("recording_ended_at")) {
-                    (Some(a), Some(b)) => (b - a).num_seconds().max(0),
-                    _ => 0,
-                }
-            });
+            let url = p["recording_urls"]["mp3"]
+                .as_str()
+                .or(p["public_recording_urls"]["mp3"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let secs = p["recording_duration_millis"]
+                .as_i64()
+                .map(|ms| ms / 1000)
+                .unwrap_or_else(|| {
+                    // call.recording.saved carries no duration: derive it from the two timestamps.
+                    let t = |k: &str| {
+                        p[k].as_str()
+                            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    };
+                    match (t("recording_started_at"), t("recording_ended_at")) {
+                        (Some(a), Some(b)) => (b - a).num_seconds().max(0),
+                        _ => 0,
+                    }
+                });
             if !url.is_empty() {
                 run.vars.insert("voicemail_url".into(), url.clone());
                 event(cs, run, kinds::VOICEMAIL, Some(format!("{secs}s")), 0, 0).await?;
                 let note = format!("Voicemail from {} ({secs}s): {url}", run.phone);
-                if let Err(e) = cs.svc.coreswift.add_note(&tenant.id, &run.phone, &note).await {
+                if let Err(e) = cs
+                    .svc
+                    .coreswift
+                    .add_note(&tenant.id, &run.phone, &note)
+                    .await
+                {
                     tracing::warn!(error = %e, "voicemail note not saved to CoreSwift");
                 }
             }
@@ -474,14 +752,19 @@ pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &st
             match awaiting.as_str() {
                 // Telnyx still sends recording.saved after a hang-up; wait two minutes for it.
                 "vm_record" => {
-                    run.waiting = Some(Waiting { kind: WaitKind::Timer, until: Some(cs.svc.clock.now() + Duration::minutes(2)) });
+                    run.waiting = Some(Waiting {
+                        kind: WaitKind::Timer,
+                        until: Some(cs.svc.clock.now() + Duration::minutes(2)),
+                    });
                     cs.store.save_run(run).await
                 }
                 "gather" => {
                     event(cs, run, kinds::MENU_TIMEOUT, Some("hung up".into()), 0, 0).await?;
                     advance(cs, &tenant, &c.flow, run, "timeout").await
                 }
-                "played" | "vm_prompt" | "answered" => advance(cs, &tenant, &c.flow, run, "next").await,
+                "played" | "vm_prompt" | "answered" => {
+                    advance(cs, &tenant, &c.flow, run, "next").await
+                }
                 _ => cs.store.save_run(run).await,
             }
         }
@@ -493,7 +776,11 @@ pub async fn on_call_event(cs: &CampaignServices, run: &mut Run, event_type: &st
 pub fn classify(text: &str, yes: &[String], no: &[String]) -> &'static str {
     let w = keyword(text);
     let first = w.split_whitespace().next().unwrap_or("");
-    let hit = |list: &[String]| list.iter().map(|x| keyword(x)).any(|x| x == w || (!x.contains(' ') && x == first));
+    let hit = |list: &[String]| {
+        list.iter()
+            .map(|x| keyword(x))
+            .any(|x| x == w || (!x.contains(' ') && x == first))
+    };
     if hit(no) {
         "no" // checked first, so "no, yes later" is a no
     } else if hit(yes) {
@@ -504,25 +791,52 @@ pub fn classify(text: &str, yes: &[String], no: &[String]) -> &'static str {
 }
 
 /// A text from a person whose run is waiting for a reply. Returns true when the run took it.
-pub async fn on_reply(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, text: &str) -> Result<bool> {
+pub async fn on_reply(
+    cs: &CampaignServices,
+    tenant: &Tenant,
+    run: &mut Run,
+    text: &str,
+) -> Result<bool> {
     if STOP_WORDS.contains(&keyword(text).as_str()) {
         return Ok(false); // handled by consent before this is ever called
     }
     let now = cs.svc.clock.now();
-    let first_reply = run.last_inbound_at.is_none() || run.trigger == Trigger::InboundText && !run.vars.contains_key("_replied");
+    let first_reply = run.last_inbound_at.is_none()
+        || run.trigger == Trigger::InboundText && !run.vars.contains_key("_replied");
     run.last_inbound_at = Some(now);
-    spend(cs, run, Action::SmsReceived, segments(text), kinds::SMS_RECEIVED, None).await?;
+    spend(
+        cs,
+        run,
+        Action::SmsReceived,
+        segments(text),
+        kinds::SMS_RECEIVED,
+        None,
+    )
+    .await?;
     if first_reply {
         run.vars.insert("_replied".into(), "1".into());
         event(cs, run, kinds::REPLIED, None, 0, 0).await?;
     }
-    let waiting_reply = run.waiting.as_ref().map(|w| w.kind == WaitKind::Reply).unwrap_or(false);
+    let waiting_reply = run
+        .waiting
+        .as_ref()
+        .map(|w| w.kind == WaitKind::Reply)
+        .unwrap_or(false);
     if !waiting_reply {
         cs.store.save_run(run).await?;
         return Ok(false);
     }
-    let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else { return Ok(false) };
-    let Some(NodeKind::WaitForReply { yes_words, no_words, .. }) = c.flow.node(&run.node).map(|n| n.kind.clone()) else { return Ok(false) };
+    let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else {
+        return Ok(false);
+    };
+    let Some(NodeKind::WaitForReply {
+        yes_words,
+        no_words,
+        ..
+    }) = c.flow.node(&run.node).map(|n| n.kind.clone())
+    else {
+        return Ok(false);
+    };
     let port = classify(text, &yes_words, &no_words);
     let k = match port {
         "yes" => kinds::YES,
@@ -530,7 +844,7 @@ pub async fn on_reply(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, tex
         _ => kinds::NO_MATCH,
     };
     event(cs, run, k, Some(text.chars().take(160).collect()), 0, 0).await?;
-    if port == "yes" && cs.store.is_closed(&tenant.id, &run.phone).await? {
+    if cs.store.is_closed(&tenant.id, &run.phone).await? {
         cs.store.reopen_lead(&tenant.id, &run.phone).await?;
     }
     advance(cs, tenant, &c.flow, run, port).await?;
@@ -542,7 +856,9 @@ pub async fn tick(cs: &CampaignServices) -> Result<usize> {
     let now = cs.svc.clock.now();
     let mut n = 0;
     for mut run in cs.store.due_runs(now, 100).await? {
-        let Some(tenant) = cs.svc.store.get_tenant(&run.tenant_id).await? else { continue };
+        let Some(tenant) = cs.svc.store.get_tenant(&run.tenant_id).await? else {
+            continue;
+        };
         let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else {
             finish(cs, &mut run).await?;
             continue;

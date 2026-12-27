@@ -65,13 +65,35 @@ CoreSwift calendar.
 | Booking | `booking.rs` (+ receptionist, thread booking) | One path that reads the CoreSwift calendar, re-checks the time before booking, and falls back to the link. |
 | Usage meter | `campaigns/usage.rs` | Per-action credit costs from David's Dec 27 decision (1 credit = 1 text at $0.02, figures halved); segments and started minutes counted like Telnyx. |
 
-Defaults waiting on David: what YES and NO do (YES = thank them, text open times from the
-calendar, alert the owner; NO = ask what they need instead, alert the owner, stop automatic
-texts, lead stays open; option: close the lead on NO).
+YES: thank them, text open times from the calendar, alert the owner (as built). NO: changed in
+the third update below, from David's choice.
+
+## Third update (Dec 27): NO reply, agency plan, Agency settings, client portal
+
+**NO reply, as David chose ("Yes, set it up", Dec 27):** one friendly text ("No problem, thanks
+for letting us know. If anything changes, just reply here."), the lead closes as not
+interested, automatic texts stop, and it goes in the owner's daily summary instead of an
+instant alert. The lead stays on record and reopens by itself if they text back (the owner gets
+a text then). STOP stays separate. New step type "Add to daily summary" (`owner_summary`),
+new `campaigns/digest.rs`. All templates updated; no more "to confirm" lines.
+
+**Agency plan and portal** (`src/portal/`, switch `agency_portal`, paid Agency plan only):
+
+| Item | Notes |
+|---|---|
+| Client dashboard on the agency's domain | Analytics only, the agency's brand, no product name anywhere clients can see (pages, emails, PDF, CSV, cookies). Range picker, tiles with change vs the period before, day chart with table view, campaigns, missed calls by hour. |
+| Downloads | PDF and CSV by date range (up to 400 days), and a monthly emailed report on the agency's chosen day. |
+| Custom domain | Only Agency plan accounts. Self-serve DNS steps (TXT + CNAME), Check now, automatic HTTPS (on-demand TLS ask endpoint). Domain count by tier. |
+| Agency settings tab | Branding (name, logo, favicon, three colors, live preview, contrast check), Domain, Clients (add, pause, remove, monthly credit cap, usage, per-client PDF/CSV), Client logins, Team (owner, manager, read-only), Reports (which metrics clients see, report day), Alerts, Credits (balance, packs), Activity log. |
+| Sign-in | Emailed one-time link (15 minutes, used once, stored hashed), 30-day session, rate limited, no account guessing. |
+| Limits | Tiers as approved: 25 / 50 / 100 clients, 1 / 3 / 10 domains; hard caps with an upgrade message; super-admin override with a reason, logged. Prices and fees stay in billing. |
+
+8 new tables in migration `20261227000003_respondr_portal.sql` (SQLite and Postgres).
+Screens: `ui/agency-settings.js`, `ui/portal-app.js`, `ui/agency-preview.html`.
 
 ## Tested
 
-86 offline unit tests (53 before, 33 new: every built-in template validates, his flow end to
+103 offline unit tests after the third update (17 new: the NO reply, daily summary, reopen on text-back, STOP after NO, and 14 for the portal: plan gate, domains, limits and override, roles, branding checks, sign-in links, metrics shown, downloads, monthly report, credit cap, pause, pages end to end, no product name). Before that, 86 (53 before, 33 new: every built-in template validates, his flow end to
 end for press 1, no key, YES with booking, NO, unclear replies, STOP, hang-ups, switching by
 day and manual toggle, split tests, kill switch, no credits, switches off, add-on steps
 skipped, consent on follow-ups, the API with sign-in checks, downloads, receptionist minutes).

@@ -66,12 +66,30 @@ pub struct SplitResult {
 
 /// Results from events. Works for number-level tests (arm = campaign) and in-flow tests
 /// (`split_test_id` = the node's test_key, arm = route).
-pub fn results(test_id: &str, name: &str, goal: Goal, min_sample: u32, arm_keys: &[(String, Option<String>)], events: &[Event]) -> SplitResult {
+pub fn results(
+    test_id: &str,
+    name: &str,
+    goal: Goal,
+    min_sample: u32,
+    arm_keys: &[(String, Option<String>)],
+    events: &[Event],
+) -> SplitResult {
     use std::collections::{HashMap, HashSet};
-    type Sets<'a> = (HashSet<&'a str>, HashSet<&'a str>, HashSet<&'a str>, HashSet<&'a str>, u32);
+    type Sets<'a> = (
+        HashSet<&'a str>,
+        HashSet<&'a str>,
+        HashSet<&'a str>,
+        HashSet<&'a str>,
+        u32,
+    );
     let mut by: HashMap<&str, Sets> = HashMap::new();
-    for e in events.iter().filter(|e| e.split_test_id.as_deref() == Some(test_id)) {
-        let Some(arm) = e.arm.as_deref() else { continue };
+    for e in events
+        .iter()
+        .filter(|e| e.split_test_id.as_deref() == Some(test_id))
+    {
+        let Some(arm) = e.arm.as_deref() else {
+            continue;
+        };
         let x = by.entry(arm).or_default();
         let who = e.run_id.as_deref().unwrap_or(&e.phone);
         match e.kind.as_str() {
@@ -94,17 +112,42 @@ pub fn results(test_id: &str, name: &str, goal: Goal, min_sample: u32, arm_keys:
     let arms: Vec<ArmResult> = arm_keys
         .iter()
         .map(|(k, cid)| {
-            let (p, r, y, b, c) = by.get(k.as_str()).map(|x| (x.0.len() as u32, x.1.len() as u32, x.2.len() as u32, x.3.len() as u32, x.4)).unwrap_or_default();
+            let (p, r, y, b, c) = by
+                .get(k.as_str())
+                .map(|x| {
+                    (
+                        x.0.len() as u32,
+                        x.1.len() as u32,
+                        x.2.len() as u32,
+                        x.3.len() as u32,
+                        x.4,
+                    )
+                })
+                .unwrap_or_default();
             let conv = match goal {
                 Goal::Replied => r,
                 Goal::Yes => y,
                 Goal::Booked => b,
             };
-            ArmResult { key: k.clone(), campaign_id: cid.clone(), people: p, replied: r, yes: y, booked: b, conversions: conv, rate: if p == 0 { 0.0 } else { conv as f64 / p as f64 }, credits: c }
+            ArmResult {
+                key: k.clone(),
+                campaign_id: cid.clone(),
+                people: p,
+                replied: r,
+                yes: y,
+                booked: b,
+                conversions: conv,
+                rate: if p == 0 { 0.0 } else { conv as f64 / p as f64 },
+                credits: c,
+            }
         })
         .collect();
     let mut sorted: Vec<&ArmResult> = arms.iter().collect();
-    sorted.sort_by(|a, b| b.rate.partial_cmp(&a.rate).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| {
+        b.rate
+            .partial_cmp(&a.rate)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let (mut winner, mut confidence) = (None, None);
     let verdict;
     if sorted.len() >= 2 && sorted[0].people > 0 && sorted[1].people > 0 {
@@ -113,18 +156,41 @@ pub fn results(test_id: &str, name: &str, goal: Goal, min_sample: u32, arm_keys:
         confidence = Some(1.0 - p);
         let enough = arms.iter().all(|x| x.people >= min_sample);
         if !enough {
-            let need = arms.iter().map(|x| min_sample.saturating_sub(x.people)).max().unwrap_or(0);
+            let need = arms
+                .iter()
+                .map(|x| min_sample.saturating_sub(x.people))
+                .max()
+                .unwrap_or(0);
             verdict = format!("Not enough data yet: about {need} more people per arm before a winner can be called.");
         } else if p < 0.05 {
             winner = Some(a.key.clone());
-            verdict = format!("{} wins: {:.0}% vs {:.0}%, {:.0}% sure.", a.key.to_uppercase(), a.rate * 100.0, b.rate * 100.0, (1.0 - p) * 100.0);
+            verdict = format!(
+                "{} wins: {:.0}% vs {:.0}%, {:.0}% sure.",
+                a.key.to_uppercase(),
+                a.rate * 100.0,
+                b.rate * 100.0,
+                (1.0 - p) * 100.0
+            );
         } else {
-            verdict = format!("No clear winner yet: {:.0}% vs {:.0}% could still be chance.", a.rate * 100.0, b.rate * 100.0);
+            verdict = format!(
+                "No clear winner yet: {:.0}% vs {:.0}% could still be chance.",
+                a.rate * 100.0,
+                b.rate * 100.0
+            );
         }
     } else {
         verdict = "Not enough data yet: no people in at least one arm.".into();
     }
-    SplitResult { test_id: test_id.into(), name: name.into(), goal, arms, winner, confidence, min_sample, verdict }
+    SplitResult {
+        test_id: test_id.into(),
+        name: name.into(),
+        goal,
+        arms,
+        winner,
+        confidence,
+        min_sample,
+        verdict,
+    }
 }
 
 /// Two-sided p-value for a difference between two rates.
@@ -159,15 +225,31 @@ mod tests {
             id: "split-1".into(),
             tenant_id: "t1".into(),
             name: "Menu vs text-back".into(),
-            arms: vec![Arm { key: "a".into(), campaign_id: "c1".into(), weight: 80 }, Arm { key: "b".into(), campaign_id: "c2".into(), weight: 20 }],
+            arms: vec![
+                Arm {
+                    key: "a".into(),
+                    campaign_id: "c1".into(),
+                    weight: 80,
+                },
+                Arm {
+                    key: "b".into(),
+                    campaign_id: "c2".into(),
+                    weight: 20,
+                },
+            ],
             goal: Goal::Booked,
             min_sample: 50,
             status: SplitStatus::Running,
             started_at: Utc::now(),
             ended_at: None,
         };
-        assert_eq!(assign(&t, "+18135550123").key, assign(&t, "+18135550123").key);
-        let a = (0..2000).filter(|i| assign(&t, &format!("+1813555{i:04}")).key == "a").count();
+        assert_eq!(
+            assign(&t, "+18135550123").key,
+            assign(&t, "+18135550123").key
+        );
+        let a = (0..2000)
+            .filter(|i| assign(&t, &format!("+1813555{i:04}")).key == "a")
+            .count();
         assert!((1450..1750).contains(&a), "{a}");
     }
 

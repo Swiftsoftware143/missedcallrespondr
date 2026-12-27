@@ -149,6 +149,7 @@ pub(crate) async fn crate_tenant(
         messaging_profile_id: None,
         owner_phone: None,
         va_phone: None,
+        agency_id: None,
         knowledge: json!({}),
     };
     svc.store.save_tenant(&t).await.map_err(ve)?;

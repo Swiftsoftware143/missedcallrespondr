@@ -225,6 +225,7 @@ function drawInspector(box, node, canvas) {
     case "send_booking_link": fields.push(...text("text", "Text (must include {booking_link})", true)); break;
     case "offer_callback": fields.push(...text("text", "Text to the lead (optional)", true)); break;
     case "notify_owner": fields.push(...text("text", "Alert to the owner", true)); break;
+    case "owner_summary": fields.push(...text("text", "Line in the owner's daily summary (no text goes out now)", true)); break;
     case "close_lead": fields.push(...text("reason", "Reason (for reports)", false)); break;
     case "transfer": fields.push(...text("announce", "Said before the transfer", false)); break;
     case "wait": fields.push(...num("minutes", "Minutes", 1, 20160)); break;

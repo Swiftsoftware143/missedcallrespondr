@@ -26,6 +26,7 @@ export const NODE_TYPES = {
   send_booking_link: { name: "Send booking link", group: "booking", icon: "🔗", ports: () => ["next"], defaults: { text: "Pick a time here: {booking_link}" } },
   offer_callback: { name: "Ask for a callback", group: "team", icon: "↩", ports: () => ["next"], defaults: { text: "" } },
   notify_owner: { name: "Alert the owner", group: "team", icon: "!", ports: () => ["next"], defaults: { text: "New lead. Please follow up." } },
+  owner_summary: { name: "Add to daily summary", group: "team", icon: "≡", ports: () => ["next"], defaults: { text: "Replied NO. Closed as not interested." } },
   close_lead: { name: "Close the lead", group: "team", icon: "⊘", ports: () => ["next"], defaults: { reason: "" } },
   split_test: { name: "Split test", group: "routing", icon: "⑂", ports: (n) => (n.routes || []).map((r) => r.port), defaults: { test_key: "test-1", routes: [{ port: "a", weight: 50 }, { port: "b", weight: 50 }] } },
   schedule: { name: "Day and time", group: "routing", icon: "◷", ports: (n) => [...(n.branches || []).map((b) => b.port), "otherwise"], defaults: { branches: [{ port: "open", window: { days: [0, 1, 2, 3, 4], start_min: 480, end_min: 1020 } }] } },

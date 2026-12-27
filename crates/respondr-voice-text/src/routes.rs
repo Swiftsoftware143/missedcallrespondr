@@ -64,6 +64,7 @@ impl From<Error> for ApiError {
             Error::Invalid(_) => StatusCode::BAD_REQUEST,
             Error::Upstream(_) => StatusCode::BAD_GATEWAY,
             Error::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Error::NotAllowed(_) => StatusCode::FORBIDDEN,
         };
         ApiError(code, e.to_string())
     }

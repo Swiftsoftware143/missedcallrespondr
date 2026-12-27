@@ -17,7 +17,7 @@ respondr-voice-text = { path = "../respondr-voice-text" }
 # Postgres host, or you have your own DB layer: default-features = false, features = ["http-clients"]
 ```
 
-Run `cargo test` in the crate first (86 offline tests, no network, no real numbers).
+Run `cargo test` in the crate first (103 offline tests, no network, no real numbers).
 `RESPONDR_TEST_STORE=sqlite cargo test` runs the same tests on SQLite with the real migration.
 
 ## 2. Database
@@ -27,7 +27,7 @@ Run `cargo test` in the crate first (86 offline tests, no network, no real numbe
 - **Postgres:** `migrations/postgres/...sql` creates the same tables. There is no Postgres `Store`
   yet: implement the `store::Store` trait over these tables (the SQLite impl is the template; swap
   `?` for `$1..` and `INSERT OR IGNORE` for `ON CONFLICT DO NOTHING`).
-- 14 new tables in the first migration and 8 in the second (`20261227000002_respondr_campaigns.sql`), all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
+- 14 new tables in the first migration, 8 in the second (`20261227000002_respondr_campaigns.sql`) and 8 in the third (`20261227000003_respondr_portal.sql`, the agency portal), all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
 - **Fill `respondr_tenants`** with one row per client (id, business name, time zone, the
   Respondr number in E.164, Telnyx Call Control connection id, messaging profile id, owner
   phone, VA phone, `knowledge` JSON). Or implement `Store::get_tenant` / `tenant_by_number`
@@ -196,7 +196,86 @@ hours and buffers are trusted as the source. **The slots path is still a guess**
 
 - Telnyx `gather_using_speak` and `call.gather.ended` fields (`digits`, `status`), `record_start`
   options (`play_beep`, `max_length`, `timeout_secs`), and `recording_urls.mp3` on the live log.
-- The YES and NO actions (defaults marked on each template; David to confirm).
+- YES as built (thank them, offer open CoreSwift times, alert the owner). NO is settled: David chose it on Dec 27 (see section 8 of CHANGES.md).
 - Strategy labels on the templates (Speed to Lead, Yes Ladder, Always Answered, Give Give Ask,
   Win Back) against Agent Hub's label list, so both libraries filter the same way.
 - The second migration on a copy of the database, with the first.
+
+## 8. Agency plan: Agency settings tab and the white-label client portal
+
+Added Dec 27 from David's messages. Everything here is behind one new switch,
+`agency_portal`, **and** the agency being on a paid Agency plan. With either missing, every
+agency and portal route answers 403 or 404 and nothing shows.
+
+**Agency/brand data (semi white label, no `white_label` module).** The Dec 27 3:05 PM change
+removed the `white_label` feature module and its tables, and David's later call kept it deleted:
+only the client portal on the agency's own domain is unbranded (semi white label). This install
+therefore restores the DATA plumbing the portal reads through `Store` — `Brand` + `Agency` types,
+`Tenant.agency_id`, `get_brand`/`save_brand`/`get_agency`/`save_agency`/`tenants_for_agency`, and
+the `respondr_brands` / `respondr_agencies` tables plus `respondr_tenants.agency_id` in migration
+0003 — and does NOT reinstate `src/features/white_label.rs`, `Feature::WhiteLabel` or the
+white-label plan flag. The portal routes are not mounted in the host yet (no Postgres
+`PortalStore` in this crate); that wiring waits for David's go.
+
+### Wiring
+
+```rust
+use respondr_voice_text::portal::{self, PortalServices, PortalConfig, CappedMeter};
+let ps = PortalServices {
+    cs: campaign_services.clone(),
+    store: Arc::new(portal::store::sqlite::SqlitePortalStore::new(pool.clone())),
+    billing: Arc::new(MyAgencyBilling),   // reads the agency's plan and credit balance from Respondr billing
+    dns: Arc::new(portal::DohDns::default()), // TXT/CNAME lookups (feature http-clients)
+    mailer: Arc::new(MyCoreSwiftMail),    // invites, sign-in links, monthly reports, via CoreSwift email
+    cfg: PortalConfig::from_env(),
+};
+app = app.merge(portal::routes::router(ps.clone()));
+```
+
+| Piece | What the host provides |
+|---|---|
+| `AgencyBilling::plan(agency_id)` | `Some(AgencyPlan)` when the agency pays for an Agency tier, else `None`. `balance()` for the Credits tab (optional). Never charge from here. |
+| `AgencyMember(email)` | Respondr's own login middleware inserts this extension on `/respondr/agency/...` requests after checking the person is signed in. The crate then checks they belong to that agency (owner or team member) and their role. |
+| Admin key | `PUT /respondr/admin/agencies/{aid}/limits` (override a tier's limits, reason required, logged) uses the same admin key check as the other admin routes. |
+| `PortalMailer` | Sends email with the agency's sender name and reply-to, never the product name. Use CoreSwift email, as decided for Agent Hub. |
+| `CappedMeter` | Wrap the `UsageMeter` with it so a client's monthly credit cap set by the agency stops paid steps when reached. |
+| Agency settings tab | `ui/agency-settings.js`: `agencyTabVisible(api)` shows the "Agency settings" tab only for Agency plan accounts; `mountAgencySettings(el, agencyApi("/respondr/agency/" + id))`. Styles are in `ui/respondr-ui.css` (`.rui-*`). |
+
+### Custom domains and HTTPS
+
+- Set `RESPONDR_PORTAL_CNAME_TARGET` to a **neutral** host that doesn't say MissedCall Respondr
+  (for example a plain domain bought for this), pointed at the server. Agencies point their
+  subdomain at it with a CNAME and prove it with a TXT record `_portal-verify.<their host>`.
+  The Domain tab shows both records and a Check now button.
+- `RESPONDR_PORTAL_RESERVED_DOMAINS`: comma list of your own domains that agencies may never
+  claim (add missedcallrespondr.com, swiftsoftware domains).
+- HTTPS for agency domains: on-demand TLS. With Caddy, `on_demand_tls { ask
+  http://127.0.0.1:<port>/portal-tls/allowed }`, which answers 200 only for verified domains of
+  agencies still on the plan. Caddy then gets the certificate itself.
+- The portal pages (`/portal`, sign in by emailed one-time link, the dashboard, PDF/CSV
+  downloads) use the agency's name, logo, favicon and colors and show no product name anywhere.
+
+### Jobs to run once a day (in the existing worker)
+
+- `campaigns::digest::send_daily(&cs, &tenant, yesterday)` for each client: the owner's daily
+  summary text, where NO replies now land.
+- `portal::reports::send_monthly(&ps)`: on each agency's chosen day, emails each client login
+  last month's report (PDF and CSV attached), once per month.
+
+### Plan tiers
+
+`portal::agency_tiers()` matches the plans David approved on Dec 27 (entry
+01MAWPQ4P1JKJ61N5W3M5JR0VY): Agency 1 / 2 / 3 at up to 25 / 50 / 100 clients and 1 / 3 / 10 own
+domains. The real limits come from `AgencyBilling::plan`, so read them from the `plans` rows,
+not from code. This crate does not charge anything: the plan price, included credits, the
+750-credit client line fee, the 1,100-credit setup and the agency discount stay in Respondr
+billing (no payment processor objects, as David said). The Credits tab only shows the balance
+billing reports; `buy_url` can stay empty.
+
+### Not checked
+
+- Not seen in a real browser; checked with a small offline page shim only. `ui/agency-preview.html`
+  shows both screens with sample data.
+- Agent Hub's own analytics-only client logins weren't available to compare, so the two may
+  differ in look and sign-in flow. Line them up before both go live.
+- Migration 0003 on a copy of the database, with 0001 and 0002.

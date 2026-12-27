@@ -16,7 +16,13 @@ use super::flow::{Edge, Flow, Node, NodeKind, ScheduleBranch, SplitRoute, TimeWi
 use super::*;
 use crate::{Feature, Result};
 
-pub const STRATEGY_LABELS: &[&str] = &["Speed to Lead", "Yes Ladder", "Always Answered", "Give Give Ask", "Win Back"];
+pub const STRATEGY_LABELS: &[&str] = &[
+    "Speed to Lead",
+    "Yes Ladder",
+    "Always Answered",
+    "Give Give Ask",
+    "Win Back",
+];
 
 fn good_for_local() -> Vec<String> {
     [
@@ -42,11 +48,22 @@ fn good_for_local() -> Vec<String> {
 }
 
 fn labels(strategy: &str, t: Temperature, we_use: &[&str]) -> Labels {
-    Labels { strategy: strategy.into(), temperature: t, good_for: good_for_local(), we_use_it_for: we_use.iter().map(|s| s.to_string()).collect() }
+    Labels {
+        strategy: strategy.into(),
+        temperature: t,
+        good_for: good_for_local(),
+        we_use_it_for: we_use.iter().map(|s| s.to_string()).collect(),
+    }
 }
 
 fn part(key: &str, title: &str, spoken: bool, text: &str, note: Option<&str>) -> ScriptPart {
-    ScriptPart { key: key.into(), title: title.into(), text: text.into(), spoken, note: note.map(String::from) }
+    ScriptPart {
+        key: key.into(),
+        title: title.into(),
+        text: text.into(),
+        spoken,
+        note: note.map(String::from),
+    }
 }
 
 /// Small helper to lay out a flow on the canvas: (id, column, row, kind, label).
@@ -56,57 +73,148 @@ struct Fb {
 }
 impl Fb {
     fn new() -> Self {
-        Self { nodes: vec![], edges: vec![] }
+        Self {
+            nodes: vec![],
+            edges: vec![],
+        }
     }
     fn n(mut self, id: &str, col: f32, row: f32, label: &str, kind: NodeKind) -> Self {
-        self.nodes.push(Node { id: id.into(), kind, label: Some(label.into()), x: 80.0 + col * 230.0, y: 40.0 + row * 120.0 });
+        self.nodes.push(Node {
+            id: id.into(),
+            kind,
+            label: Some(label.into()),
+            x: 80.0 + col * 230.0,
+            y: 40.0 + row * 120.0,
+        });
         self
     }
     fn e(mut self, from: &str, port: &str, to: &str) -> Self {
-        self.edges.push(Edge { from: from.into(), port: port.into(), to: to.into() });
+        self.edges.push(Edge {
+            from: from.into(),
+            port: port.into(),
+            to: to.into(),
+        });
         self
     }
     fn flow(self, trigger: Trigger) -> Flow {
-        Flow { trigger, nodes: self.nodes, edges: self.edges }
+        Flow {
+            trigger,
+            nodes: self.nodes,
+            edges: self.edges,
+        }
     }
 }
 
 fn sms(t: &str) -> NodeKind {
-    NodeKind::SendSms { text: t.into(), media_url: None }
+    NodeKind::SendSms {
+        text: t.into(),
+        media_url: None,
+    }
 }
 fn say(t: &str) -> NodeKind {
-    NodeKind::PlayRecording { text: t.into(), audio_url: None }
+    NodeKind::PlayRecording {
+        text: t.into(),
+        audio_url: None,
+    }
 }
 fn wait_reply(h: u32) -> NodeKind {
-    NodeKind::WaitForReply { yes_words: super::flow::default_yes(), no_words: super::flow::default_no(), wait_hours: h }
+    NodeKind::WaitForReply {
+        yes_words: super::flow::default_yes(),
+        no_words: super::flow::default_no(),
+        wait_hours: h,
+    }
 }
 
-const YES_NO_CONFIRM: &str = "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead.";
+/// David's choice (Dec 27): a NO gets one friendly closing text, the lead is closed as not
+/// interested (kept on record, reopens if they text back), automatic texts stop, and the owner
+/// sees it in the daily summary instead of an instant alert. STOP is separate (consent module).
+pub const NO_TEXT: &str =
+    "No problem, thanks for letting us know. If anything changes, just reply here.";
 
 /// The YES / NO / no-match branch shared by the call menu, the YES/NO text-back and inbound texts.
 fn yes_no_branch(b: Fb, from: &str, col: f32, row: f32) -> Fb {
     b.n("wait", col, row, "Wait for YES or NO", wait_reply(48))
         .e(from, "next", "wait")
-        .n("yes_thanks", col - 1.0, row + 1.0, "YES: thank them", sms("Great, thanks! {owner_name} will call you back as soon as they can."))
-        .n("yes_times", col - 1.0, row + 2.0, "YES: offer open times", NodeKind::OfferTimes { intro: "Or pick a time that works for you:".into() })
-        .n("yes_owner", col - 1.0, row + 3.0, "YES: alert the owner", NodeKind::NotifyOwner { text: "Hot lead: replied YES about {service}. Please call them back.".into() })
-        .n("no_ask", col, row + 1.0, "NO: ask what they need", sms("No problem, thanks for letting us know. What can we help you with? Just reply here."))
-        .n("no_owner", col, row + 2.0, "NO: alert the owner", NodeKind::NotifyOwner { text: "A lead replied NO to \"{service}\" and may need something else. Check their texts.".into() })
-        .n("nm_again", col + 1.0, row + 1.0, "No match: ask again", sms("Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need."))
+        .n(
+            "yes_thanks",
+            col - 1.0,
+            row + 1.0,
+            "YES: thank them",
+            sms("Great, thanks! {owner_name} will call you back as soon as they can."),
+        )
+        .n(
+            "yes_times",
+            col - 1.0,
+            row + 2.0,
+            "YES: offer open times",
+            NodeKind::OfferTimes {
+                intro: "Or pick a time that works for you:".into(),
+            },
+        )
+        .n(
+            "yes_owner",
+            col - 1.0,
+            row + 3.0,
+            "YES: alert the owner",
+            NodeKind::NotifyOwner {
+                text: "Hot lead: replied YES about {service}. Please call them back.".into(),
+            },
+        )
+        .n(
+            "no_thanks",
+            col,
+            row + 1.0,
+            "NO: one friendly closing text",
+            sms(NO_TEXT),
+        )
+        .n(
+            "no_summary",
+            col,
+            row + 2.0,
+            "NO: add to the daily summary",
+            NodeKind::OwnerSummary {
+                text: "Replied NO to \"{service}\". Closed as not interested.".into(),
+            },
+        )
+        .n(
+            "no_close",
+            col,
+            row + 3.0,
+            "NO: close the lead",
+            NodeKind::CloseLead {
+                reason: "not interested".into(),
+            },
+        )
+        .n(
+            "nm_again",
+            col + 1.0,
+            row + 1.0,
+            "No match: ask again",
+            sms("Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need."),
+        )
         .n("wait2", col + 1.0, row + 2.0, "Wait again", wait_reply(24))
-        .n("nm_owner", col + 1.0, row + 3.0, "Still unclear: alert the owner", NodeKind::NotifyOwner { text: "A lead texted back and needs a person. Check their texts.".into() })
+        .n(
+            "nm_owner",
+            col + 1.0,
+            row + 3.0,
+            "Still unclear: alert the owner",
+            NodeKind::NotifyOwner {
+                text: "A lead texted back and needs a person. Check their texts.".into(),
+            },
+        )
         .n("end", col, row + 4.0, "End", NodeKind::End)
         .e("wait", "yes", "yes_thanks")
         .e("yes_thanks", "next", "yes_times")
         .e("yes_times", "next", "yes_owner")
         .e("yes_owner", "next", "end")
-        .e("wait", "no", "no_ask")
-        .e("no_ask", "next", "no_owner")
-        .e("no_owner", "next", "end")
+        .e("wait", "no", "no_thanks")
+        .e("no_thanks", "next", "no_summary")
+        .e("no_summary", "next", "no_close")
+        .e("no_close", "next", "end")
         .e("wait", "no_match", "nm_again")
         .e("nm_again", "next", "wait2")
         .e("wait2", "yes", "yes_thanks")
-        .e("wait2", "no", "no_ask")
+        .e("wait2", "no", "no_thanks")
         .e("wait2", "no_match", "nm_owner")
         .e("wait2", "timeout", "end")
         .e("nm_owner", "next", "end")
@@ -114,7 +222,18 @@ fn yes_no_branch(b: Fb, from: &str, col: f32, row: f32) -> Fb {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn base(id: &str, name: &str, summary: &str, category: Category, add_on: Option<&str>, trigger: Trigger, labels: Labels, requires: Vec<Feature>, script: Vec<ScriptPart>, flow: Option<Flow>) -> Template {
+fn base(
+    id: &str,
+    name: &str,
+    summary: &str,
+    category: Category,
+    add_on: Option<&str>,
+    trigger: Trigger,
+    labels: Labels,
+    requires: Vec<Feature>,
+    script: Vec<ScriptPart>,
+    flow: Option<Flow>,
+) -> Template {
     Template {
         id: id.into(),
         name: name.into(),
@@ -181,13 +300,15 @@ pub fn builtins() -> Vec<Template> {
             part("vm_text", "Text after a voicemail", false, "Thanks for your message! This is {business}. We got your voicemail and {owner_name} will call you back as soon as they can.", None),
             part("ask", "Text when no key was pressed", false, "Sorry I missed your call. Is this about {service}? Reply YES or NO.", None),
             part("yes", "Reply to YES", false, "Great, thanks! {owner_name} will call you back as soon as they can. Or pick a time that works for you: (open times from the calendar)", None),
-            part("no", "Reply to NO", false, "No problem, thanks for letting us know. What can we help you with? Just reply here.", None),
+            part("no", "Reply to NO (then the lead closes)", false, NO_TEXT, Some("Closes the lead as not interested and stops automatic texts. It shows in your daily summary, and the lead reopens if they text back.")),
             part("no_match", "Reply to anything else", false, "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.", None),
         ],
         Some(flow),
     );
-    t1.to_confirm = vec![YES_NO_CONFIRM.into()];
-    t1.defaults.insert("service".into(), "getting your website ADA compliant".into());
+    t1.defaults.insert(
+        "service".into(),
+        "getting your website ADA compliant".into(),
+    );
 
     // 2. Basic missed-call text-back.
     let t2 = base(
@@ -220,7 +341,7 @@ pub fn builtins() -> Vec<Template> {
 
     // 3. Text-back with YES / NO.
     let b = Fb::new().n("start", 1.0, 0.0, "Start", NodeKind::Start).n("ask", 1.0, 1.0, "Text: is this about...?", sms("Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.")).e("start", "next", "ask");
-    let mut t3 = base(
+    let t3 = base(
         "missed-call-yes-no",
         "Missed-call text-back with YES / NO",
         "Texts the missed caller a yes-or-no question about your main service, then offers open times on YES.",
@@ -232,15 +353,14 @@ pub fn builtins() -> Vec<Template> {
         vec![
             part("ask", "First text", false, "Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.", None),
             part("yes", "Reply to YES", false, "Great, thanks! {owner_name} will call you back as soon as they can. Or pick a time that works for you: (open times from the calendar)", None),
-            part("no", "Reply to NO", false, "No problem, thanks for letting us know. What can we help you with? Just reply here.", None),
+            part("no", "Reply to NO (then the lead closes)", false, NO_TEXT, Some("Closes the lead as not interested and stops automatic texts. It shows in your daily summary, and the lead reopens if they text back.")),
         ],
         Some(yes_no_branch(b, "ask", 1.0, 2.0).flow(Trigger::MissedCall)),
     );
-    t3.to_confirm = vec![YES_NO_CONFIRM.into()];
 
     // 4. Inbound text.
     let b = Fb::new().n("start", 1.0, 0.0, "Start", NodeKind::Start).n("ask", 1.0, 1.0, "Text: thanks for texting", sms("Thanks for texting {business}! Is this about {service}? Reply YES or NO, or tell us what you need.")).e("start", "next", "ask");
-    let mut t4 = base(
+    let t4 = base(
         "inbound-text",
         "Inbound text: answer people who text first",
         "Answers anyone who texts the number first, asks one yes-or-no question and offers open times on YES.",
@@ -252,7 +372,6 @@ pub fn builtins() -> Vec<Template> {
         vec![part("ask", "First reply", false, "Thanks for texting {business}! Is this about {service}? Reply YES or NO, or tell us what you need.", None)],
         Some(yes_no_branch(b, "ask", 1.0, 2.0).flow(Trigger::InboundText)),
     );
-    t4.to_confirm = vec![YES_NO_CONFIRM.into()];
 
     // 5. Open hours: transfer; after hours: call menu.
     let t5 = base(
@@ -310,7 +429,7 @@ pub fn builtins() -> Vec<Template> {
         .e("wait_a", "no_match", "owner_a")
         .e("wait_a", "timeout", "end")
         .e("owner_a", "next", "end");
-    let mut t6 = base(
+    let t6 = base(
         "split-test-first-text",
         "Split test: open question vs YES / NO",
         "Half of missed callers get an open question, half get a yes-or-no question. The dashboard shows which gets more replies and bookings.",
@@ -325,7 +444,6 @@ pub fn builtins() -> Vec<Template> {
         ],
         Some(yes_no_branch(b, "ask", 2.0, 3.0).flow(Trigger::MissedCall)),
     );
-    t6.to_confirm = vec![YES_NO_CONFIRM.into()];
 
     // 7 to 13. Add-on scripts.
     let t7 = base(
@@ -423,7 +541,13 @@ pub fn builtins() -> Vec<Template> {
         Trigger::Script,
         labels("Speed to Lead", Temperature::Warm, &[]),
         vec![Feature::TwoMinuteAlarm],
-        vec![part("page", "Page to staff", false, "Missed call for {business} has had no text-back for 2 minutes. Please follow up now.", Some("Sent from the alert number, never the client's own."))],
+        vec![part(
+            "page",
+            "Page to staff",
+            false,
+            "Missed call for {business} has had no text-back for 2 minutes. Please follow up now.",
+            Some("Sent from the alert number, never the client's own."),
+        )],
         None,
     );
     let t13 = base(
@@ -448,7 +572,10 @@ pub fn builtins() -> Vec<Template> {
 /// Built-ins plus custom templates (a custom template with a built-in's id replaces it).
 pub async fn all(cs: &CampaignServices) -> Result<Vec<Template>> {
     let custom = cs.store.custom_templates().await?;
-    let mut out: Vec<Template> = builtins().into_iter().filter(|b| !custom.iter().any(|c| c.id == b.id)).collect();
+    let mut out: Vec<Template> = builtins()
+        .into_iter()
+        .filter(|b| !custom.iter().any(|c| c.id == b.id))
+        .collect();
     out.extend(custom);
     Ok(out)
 }
@@ -469,15 +596,29 @@ pub struct LibraryItem {
 }
 
 /// The user menu: what this client sees. `plan_slug` is the client's payment plan.
-pub async fn for_tenant(cs: &CampaignServices, tenant_id: &str, plan_slug: Option<&str>) -> Result<Vec<LibraryItem>> {
+pub async fn for_tenant(
+    cs: &CampaignServices,
+    tenant_id: &str,
+    plan_slug: Option<&str>,
+) -> Result<Vec<LibraryItem>> {
     let today = cs.svc.clock.now().date_naive();
-    let assigned: Vec<String> = cs.store.assignments(None, Some(tenant_id)).await?.into_iter().map(|a| a.template_id).collect();
+    let assigned: Vec<String> = cs
+        .store
+        .assignments(None, Some(tenant_id))
+        .await?
+        .into_iter()
+        .map(|a| a.template_id)
+        .collect();
     let mut out = vec![];
     for t in all(cs).await? {
         let is_assigned = assigned.contains(&t.id);
         let released = t.released_on.map(|d| d <= today).unwrap_or(true);
-        let plan_ok = t.plan_slugs.is_empty() || plan_slug.map(|p| t.plan_slugs.iter().any(|x| x == p)).unwrap_or(false);
-        let visible = is_assigned || (released && plan_ok && (t.built_in || t.category != Category::Custom));
+        let plan_ok = t.plan_slugs.is_empty()
+            || plan_slug
+                .map(|p| t.plan_slugs.iter().any(|x| x == p))
+                .unwrap_or(false);
+        let visible =
+            is_assigned || (released && plan_ok && (t.built_in || t.category != Category::Custom));
         if !visible {
             continue;
         }
@@ -492,17 +633,36 @@ pub async fn for_tenant(cs: &CampaignServices, tenant_id: &str, plan_slug: Optio
         } else {
             Some(match &t.add_on {
                 Some(a) => format!("Part of the {a} add-on"),
-                None => format!("Turn on {} to use this", missing.iter().map(|f| f.as_str().replace('_', " ")).collect::<Vec<_>>().join(", ")),
+                None => format!(
+                    "Turn on {} to use this",
+                    missing
+                        .iter()
+                        .map(|f| f.as_str().replace('_', " "))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             })
         };
-        out.push(LibraryItem { locked: lock_reason.is_some(), lock_reason, template: t, assigned: is_assigned });
+        out.push(LibraryItem {
+            locked: lock_reason.is_some(),
+            lock_reason,
+            template: t,
+            assigned: is_assigned,
+        });
     }
     Ok(out)
 }
 
 /// A client's own copy of a template, as a draft campaign.
-pub async fn use_template(cs: &CampaignServices, tenant_id: &str, template_id: &str, name: Option<&str>) -> Result<Campaign> {
-    let t = get(cs, template_id).await?.ok_or_else(|| crate::Error::NotFound(format!("template {template_id}")))?;
+pub async fn use_template(
+    cs: &CampaignServices,
+    tenant_id: &str,
+    template_id: &str,
+    name: Option<&str>,
+) -> Result<Campaign> {
+    let t = get(cs, template_id)
+        .await?
+        .ok_or_else(|| crate::Error::NotFound(format!("template {template_id}")))?;
     let flow = t.flow.clone().ok_or_else(|| crate::Error::Invalid("this template is wording for an add-on, not a flow; use its wording in the add-on's settings".into()))?;
     let c = Campaign {
         id: new_id(),
@@ -527,14 +687,27 @@ mod tests {
         for t in builtins() {
             if let Some(f) = &t.flow {
                 let p = super::super::flow::validate(f);
-                assert!(!super::super::flow::has_errors(&p), "{}: {:?}", t.id, p.iter().filter(|x| x.error).collect::<Vec<_>>());
+                assert!(
+                    !super::super::flow::has_errors(&p),
+                    "{}: {:?}",
+                    t.id,
+                    p.iter().filter(|x| x.error).collect::<Vec<_>>()
+                );
                 assert_eq!(f.trigger, t.trigger, "{}", t.id);
             }
-            assert!(STRATEGY_LABELS.contains(&t.labels.strategy.as_str()), "{}", t.id);
+            assert!(
+                STRATEGY_LABELS.contains(&t.labels.strategy.as_str()),
+                "{}",
+                t.id
+            );
             assert!(!t.script.is_empty(), "{}", t.id);
             for p in &t.script {
                 for ph in super::super::flow::placeholders_in(&p.text) {
-                    assert!(super::super::flow::PLACEHOLDERS.contains(&ph.as_str()), "{} {ph}", t.id);
+                    assert!(
+                        super::super::flow::PLACEHOLDERS.contains(&ph.as_str()),
+                        "{} {ph}",
+                        t.id
+                    );
                 }
             }
         }
@@ -542,15 +715,29 @@ mod tests {
 
     #[test]
     fn sms_campaign_flow_matches_the_doc() {
-        let t = builtins().into_iter().find(|t| t.id == "call-menu-voicemail-or-text").unwrap();
+        let t = builtins()
+            .into_iter()
+            .find(|t| t.id == "call-menu-voicemail-or-text")
+            .unwrap();
         let f = t.flow.unwrap();
         let kinds: Vec<&str> = f.nodes.iter().map(|n| n.kind.type_name()).collect();
-        for k in ["start", "play_recording", "menu", "capture_voicemail", "send_sms", "wait_for_reply", "hangup"] {
+        for k in [
+            "start",
+            "play_recording",
+            "menu",
+            "capture_voicemail",
+            "send_sms",
+            "wait_for_reply",
+            "hangup",
+        ] {
             assert!(kinds.contains(&k), "{k}");
         }
         assert_eq!(f.next("menu", "1").unwrap().id, "voicemail");
         assert_eq!(f.next("menu", "timeout").unwrap().id, "no_key");
         assert_eq!(f.next("menu", "invalid").unwrap().id, "no_key");
-        assert!(t.to_confirm[0].contains("YES"));
+        assert!(t.to_confirm.is_empty(), "YES and NO are confirmed");
+        assert_eq!(f.next("wait", "no").unwrap().id, "no_thanks");
+        assert_eq!(f.next("no_thanks", "next").unwrap().id, "no_summary");
+        assert_eq!(f.next("no_summary", "next").unwrap().id, "no_close");
     }
 }

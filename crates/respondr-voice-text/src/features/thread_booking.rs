@@ -94,7 +94,10 @@ pub async fn handle(svc: &Services, tenant: &Tenant, from: &str, text: &str) -> 
                     m.send(
                         tenant,
                         from,
-                        &format!("{}: sorry, that time just filled.{tail}", tenant.business_name),
+                        &format!(
+                            "{}: sorry, that time just filled.{tail}",
+                            tenant.business_name
+                        ),
                         SendKind::Reply,
                     )
                     .await?;
@@ -244,9 +247,7 @@ mod tests {
     async fn calendar_down_sends_link() {
         let k = kit().await;
         *k.cs.down.lock().unwrap() = true;
-        on_inbound(&k.svc, &k.tenant, CALLER, "book")
-            .await
-            .unwrap();
+        on_inbound(&k.svc, &k.tenant, CALLER, "book").await.unwrap();
         let t = k.telnyx.texts_to(CALLER);
         assert!(
             t[0].contains("https://book.example.com/acme") && !t[0].contains("1)"),

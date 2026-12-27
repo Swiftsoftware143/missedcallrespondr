@@ -21,6 +21,9 @@ pub struct Tenant {
     pub owner_phone: Option<String>,
     /// The VA to page for the two-minute alarm (falls back to `Config::default_va_phone`).
     pub va_phone: Option<String>,
+    /// Agency account this client sits under (agency client portal), if any.
+    #[serde(default)]
+    pub agency_id: Option<String>,
     /// Free-form business info the receptionist answers from (hours, services, area, prices).
     pub knowledge: Value,
 }
@@ -315,6 +318,31 @@ pub struct QualifiedLead {
     /// `sms_reply` | ...
     #[serde(default)]
     pub arrived_via: Option<String>,
+}
+
+/// Brand for an agency's client portal (semi white label: logo, colours, own domain).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Brand {
+    /// Agency id the brand belongs to.
+    pub owner_id: String,
+    pub display_name: String,
+    /// Short name at the start of texts, e.g. "Acme Plumbing".
+    pub sender_name: String,
+    pub support_phone: Option<String>,
+    pub support_url: Option<String>,
+    pub logo_url: Option<String>,
+    /// Custom dashboard domain for the agency.
+    pub domain: Option<String>,
+    /// Kept for compatibility; the client portal is governed by `agency_portal`, not this flag.
+    pub hide_product_name: bool,
+}
+
+/// An agency account that can run the client portal.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Agency {
+    pub id: String,
+    pub name: String,
+    pub owner_email: String,
 }
 
 /// An outbound message log line (for daily limits and reports).

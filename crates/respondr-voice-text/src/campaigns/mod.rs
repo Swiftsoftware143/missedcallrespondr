@@ -22,6 +22,7 @@
 //! consent, 10DLC, quiet hours and the daily limit apply to campaigns exactly as to everything else.
 
 pub mod analytics;
+pub mod digest;
 pub mod events;
 pub mod export;
 pub mod flow;
@@ -54,8 +55,17 @@ pub struct CampaignServices {
 }
 
 impl CampaignServices {
-    pub fn new(svc: Services, store: Arc<dyn store::CampaignStore>, meter: Arc<dyn usage::UsageMeter>) -> Self {
-        Self { svc, store, meter, costs: usage::CreditCosts::default() }
+    pub fn new(
+        svc: Services,
+        store: Arc<dyn store::CampaignStore>,
+        meter: Arc<dyn usage::UsageMeter>,
+    ) -> Self {
+        Self {
+            svc,
+            store,
+            meter,
+            costs: usage::CreditCosts::default(),
+        }
     }
     pub async fn on(&self, f: crate::Feature, tenant_id: &str) -> crate::Result<bool> {
         self.svc.on(f, tenant_id).await
@@ -367,6 +377,8 @@ pub mod kinds {
     pub const CALLBACK_OFFERED: &str = "callback_offered";
     pub const OWNER_NOTIFIED: &str = "owner_notified";
     pub const CLOSED: &str = "closed";
+    pub const OWNER_SUMMARY: &str = "owner_summary";
+    pub const REOPENED: &str = "reopened";
     pub const OPTED_OUT: &str = "opted_out";
     pub const TRANSFERRED: &str = "transferred";
     pub const TO_RECEPTIONIST: &str = "to_receptionist";
@@ -384,7 +396,12 @@ pub fn vars_for(tenant: &crate::types::Tenant, campaign: &Campaign) -> HashMap<S
     let mut v = HashMap::new();
     v.insert("business".into(), tenant.business_name.clone());
     let k = &tenant.knowledge;
-    for (key, field) in [("owner_name", "owner_name"), ("service", "main_service"), ("hours", "hours_text"), ("website", "website")] {
+    for (key, field) in [
+        ("owner_name", "owner_name"),
+        ("service", "main_service"),
+        ("hours", "hours_text"),
+        ("website", "website"),
+    ] {
         if let Some(s) = k[field].as_str() {
             v.insert(key.into(), s.into());
         }

@@ -87,7 +87,18 @@ pub struct CreditCosts {
 impl Default for CreditCosts {
     /// Entry 01MAWK3RV1C9TRCAYGA2WM1G1T (1 credit = 1 text at $0.02).
     fn default() -> Self {
-        Self { sms_sent: 1, sms_received: 1, mms_sent: 3, call_minute: 1, receptionist_minute: 8, recording_minute: 1, transfer: 10, callback_attempt: 2, voicemail_drop: 2, lead_lookup: 1 }
+        Self {
+            sms_sent: 1,
+            sms_received: 1,
+            mms_sent: 3,
+            call_minute: 1,
+            receptionist_minute: 8,
+            recording_minute: 1,
+            transfer: 10,
+            callback_attempt: 2,
+            voicemail_drop: 2,
+            lead_lookup: 1,
+        }
     }
 }
 
@@ -117,14 +128,28 @@ pub fn segments(text: &str) -> u32 {
     const GSM: &str = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
     const EXT: &str = "^{}\\[~]|€";
     let plain = text.chars().all(|c| GSM.contains(c) || EXT.contains(c));
-    let len: u32 = if plain { text.chars().map(|c| if EXT.contains(c) { 2 } else { 1 }).sum() } else { text.encode_utf16().count() as u32 };
+    let len: u32 = if plain {
+        text.chars()
+            .map(|c| if EXT.contains(c) { 2 } else { 1 })
+            .sum()
+    } else {
+        text.encode_utf16().count() as u32
+    };
     let (single, multi) = if plain { (160, 153) } else { (70, 67) };
-    if len <= single { 1 } else { len.div_ceil(multi) }
+    if len <= single {
+        1
+    } else {
+        len.div_ceil(multi)
+    }
 }
 
 /// Started minutes, the way Telnyx bills (60-second steps).
 pub fn started_minutes(secs: i64) -> u32 {
-    if secs <= 0 { 0 } else { ((secs + 59) / 60) as u32 }
+    if secs <= 0 {
+        0
+    } else {
+        ((secs + 59) / 60) as u32
+    }
 }
 
 /// The host's credit wallet. Respondr already has one (`sms_wallet`); implement this over it.
@@ -136,7 +161,8 @@ pub trait UsageMeter: Send + Sync {
     /// balance, the 100-credit text-back buffer, the daily ceiling, free-tier limits, BYOK.
     async fn can_spend(&self, tenant_id: &str, action: Action, credits: u32) -> Result<bool>;
     /// Records the spend. `credits` is 0 for actions the client's plan doesn't bill (BYOK).
-    async fn charge(&self, tenant_id: &str, action: Action, units: u32, credits: u32) -> Result<()>;
+    async fn charge(&self, tenant_id: &str, action: Action, units: u32, credits: u32)
+        -> Result<()>;
     /// Credits in the client's plan this month and used so far, for the dashboard.
     async fn plan_status(&self, _tenant_id: &str) -> Result<Option<PlanStatus>> {
         Ok(None)
@@ -176,7 +202,10 @@ pub mod mock {
     }
     impl TestMeter {
         pub fn with(balance: i64) -> Self {
-            Self { balance: Mutex::new(balance), charges: Mutex::new(vec![]) }
+            Self {
+                balance: Mutex::new(balance),
+                charges: Mutex::new(vec![]),
+            }
         }
     }
     #[async_trait]
@@ -191,7 +220,12 @@ pub mod mock {
         }
         async fn plan_status(&self, _: &str) -> Result<Option<PlanStatus>> {
             let used: u32 = self.charges.lock().unwrap().iter().map(|c| c.2).sum();
-            Ok(Some(PlanStatus { plan_name: "Starter".into(), included_credits: 3000, used_credits: used, balance: *self.balance.lock().unwrap() }))
+            Ok(Some(PlanStatus {
+                plan_name: "Starter".into(),
+                included_credits: 3000,
+                used_credits: used,
+                balance: *self.balance.lock().unwrap(),
+            }))
         }
     }
 }

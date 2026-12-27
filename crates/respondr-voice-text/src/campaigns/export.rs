@@ -23,7 +23,10 @@ pub fn steps_in_words(f: &Flow) -> Vec<String> {
             continue;
         }
         let Some(n) = f.node(&id) else { continue };
-        let name = n.label.clone().unwrap_or_else(|| n.kind.type_name().replace('_', " "));
+        let name = n
+            .label
+            .clone()
+            .unwrap_or_else(|| n.kind.type_name().replace('_', " "));
         let what = match &n.kind {
             NodeKind::Start => format!("Starts when {}.", match f.trigger {
                 super::flow::Trigger::InboundCall => "someone calls and Respondr answers",
@@ -45,17 +48,40 @@ pub fn steps_in_words(f: &Flow) -> Vec<String> {
             NodeKind::SendBookingLink { text } => format!("Texts: \"{text}\""),
             NodeKind::OfferCallback { .. } => "Asks the team to call back (and books an automatic callback when that add-on is on).".into(),
             NodeKind::NotifyOwner { text } => format!("Texts the owner: \"{text}\""),
-            NodeKind::CloseLead { .. } => "Closes the lead: no more campaign texts.".into(),
+            NodeKind::OwnerSummary { text } => format!("Adds to the owner's daily summary: \"{text}\""),
+            NodeKind::CloseLead { .. } => "Closes the lead (kept on record): no more automatic texts. If they text back later, the lead reopens.".into(),
             NodeKind::Receptionist => "Hands the call to the voice receptionist.".into(),
             NodeKind::Transfer { .. } => "Transfers the call to the owner.".into(),
             NodeKind::Wait { minutes } => format!("Waits {minutes} minutes."),
             NodeKind::Hangup => "Hangs up.".into(),
             NodeKind::End => "Ends.".into(),
         };
-        let exits: Vec<String> = f.edges.iter().filter(|e| e.from == id).map(|e| format!("{} goes to {}", e.port, f.node(&e.to).and_then(|n| n.label.clone()).unwrap_or_else(|| e.to.clone()))).collect();
-        let exits = if exits.len() > 1 { format!(" ({})", exits.join("; ")) } else { String::new() };
+        let exits: Vec<String> = f
+            .edges
+            .iter()
+            .filter(|e| e.from == id)
+            .map(|e| {
+                format!(
+                    "{} goes to {}",
+                    e.port,
+                    f.node(&e.to)
+                        .and_then(|n| n.label.clone())
+                        .unwrap_or_else(|| e.to.clone())
+                )
+            })
+            .collect();
+        let exits = if exits.len() > 1 {
+            format!(" ({})", exits.join("; "))
+        } else {
+            String::new()
+        };
         out.push(format!("{name}: {what}{exits}"));
-        let mut kids: Vec<String> = f.edges.iter().filter(|e| e.from == id).map(|e| e.to.clone()).collect();
+        let mut kids: Vec<String> = f
+            .edges
+            .iter()
+            .filter(|e| e.from == id)
+            .map(|e| e.to.clone())
+            .collect();
         kids.reverse();
         stack.extend(kids);
     }
@@ -63,17 +89,39 @@ pub fn steps_in_words(f: &Flow) -> Vec<String> {
 }
 
 pub fn to_text(t: &Template) -> String {
-    let mut s = format!("{}\n{}\n\n{}\n\n", t.name, "=".repeat(t.name.chars().count()), t.summary);
-    s.push_str(&format!("Strategy: {}\nLead: {:?}\nGood for: {}\n", t.labels.strategy, t.labels.temperature, t.labels.good_for.join(", ")));
+    let mut s = format!(
+        "{}\n{}\n\n{}\n\n",
+        t.name,
+        "=".repeat(t.name.chars().count()),
+        t.summary
+    );
+    s.push_str(&format!(
+        "Strategy: {}\nLead: {:?}\nGood for: {}\n",
+        t.labels.strategy,
+        t.labels.temperature,
+        t.labels.good_for.join(", ")
+    ));
     if !t.labels.we_use_it_for.is_empty() {
-        s.push_str(&format!("We use it for: {}\n", t.labels.we_use_it_for.join(", ")));
+        s.push_str(&format!(
+            "We use it for: {}\n",
+            t.labels.we_use_it_for.join(", ")
+        ));
     }
     if let Some(a) = &t.add_on {
         s.push_str(&format!("Add-on: {a}\n"));
     }
     s.push_str("\nSCRIPT\n------\n");
     for p in &t.script {
-        s.push_str(&format!("\n{} ({})\n{}\n", p.title, if p.spoken { "spoken or recorded" } else { "text message" }, p.text));
+        s.push_str(&format!(
+            "\n{} ({})\n{}\n",
+            p.title,
+            if p.spoken {
+                "spoken or recorded"
+            } else {
+                "text message"
+            },
+            p.text
+        ));
         if let Some(n) = &p.note {
             s.push_str(&format!("Note: {n}\n"));
         }
@@ -95,13 +143,26 @@ pub fn to_text(t: &Template) -> String {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn para(text: &str, style: Option<&str>, bold: bool) -> String {
-    let ppr = style.map(|s| format!("<w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr>")).unwrap_or_default();
+    let ppr = style
+        .map(|s| format!("<w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr>"))
+        .unwrap_or_default();
     let rpr = if bold { "<w:rPr><w:b/></w:rPr>" } else { "" };
-    let runs: Vec<String> = text.split('\n').map(|l| format!("<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(l))).collect();
+    let runs: Vec<String> = text
+        .split('\n')
+        .map(|l| {
+            format!(
+                "<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
+                esc(l)
+            )
+        })
+        .collect();
     format!("<w:p>{ppr}{}</w:p>", runs.join("<w:r><w:br/></w:r>"))
 }
 
@@ -111,18 +172,46 @@ pub fn to_docx(t: &Template) -> Vec<u8> {
     body.push_str(&para(&t.name, Some("Title"), false));
     body.push_str(&para(&t.summary, None, false));
     body.push_str(&para("Labels", Some("Heading1"), false));
-    body.push_str(&para(&format!("Strategy: {}", t.labels.strategy), None, false));
-    body.push_str(&para(&format!("Lead: {:?}", t.labels.temperature), None, false));
-    body.push_str(&para(&format!("Good for: {}", t.labels.good_for.join(", ")), None, false));
+    body.push_str(&para(
+        &format!("Strategy: {}", t.labels.strategy),
+        None,
+        false,
+    ));
+    body.push_str(&para(
+        &format!("Lead: {:?}", t.labels.temperature),
+        None,
+        false,
+    ));
+    body.push_str(&para(
+        &format!("Good for: {}", t.labels.good_for.join(", ")),
+        None,
+        false,
+    ));
     if !t.labels.we_use_it_for.is_empty() {
-        body.push_str(&para(&format!("We use it for: {}", t.labels.we_use_it_for.join(", ")), None, false));
+        body.push_str(&para(
+            &format!("We use it for: {}", t.labels.we_use_it_for.join(", ")),
+            None,
+            false,
+        ));
     }
     if let Some(a) = &t.add_on {
         body.push_str(&para(&format!("Add-on: {a}"), None, false));
     }
     body.push_str(&para("Script", Some("Heading1"), false));
     for p in &t.script {
-        body.push_str(&para(&format!("{} ({})", p.title, if p.spoken { "spoken or recorded" } else { "text message" }), Some("Heading2"), false));
+        body.push_str(&para(
+            &format!(
+                "{} ({})",
+                p.title,
+                if p.spoken {
+                    "spoken or recorded"
+                } else {
+                    "text message"
+                }
+            ),
+            Some("Heading2"),
+            false,
+        ));
         body.push_str(&para(&p.text, None, false));
         if let Some(n) = &p.note {
             body.push_str(&para(&format!("Note: {n}"), None, false));
@@ -147,7 +236,13 @@ pub fn to_docx(t: &Template) -> Vec<u8> {
     let types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>"#;
     let rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
     let doc_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
-    zip_stored(&[("[Content_Types].xml", types.as_bytes()), ("_rels/.rels", rels.as_bytes()), ("word/document.xml", doc.as_bytes()), ("word/_rels/document.xml.rels", doc_rels.as_bytes()), ("word/styles.xml", styles.as_bytes())])
+    zip_stored(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", doc.as_bytes()),
+        ("word/_rels/document.xml.rels", doc_rels.as_bytes()),
+        ("word/styles.xml", styles.as_bytes()),
+    ])
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -155,7 +250,11 @@ fn crc32(data: &[u8]) -> u32 {
     for b in data {
         c ^= *b as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            c = if c & 1 != 0 {
+                (c >> 1) ^ 0xEDB8_8320
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -219,9 +318,18 @@ mod tests {
 
     #[test]
     fn downloads() {
-        let t = super::super::library::builtins().into_iter().next().unwrap();
+        let t = super::super::library::builtins()
+            .into_iter()
+            .next()
+            .unwrap();
         let txt = to_text(&t);
-        assert!(txt.contains("SCRIPT") && txt.contains("FLOW") && txt.contains("press 1") && txt.contains("TO CONFIRM"));
+        assert!(
+            txt.contains("SCRIPT")
+                && txt.contains("FLOW")
+                && txt.contains("press 1")
+                && !txt.contains("TO CONFIRM")
+                && txt.contains("daily summary")
+        );
         let back: Template = serde_json::from_str(&to_json(&t)).unwrap();
         assert_eq!(back, t);
         let d = to_docx(&t);

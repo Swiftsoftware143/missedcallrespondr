@@ -225,6 +225,7 @@ pub fn tenant() -> Tenant {
         messaging_profile_id: Some("prof-1".into()),
         owner_phone: Some(OWNER.into()),
         va_phone: Some(VA.into()),
+        agency_id: None,
         knowledge: json!({"faq": [{"q": "business hours", "a": "We're open 8 to 5, Monday to Friday."}]}),
     }
 }

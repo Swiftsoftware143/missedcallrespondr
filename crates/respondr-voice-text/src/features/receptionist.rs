@@ -99,8 +99,20 @@ pub async fn on_incoming(
 }
 
 /// For a campaign flow that already answered the call and now hands it to the receptionist.
-pub async fn take_over(svc: &Services, tenant: &Tenant, call_control_id: &str, caller: &str) -> Result<CallRecord> {
-    let mut c = new_call(svc, tenant, call_control_id, "inbound", "receptionist", caller);
+pub async fn take_over(
+    svc: &Services,
+    tenant: &Tenant,
+    call_control_id: &str,
+    caller: &str,
+) -> Result<CallRecord> {
+    let mut c = new_call(
+        svc,
+        tenant,
+        call_control_id,
+        "inbound",
+        "receptionist",
+        caller,
+    );
     svc.store.save_call(&c).await?;
     greet(svc, tenant, &mut c, None).await?;
     Ok(c)
@@ -227,14 +239,30 @@ pub async fn on_transcript(
                         let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you're booked for {}. Reply here if you need to change it.", tenant.business_name, slot.label), SendKind::Reply).await;
                     }
                     crate::booking::Booked::Taken { fresh } if !fresh.slots.is_empty() => {
-                        let t = format!("Sorry, that time was just taken. I have {}. Which works best?", list_slots(&fresh.slots));
+                        let t = format!(
+                            "Sorry, that time was just taken. I have {}. Which works best?",
+                            list_slots(&fresh.slots)
+                        );
                         call.offered_slots = fresh.slots;
                         speak(svc, call, &t).await?;
                     }
-                    crate::booking::Booked::Taken { fresh: crate::booking::Offer { link, .. } } | crate::booking::Booked::Failed { link } => {
+                    crate::booking::Booked::Taken {
+                        fresh: crate::booking::Offer { link, .. },
+                    }
+                    | crate::booking::Booked::Failed { link } => {
                         call.state = CallState::TakingMessage;
                         if let Some(l) = link {
-                            let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you can pick a time that works for you here: {l}", tenant.business_name), SendKind::Reply).await;
+                            let _ = Messenger::new(svc)
+                                .send(
+                                    tenant,
+                                    &call.caller,
+                                    &format!(
+                                        "{}: you can pick a time that works for you here: {l}",
+                                        tenant.business_name
+                                    ),
+                                    SendKind::Reply,
+                                )
+                                .await;
                             speak(svc, call, "Sorry, I couldn't book that time. I've texted you a link to pick a time, and I can take a message for the team too. What should they know?").await?;
                         } else {
                             speak(svc, call, "Sorry, I couldn't book that time. Let me take a message and the team will call you to set it up. What should they know?").await?;
@@ -285,7 +313,17 @@ pub async fn on_transcript(
                         call.state = CallState::Offering;
                         speak(svc, call, &t).await?;
                     } else if let Some(l) = offer.link {
-                        let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you can pick a time that works for you here: {l}", tenant.business_name), SendKind::Reply).await;
+                        let _ = Messenger::new(svc)
+                            .send(
+                                tenant,
+                                &call.caller,
+                                &format!(
+                                    "{}: you can pick a time that works for you here: {l}",
+                                    tenant.business_name
+                                ),
+                                SendKind::Reply,
+                            )
+                            .await;
                         call.state = CallState::TakingMessage;
                         speak(svc, call, "I can't see the calendar right now, so I've texted you a link to pick a time. I can also take a message for the team. What should they know?").await?;
                     } else {

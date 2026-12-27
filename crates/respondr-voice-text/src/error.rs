@@ -14,6 +14,9 @@ pub enum Error {
     Upstream(String),
     #[error("store error: {0}")]
     Store(String),
+    /// Signed in, but this account's plan or role doesn't allow it.
+    #[error("not allowed: {0}")]
+    NotAllowed(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

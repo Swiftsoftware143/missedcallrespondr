@@ -32,10 +32,13 @@ pub enum Feature {
     SplitTesting,
     /// The analytics dashboard (client and admin views).
     Analytics,
+    /// Agency client portal: analytics-only client logins on the agency's own domain, with
+    /// downloads and monthly reports. Agencies on the Agency plan only.
+    AgencyPortal,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 20] = [
+    pub const ALL: [Feature; 21] = [
         Feature::VoiceReceptionist,
         Feature::OutboundCaller,
         Feature::CallRecording,
@@ -56,6 +59,7 @@ impl Feature {
         Feature::CampaignSwitching,
         Feature::SplitTesting,
         Feature::Analytics,
+        Feature::AgencyPortal,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -80,6 +84,7 @@ impl Feature {
             Feature::CampaignSwitching => "campaign_switching",
             Feature::SplitTesting => "split_testing",
             Feature::Analytics => "analytics",
+            Feature::AgencyPortal => "agency_portal",
         }
     }
 

@@ -106,10 +106,10 @@ const TEMPLATES = [
       },
       {
         "key": "no",
-        "title": "Reply to NO",
-        "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+        "title": "Reply to NO (then the lead closes)",
+        "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
         "spoken": false,
-        "note": null
+        "note": "Closes the lead as not interested and stops automatic texts. It shows in your daily summary, and the lead reopens if they text back."
       },
       {
         "key": "no_match",
@@ -263,21 +263,29 @@ const TEMPLATES = [
           "y": 1120.0
         },
         {
-          "id": "no_ask",
+          "id": "no_thanks",
           "type": "send_sms",
-          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
           "media_url": null,
-          "label": "NO: ask what they need",
+          "label": "NO: one friendly closing text",
           "x": 540.0,
           "y": 880.0
         },
         {
-          "id": "no_owner",
-          "type": "notify_owner",
-          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
-          "label": "NO: alert the owner",
+          "id": "no_summary",
+          "type": "owner_summary",
+          "text": "Replied NO to \"{service}\". Closed as not interested.",
+          "label": "NO: add to the daily summary",
           "x": 540.0,
           "y": 1000.0
+        },
+        {
+          "id": "no_close",
+          "type": "close_lead",
+          "reason": "not interested",
+          "label": "NO: close the lead",
+          "x": 540.0,
+          "y": 1120.0
         },
         {
           "id": "nm_again",
@@ -413,15 +421,20 @@ const TEMPLATES = [
         {
           "from": "wait",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
-          "from": "no_ask",
+          "from": "no_thanks",
           "port": "next",
-          "to": "no_owner"
+          "to": "no_summary"
         },
         {
-          "from": "no_owner",
+          "from": "no_summary",
+          "port": "next",
+          "to": "no_close"
+        },
+        {
+          "from": "no_close",
           "port": "next",
           "to": "end"
         },
@@ -443,7 +456,7 @@ const TEMPLATES = [
         {
           "from": "wait2",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
           "from": "wait2",
@@ -471,9 +484,7 @@ const TEMPLATES = [
     "released_on": null,
     "built_in": true,
     "version": 1,
-    "to_confirm": [
-      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
-    ],
+    "to_confirm": [],
     "defaults": {
       "service": "getting your website ADA compliant"
     }
@@ -678,10 +689,10 @@ const TEMPLATES = [
       },
       {
         "key": "no",
-        "title": "Reply to NO",
-        "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+        "title": "Reply to NO (then the lead closes)",
+        "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
         "spoken": false,
-        "note": null
+        "note": "Closes the lead as not interested and stops automatic texts. It shows in your daily summary, and the lead reopens if they text back."
       }
     ],
     "flow": {
@@ -759,21 +770,29 @@ const TEMPLATES = [
           "y": 640.0
         },
         {
-          "id": "no_ask",
+          "id": "no_thanks",
           "type": "send_sms",
-          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
           "media_url": null,
-          "label": "NO: ask what they need",
+          "label": "NO: one friendly closing text",
           "x": 310.0,
           "y": 400.0
         },
         {
-          "id": "no_owner",
-          "type": "notify_owner",
-          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
-          "label": "NO: alert the owner",
+          "id": "no_summary",
+          "type": "owner_summary",
+          "text": "Replied NO to \"{service}\". Closed as not interested.",
+          "label": "NO: add to the daily summary",
           "x": 310.0,
           "y": 520.0
+        },
+        {
+          "id": "no_close",
+          "type": "close_lead",
+          "reason": "not interested",
+          "label": "NO: close the lead",
+          "x": 310.0,
+          "y": 640.0
         },
         {
           "id": "nm_again",
@@ -864,15 +883,20 @@ const TEMPLATES = [
         {
           "from": "wait",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
-          "from": "no_ask",
+          "from": "no_thanks",
           "port": "next",
-          "to": "no_owner"
+          "to": "no_summary"
         },
         {
-          "from": "no_owner",
+          "from": "no_summary",
+          "port": "next",
+          "to": "no_close"
+        },
+        {
+          "from": "no_close",
           "port": "next",
           "to": "end"
         },
@@ -894,7 +918,7 @@ const TEMPLATES = [
         {
           "from": "wait2",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
           "from": "wait2",
@@ -922,9 +946,7 @@ const TEMPLATES = [
     "released_on": null,
     "built_in": true,
     "version": 1,
-    "to_confirm": [
-      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
-    ],
+    "to_confirm": [],
     "defaults": {}
   },
   {
@@ -1043,21 +1065,29 @@ const TEMPLATES = [
           "y": 640.0
         },
         {
-          "id": "no_ask",
+          "id": "no_thanks",
           "type": "send_sms",
-          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
           "media_url": null,
-          "label": "NO: ask what they need",
+          "label": "NO: one friendly closing text",
           "x": 310.0,
           "y": 400.0
         },
         {
-          "id": "no_owner",
-          "type": "notify_owner",
-          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
-          "label": "NO: alert the owner",
+          "id": "no_summary",
+          "type": "owner_summary",
+          "text": "Replied NO to \"{service}\". Closed as not interested.",
+          "label": "NO: add to the daily summary",
           "x": 310.0,
           "y": 520.0
+        },
+        {
+          "id": "no_close",
+          "type": "close_lead",
+          "reason": "not interested",
+          "label": "NO: close the lead",
+          "x": 310.0,
+          "y": 640.0
         },
         {
           "id": "nm_again",
@@ -1148,15 +1178,20 @@ const TEMPLATES = [
         {
           "from": "wait",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
-          "from": "no_ask",
+          "from": "no_thanks",
           "port": "next",
-          "to": "no_owner"
+          "to": "no_summary"
         },
         {
-          "from": "no_owner",
+          "from": "no_summary",
+          "port": "next",
+          "to": "no_close"
+        },
+        {
+          "from": "no_close",
           "port": "next",
           "to": "end"
         },
@@ -1178,7 +1213,7 @@ const TEMPLATES = [
         {
           "from": "wait2",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
           "from": "wait2",
@@ -1206,9 +1241,7 @@ const TEMPLATES = [
     "released_on": null,
     "built_in": true,
     "version": 1,
-    "to_confirm": [
-      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
-    ],
+    "to_confirm": [],
     "defaults": {}
   },
   {
@@ -1604,21 +1637,29 @@ const TEMPLATES = [
           "y": 760.0
         },
         {
-          "id": "no_ask",
+          "id": "no_thanks",
           "type": "send_sms",
-          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "text": "No problem, thanks for letting us know. If anything changes, just reply here.",
           "media_url": null,
-          "label": "NO: ask what they need",
+          "label": "NO: one friendly closing text",
           "x": 540.0,
           "y": 520.0
         },
         {
-          "id": "no_owner",
-          "type": "notify_owner",
-          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
-          "label": "NO: alert the owner",
+          "id": "no_summary",
+          "type": "owner_summary",
+          "text": "Replied NO to \"{service}\". Closed as not interested.",
+          "label": "NO: add to the daily summary",
           "x": 540.0,
           "y": 640.0
+        },
+        {
+          "id": "no_close",
+          "type": "close_lead",
+          "reason": "not interested",
+          "label": "NO: close the lead",
+          "x": 540.0,
+          "y": 760.0
         },
         {
           "id": "nm_again",
@@ -1749,15 +1790,20 @@ const TEMPLATES = [
         {
           "from": "wait",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
-          "from": "no_ask",
+          "from": "no_thanks",
           "port": "next",
-          "to": "no_owner"
+          "to": "no_summary"
         },
         {
-          "from": "no_owner",
+          "from": "no_summary",
+          "port": "next",
+          "to": "no_close"
+        },
+        {
+          "from": "no_close",
           "port": "next",
           "to": "end"
         },
@@ -1779,7 +1825,7 @@ const TEMPLATES = [
         {
           "from": "wait2",
           "port": "no",
-          "to": "no_ask"
+          "to": "no_thanks"
         },
         {
           "from": "wait2",
@@ -1807,9 +1853,7 @@ const TEMPLATES = [
     "released_on": null,
     "built_in": true,
     "version": 1,
-    "to_confirm": [
-      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
-    ],
+    "to_confirm": [],
     "defaults": {}
   },
   {
@@ -2313,7 +2357,7 @@ const db = { campaigns: [], plan: null, splits: [], assigned: { "call-menu-voice
 const now = () => new Date().toISOString();
 const copy = (x) => JSON.parse(JSON.stringify(x));
 const lockedAddOn = "Voice receptionist"; // the sample client has Smart texting, not Voice receptionist
-const PALETTE = [["start","Start","Flow",false],["play_recording","Play recording","Call",true],["menu","Menu (press a key)","Call",true],["capture_voicemail","Take a voicemail","Call",true],["transfer","Transfer to owner","Call",true],["receptionist","Voice receptionist","Call",true],["hangup","Hang up","Call",true],["send_sms","Send text","Text",false],["wait_for_reply","Wait for YES / NO","Text",false],["offer_times","Offer open times","Booking",false],["send_booking_link","Send booking link","Booking",false],["offer_callback","Ask for a callback","Team",false],["notify_owner","Alert the owner","Team",false],["close_lead","Close the lead","Team",false],["split_test","Split test","Routing",false],["schedule","Day and time","Routing",false],["wait","Wait","Routing",false],["end","End","Flow",false]];
+const PALETTE = [["start","Start","Flow",false],["play_recording","Play recording","Call",true],["menu","Menu (press a key)","Call",true],["capture_voicemail","Take a voicemail","Call",true],["transfer","Transfer to owner","Call",true],["receptionist","Voice receptionist","Call",true],["hangup","Hang up","Call",true],["send_sms","Send text","Text",false],["wait_for_reply","Wait for YES / NO","Text",false],["offer_times","Offer open times","Booking",false],["send_booking_link","Send booking link","Booking",false],["offer_callback","Ask for a callback","Team",false],["notify_owner","Alert the owner","Team",false],["owner_summary","Add to daily summary","Team",false],["close_lead","Close the lead","Team",false],["split_test","Split test","Routing",false],["schedule","Day and time","Routing",false],["wait","Wait","Routing",false],["end","End","Flow",false]];
 
 function seed() {
   for (const id of ["call-menu-voicemail-or-text", "missed-call-text-back", "inbound-text"]) {

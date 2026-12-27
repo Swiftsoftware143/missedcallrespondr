@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agency settings and client dashboard: screen preview</title>
+<link rel="stylesheet" href="respondr-ui.css">
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; }
+  .banner { padding: 8px 16px; font-size: 13px; background: #fff4e5; color: #6b4200; border-bottom: 1px solid #f0d9b5; }
+  .switch { padding: 8px 16px; font-size: 13px; }
+  #agency { padding: 0 16px 24px; }
+  #client { --primary: #1f4fd1; --accent: #0f8a7a; --bg: #f6f7f9; --card: #fff; --ink: #1b1f24; --ink2: #545b66; --line: #e3e6ea; --gray: #8a929c; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  #client header { background: var(--primary); color: #fff; padding: 14px 24px; font-weight: 600; font-size: 18px; }
+  #client main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  #client .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  #client .btn { background: var(--primary); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; text-decoration: none; display: inline-block; }
+  #client .btn.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+  #client .muted { color: var(--ink2); }
+  #client select, #client input[type=date] { font-size: 15px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<div class="banner">Preview with sample data. Nothing here texts, calls, emails or charges anyone, and the numbers are made up for the preview. Opened from a local web server (for example <code>python3 -m http.server</code> in this folder).</div>
+<div class="switch"><label><input type="radio" name="v" value="agency" checked> Agency settings tab (owner)</label> &nbsp; <label><input type="radio" name="v" value="client"> What a client sees on your domain</label></div>
+<div id="agency" class="rsp"></div>
+<div id="client" hidden><header>SwiftImpact Solutions</header><main><div id="app"></div></main></div>
+<script type="module">
+import { mountAgencySettings } from "./agency-settings.js";
+const now = new Date();
+let settings = { agency_id: "a1", display_name: "SwiftImpact Solutions", logo_url: null, favicon_url: null, primary_color: "#1f4fd1", accent_color: "#0f8a7a", background_color: "#f6f7f9", support_email: "support@swiftimpact.example.com", support_phone: null, email_from_name: null, login_message: null, visible_metrics: ["missed_calls", "calls_answered", "voicemails", "texts_sent", "replied", "booked", "by_day", "campaigns", "heatmap"], monthly_report_day: 1, notify: { alert_email: null, cap_alert_percent: 80, report_copy: false }, updated_at: now.toISOString() };
+const clients = [
+  { tenant_id: "t1", business_name: "Acme Plumbing (sample)", paused: false, monthly_cap: 400, credits_this_month: 352, missed_calls_this_month: 41, texts_sent_this_month: 118, booked_this_month: 9, logins: 1, plan: null },
+  { tenant_id: "t2", business_name: "Bright Smile Dental (sample)", paused: false, monthly_cap: null, credits_this_month: 210, missed_calls_this_month: 27, texts_sent_this_month: 64, booked_this_month: 6, logins: 2, plan: null },
+];
+const log = [{ at: now.toISOString(), actor: "you", action: "settings_saved", detail: "name SwiftImpact Solutions" }];
+const api = {
+  status: async () => ({ on_agency_plan: true, limits: { tier: "agency-1", tier_name: "Agency 1", max_clients: 25, max_domains: 1, overridden: false }, clients: clients.length, domains: 1, can_add_client: true, can_add_domain: false, role: "owner" }),
+  settings: async () => ({ settings, warnings: [] }),
+  saveSettings: async (s) => { settings = s; log.unshift({ at: new Date().toISOString(), actor: "you", action: "settings_saved", detail: s.display_name }); return { settings: s, warnings: [] }; },
+  metrics: async () => [["missed_calls","Missed calls"],["calls_answered","Calls answered by the call menu"],["voicemails","Voicemails"],["texts_sent","Texts sent"],["texts_received","Texts received"],["people","People reached"],["replied","People who replied"],["yes","Replied YES"],["booked","Appointments booked"],["callbacks","Callbacks asked for"],["transferred","Calls transferred"],["opted_out","Opted out"],["by_day","Day-by-day chart and table"],["campaigns","Results by campaign"],["heatmap","Missed calls by day and hour"]].map(([key, label]) => ({ key, label })),
+  domains: async () => [{ domain: { host: "reports.swiftimpact.example.com", status: "pending", points_here: false, last_error: "The TXT record isn't there yet. DNS changes can take up to an hour." }, records: [{ record_type: "TXT", name: "_portal-verify.reports.swiftimpact.example.com", value: "sample-token", why: "Proves the domain is yours." }, { record_type: "CNAME", name: "reports.swiftimpact.example.com", value: "dash.yourneutraldomain.example.net", why: "Sends visitors to your client dashboards." }] }],
+  addDomain: async () => ({}), checkDomain: async () => ({}), removeDomain: async () => ({}),
+  clients: async () => clients,
+  addClient: async () => { throw new Error("Preview only: adding clients is turned off here."); },
+  removeClient: async () => ({}), pauseClient: async (id, p) => { clients.find((c) => c.tenant_id === id).paused = p; return {}; }, setCap: async (id, c) => { clients.find((x) => x.tenant_id === id).monthly_cap = c; return {}; },
+  reportUrl: () => "#",
+  logins: async () => [{ id: "u1", email: "owner@acme.example.com", name: "Pat", tenant_id: "t1", monthly_report: true, disabled: false }],
+  addLogin: async () => { throw new Error("Preview only: no emails go out here."); }, updateLogin: async () => ({}), removeLogin: async () => ({}),
+  team: async () => ({ owner: "you@swiftimpact.example.com", members: [{ email: "va@swiftimpact.example.com", name: "Assistant", role: "manager" }] }),
+  saveMember: async () => ({}), removeMember: async () => ({}),
+  activity: async () => log,
+  credits: async () => ({ balance: 1840, included_monthly: 2500, used_this_month: 660, packs: [{ name: "Starter pack", credits: 500, price_label: "see pricing" }], buy_url: null }),
+};
+mountAgencySettings(document.getElementById("agency"), api);
+
+// Client view: the same script the portal serves, with made-up numbers.
+const days = Array.from({ length: 30 }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - 29 + i); return d.toISOString().slice(0, 10); });
+const sample = { business_name: "Acme Plumbing (sample)", from: days[0], to: days[29],
+  metrics: [["missed_calls","Missed calls",41,35,null],["calls_answered","Calls answered by the call menu",33,30,null],["voicemails","Voicemails",8,6,null],["texts_sent","Texts sent",118,99,null],["replied","People who replied",22,18,0.54],["booked","Appointments booked",9,7,0.22]].map(([key,label,value,previous,rate]) => ({ key, label, value, previous, rate })),
+  by_day: days.map((date, i) => ({ date, missed_calls: (i * 7) % 4, texts_sent: (i * 5) % 6, replied: (i * 3) % 3, booked: i % 4 === 0 ? 1 : 0, voicemails: i % 6 === 0 ? 1 : 0 })),
+  missed_by_hour: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (h >= 8 && h <= 18 ? (d + h) % 4 : 0))),
+  campaigns: [{ name: "Call menu: voicemail or text", people: 30, replied: 17, booked: 7, reply_rate: 0.57, booking_rate: 0.23 }, { name: "Missed-call text-back", people: 11, replied: 5, booked: 2, reply_rate: 0.45, booking_rate: 0.18 }], menu_keys: {} };
+window.fetch = async () => ({ status: 200, ok: true, json: async () => sample });
+let loaded = false;
+for (const r of document.querySelectorAll("input[name=v]")) r.addEventListener("change", async (e) => {
+  const client = e.target.value === "client";
+  document.getElementById("agency").hidden = client;
+  document.getElementById("client").hidden = !client;
+  if (client && !loaded) { loaded = true; await import("./portal-app.js"); }
+});
+</script>
+</body>
+</html>
