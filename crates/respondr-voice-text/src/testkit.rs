@@ -101,22 +101,31 @@ pub struct MockCoreSwift {
     pub leads: Mutex<Vec<QualifiedLead>>,
     pub notes: Mutex<Vec<String>>,
     pub base: Mutex<Option<DateTime<Utc>>>,
+    /// Slot ids that filled since they were offered.
+    pub taken: Mutex<Vec<String>>,
+    /// CoreSwift unreachable.
+    pub down: Mutex<bool>,
 }
 
 #[async_trait]
 impl CoreSwiftApi for MockCoreSwift {
     async fn open_slots(&self, _: &str, limit: usize) -> anyhow::Result<Vec<Slot>> {
+        if *self.down.lock().unwrap() {
+            anyhow::bail!("coreswift unreachable");
+        }
         let base = self
             .base
             .lock()
             .unwrap()
             .unwrap_or_else(|| Utc.with_ymd_and_hms(2027, 1, 6, 14, 0, 0).unwrap());
-        Ok((0..limit)
+        let taken = self.taken.lock().unwrap().clone();
+        Ok((0..limit.min(12))
             .map(|i| Slot {
                 id: format!("slot-{}", i + 1),
                 starts_at: base + Duration::hours(i as i64 * 2),
                 label: format!("Wed {} PM", 2 + i * 2),
             })
+            .filter(|s| !taken.contains(&s.id))
             .collect())
     }
     async fn book(
@@ -127,12 +136,15 @@ impl CoreSwiftApi for MockCoreSwift {
         _: Option<&str>,
         _: &str,
     ) -> anyhow::Result<Booking> {
+        if *self.down.lock().unwrap() {
+            anyhow::bail!("coreswift unreachable");
+        }
         self.booked
             .lock()
             .unwrap()
             .push((slot_id.into(), phone.into()));
         let s = self
-            .open_slots("", 3)
+            .open_slots("", 12)
             .await?
             .into_iter()
             .find(|s| s.id == slot_id)

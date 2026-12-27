@@ -35,7 +35,14 @@ export const VT_NAV = [
   { key: 'consent_records', id: 'vtConsent', label: 'Consent Records', icon: '✅', section: 'sec-workspace' },
   { key: 'kill_switch', id: 'vtKillSwitch', label: 'Kill Switch', icon: '🛑', section: 'sec-workspace' },
   { key: 'pause_by_text', id: 'vtPauseByText', label: 'Pause by Text', icon: '⏸️', section: 'sec-workspace' },
-  { key: 'leak_check', id: 'vtLeakCheck', label: 'Leak Check', icon: '💧', section: 'sec-workspace' }
+  { key: 'leak_check', id: 'vtLeakCheck', label: 'Leak Check', icon: '💧', section: 'sec-workspace' },
+  // Campaigns update (kanban t_5f549b34): same panel, one nav entry per switch so each appears
+  // only when its own capability is on for this workspace.
+  { key: 'campaign_templates', id: 'vtCampaigns', label: 'Campaign Templates', icon: '🧩', section: 'sec-workspace' },
+  { key: 'campaign_flows', id: 'vtCampaignFlows', label: 'Campaign Builder', icon: '🛠️', section: 'sec-workspace' },
+  { key: 'campaign_switching', id: 'vtCampaignSwitching', label: 'Number Schedule', icon: '🔀', section: 'sec-workspace' },
+  { key: 'split_testing', id: 'vtSplitTesting', label: 'Split Tests', icon: '🧪', section: 'sec-workspace' },
+  { key: 'analytics', id: 'vtCampaignAnalytics', label: 'Campaign Analytics', icon: '📈', section: 'sec-overview' }
 ];
 
 /**

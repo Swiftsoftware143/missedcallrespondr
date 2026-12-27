@@ -413,6 +413,7 @@ import { ConsentRecords } from './modules/voice-text-consent-records.min.js';
 import { KillSwitch } from './modules/voice-text-kill-switch.min.js';
 import { PauseByText } from './modules/voice-text-pause-by-text.min.js';
 import { LeakCheck } from './modules/voice-text-leak-check.min.js';
+import { Campaigns, CampaignsBuilder, CampaignsSchedule, CampaignsAnalytics } from './modules/voice-text-campaigns.min.js';
 
 function endImpersonation() {
   const tok = sessionStorage.getItem('mc_impersonation_token');
@@ -788,7 +789,7 @@ const App = () => {
       { id: 'media', label: 'Media', icon: '🖼️', local: true }
     ] }
   ];
-  const vtViews = { vtReceptionist: VoiceReceptionist, vtOutboundCaller: OutboundCaller, vtCallRecording: CallRecording, vtVoicemailDrops: VoicemailDrops, vtThreadBooking: ThreadBooking, vtTwoMinuteAlarm: TwoMinuteAlarm, vtLeadFinder: LeadFinder, vtHubLink: HubLink, vtTendlcIntake: TendlcIntake, vtTendlcGate: TendlcGate, vtQuietHours: QuietHours, vtConsent: ConsentRecords, vtKillSwitch: KillSwitch, vtPauseByText: PauseByText, vtLeakCheck: LeakCheck };
+  const vtViews = { vtReceptionist: VoiceReceptionist, vtOutboundCaller: OutboundCaller, vtCallRecording: CallRecording, vtVoicemailDrops: VoicemailDrops, vtThreadBooking: ThreadBooking, vtTwoMinuteAlarm: TwoMinuteAlarm, vtLeadFinder: LeadFinder, vtHubLink: HubLink, vtTendlcIntake: TendlcIntake, vtTendlcGate: TendlcGate, vtQuietHours: QuietHours, vtConsent: ConsentRecords, vtKillSwitch: KillSwitch, vtPauseByText: PauseByText, vtLeakCheck: LeakCheck, vtCampaigns: Campaigns, vtCampaignFlows: CampaignsBuilder, vtCampaignSwitching: CampaignsSchedule, vtSplitTesting: CampaignsSchedule, vtCampaignAnalytics: CampaignsAnalytics };
   const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: Agency, ...vtViews };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};

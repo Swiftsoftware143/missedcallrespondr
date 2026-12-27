@@ -98,6 +98,14 @@ pub async fn on_incoming(
     Ok(c)
 }
 
+/// For a campaign flow that already answered the call and now hands it to the receptionist.
+pub async fn take_over(svc: &Services, tenant: &Tenant, call_control_id: &str, caller: &str) -> Result<CallRecord> {
+    let mut c = new_call(svc, tenant, call_control_id, "inbound", "receptionist", caller);
+    svc.store.save_call(&c).await?;
+    greet(svc, tenant, &mut c, None).await?;
+    Ok(c)
+}
+
 async fn speak(svc: &Services, call: &mut CallRecord, text: &str) -> Result<()> {
     call.transcript.push(TranscriptLine {
         who: "assistant".into(),
@@ -201,28 +209,36 @@ pub async fn on_transcript(
         CallState::Offering => {
             if let Some(i) = pick(said, call.offered_slots.len()) {
                 let slot = call.offered_slots[i].clone();
-                match svc
-                    .coreswift
-                    .book(
-                        &tenant.id,
-                        &slot.id,
-                        &call.caller,
-                        None,
-                        "Booked by phone with the voice receptionist",
-                    )
-                    .await
+                match crate::booking::book(
+                    svc,
+                    tenant,
+                    &slot,
+                    &call.caller,
+                    None,
+                    "Booked by phone with the voice receptionist",
+                )
+                .await
                 {
-                    Ok(b) => {
+                    crate::booking::Booked::Booked(b) => {
                         call.outcome = Some(format!("booked {}", b.id));
                         call.offered_slots.clear();
                         call.state = CallState::Listening;
                         speak(svc, call, &format!("You're booked for {}. I'll text you a confirmation. Is there anything else?", slot.label)).await?;
                         let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you're booked for {}. Reply here if you need to change it.", tenant.business_name, slot.label), SendKind::Reply).await;
                     }
-                    Err(e) => {
-                        tracing::warn!(error = %e, "booking failed");
+                    crate::booking::Booked::Taken { fresh } if !fresh.slots.is_empty() => {
+                        let t = format!("Sorry, that time was just taken. I have {}. Which works best?", list_slots(&fresh.slots));
+                        call.offered_slots = fresh.slots;
+                        speak(svc, call, &t).await?;
+                    }
+                    crate::booking::Booked::Taken { fresh: crate::booking::Offer { link, .. } } | crate::booking::Booked::Failed { link } => {
                         call.state = CallState::TakingMessage;
-                        speak(svc, call, "Sorry, I couldn't book that time. Let me take a message and the team will call you to set it up. What should they know?").await?;
+                        if let Some(l) = link {
+                            let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you can pick a time that works for you here: {l}", tenant.business_name), SendKind::Reply).await;
+                            speak(svc, call, "Sorry, I couldn't book that time. I've texted you a link to pick a time, and I can take a message for the team too. What should they know?").await?;
+                        } else {
+                            speak(svc, call, "Sorry, I couldn't book that time. Let me take a message and the team will call you to set it up. What should they know?").await?;
+                        }
                     }
                 }
             } else {
@@ -262,19 +278,19 @@ pub async fn on_transcript(
             let u = svc.brain.understand(&tenant.knowledge, said).await?;
             match u.intent {
                 Intent::Book => {
-                    let slots = svc
-                        .coreswift
-                        .open_slots(&tenant.id, 3)
-                        .await
-                        .unwrap_or_default();
-                    if slots.is_empty() {
-                        call.state = CallState::TakingMessage;
-                        speak(svc, call, "I don't see open times right now. Let me take a message and the team will call you to book. What should they know?").await?;
-                    } else {
-                        let t = format!("I have {}. Which works best?", list_slots(&slots));
-                        call.offered_slots = slots;
+                    let offer = crate::booking::offer(svc, tenant, &call.caller, 3).await;
+                    if !offer.slots.is_empty() {
+                        let t = format!("I have {}. Which works best?", list_slots(&offer.slots));
+                        call.offered_slots = offer.slots;
                         call.state = CallState::Offering;
                         speak(svc, call, &t).await?;
+                    } else if let Some(l) = offer.link {
+                        let _ = Messenger::new(svc).send(tenant, &call.caller, &format!("{}: you can pick a time that works for you here: {l}", tenant.business_name), SendKind::Reply).await;
+                        call.state = CallState::TakingMessage;
+                        speak(svc, call, "I can't see the calendar right now, so I've texted you a link to pick a time. I can also take a message for the team. What should they know?").await?;
+                    } else {
+                        call.state = CallState::TakingMessage;
+                        speak(svc, call, "I don't see open times right now. Let me take a message and the team will call you to book. What should they know?").await?;
                     }
                 }
                 Intent::Question => {

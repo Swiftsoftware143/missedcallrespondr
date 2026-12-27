@@ -71,25 +71,9 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
             return None;
         }
     };
-    let coreswift_key = match std::env::var("CORESWIFT_API_KEY") {
-        Ok(v) if !v.trim().is_empty() => v,
-        _ => {
-            tracing::warn!(
-                "{ENV_ENABLE}=1 but CORESWIFT_API_KEY is not set — voice/texting modules NOT mounted"
-            );
-            return None;
-        }
-    };
-    let coreswift_base = std::env::var("CORESWIFT_BASE_URL")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| {
-            std::env::var("CORESWIFT_URL")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-        })
-        .unwrap_or_else(|| "http://127.0.0.1:8081".into());
-
+    // CoreSwift needs no app-wide key any more: the app's own booking contract (below) resolves
+    // each workspace's own connection (`resolve_conn`) and calendar, so the old
+    // `CORESWIFT_API_KEY` / `CORESWIFT_BASE_URL` pair is no longer read here.
     let http = match reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -101,6 +85,8 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
         }
     };
 
+    let cfg = respondr_voice_text::Config::from_env();
+    let days_ahead = cfg.booking_days_ahead;
     let store: Arc<dyn Store> = Arc::new(PgStore::new(service_pool.clone()));
     let svc = ServicesBuilder {
         store,
@@ -110,12 +96,12 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
             base: std::env::var("TELNYX_API_BASE")
                 .unwrap_or_else(|_| "https://api.telnyx.com/v2".into()),
         }),
-        coreswift: Arc::new(respondr_voice_text::coreswift::HttpCoreSwift {
-            http: http.clone(),
-            base: coreswift_base,
-            api_key: coreswift_key,
-            paths: respondr_voice_text::coreswift::CoreSwiftPaths::from_env(),
-        }),
+        // CoreSwift: the app's own live booking contract (availability + /api/external/bookings,
+        // the workspace's own key), never the crate's guessed /api/v1/{tenant}/calendar/slots.
+        coreswift: Arc::new(crate::voice_text_campaigns::AppCoreSwift::new(
+            service_pool.clone(),
+            days_ahead,
+        )),
         brain: Arc::new(RuleBrain),
         plans: Arc::new(NoPlans),
         hub: Arc::new(SealingHub {
@@ -124,7 +110,7 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
         }),
         clock: Arc::new(respondr_voice_text::clock::SystemClock),
         switches: respondr_voice_text::Switches::from_env(),
-        cfg: respondr_voice_text::Config::from_env(),
+        cfg,
         admin_key: std::env::var("RESPONDR_ADMIN_KEY").ok(),
         telnyx_public_key: std::env::var("TELNYX_PUBLIC_KEY").ok(),
     }
@@ -161,7 +147,7 @@ pub fn spawn_worker(svc: &Option<Services>) {
 }
 
 /// The fifteen capabilities, as the console and the guides name them.
-pub const CAPABILITIES: [(&str, &str); 15] = [
+pub const CAPABILITIES: [(&str, &str); 20] = [
     ("voice_receptionist", "Voice Receptionist"),
     ("outbound_caller", "Outbound Caller"),
     ("call_recording", "Call Recording"),
@@ -177,6 +163,11 @@ pub const CAPABILITIES: [(&str, &str); 15] = [
     ("kill_switch", "Kill Switch"),
     ("pause_by_text", "Pause by Text"),
     ("leak_check", "Leak Check"),
+    ("campaign_templates", "Campaign Templates"),
+    ("campaign_flows", "Campaign Flows"),
+    ("campaign_switching", "Campaign Switching"),
+    ("split_testing", "Split Testing"),
+    ("analytics", "Campaign Analytics"),
 ];
 
 // ── Agent Hub shared secret sealing ─────────────────────────────────────────────────────────────
@@ -253,13 +244,26 @@ pub fn forward_event(event_type: &str, body: &serde_json::Value) -> bool {
         .unwrap_or(serde_json::Value::Null);
     tokio::spawn(async move {
         use respondr_voice_text::events::Handled;
+        // Campaigns first when the campaigns wiring is mounted: the crate's campaign entry points
+        // fall through to the base modules for everything a campaign does not take.
         let r = if event == "message.received" {
             let to = p["to"][0]["phone_number"].as_str().unwrap_or("");
             let from = p["from"]["phone_number"].as_str().unwrap_or("");
             let text = p["text"].as_str().unwrap_or("");
-            respondr_voice_text::events::on_inbound_sms(&svc, to, from, text).await
+            match crate::voice_text_campaigns::current() {
+                Some(cs) => {
+                    respondr_voice_text::campaigns::events::on_inbound_sms(&cs, to, from, text)
+                        .await
+                }
+                None => respondr_voice_text::events::on_inbound_sms(&svc, to, from, text).await,
+            }
         } else {
-            respondr_voice_text::events::on_call_event(&svc, &event, &p).await
+            match crate::voice_text_campaigns::current() {
+                Some(cs) => {
+                    respondr_voice_text::campaigns::events::on_call_event(&cs, &event, &p).await
+                }
+                None => respondr_voice_text::events::on_call_event(&svc, &event, &p).await,
+            }
         };
         match r {
             Ok(Handled::Yes) => {

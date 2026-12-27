@@ -1,0 +1,457 @@
+//! End-to-end tests for campaigns, offline (mock Telnyx and CoreSwift, 555-01xx numbers only).
+
+use super::flow::Trigger;
+use super::usage::mock::TestMeter;
+use super::*;
+use crate::events::Handled;
+use crate::testkit::*;
+use crate::types::Channel;
+use crate::{Feature, Switches};
+use chrono::Duration;
+use serde_json::json;
+use std::sync::Arc;
+
+pub struct CKit {
+    pub k: Kit,
+    pub cs: CampaignServices,
+    #[allow(dead_code)]
+    pub meter: Arc<TestMeter>,
+}
+
+pub async fn ckit_with(sw: Switches, balance: i64) -> CKit {
+    let k = kit_with(sw).await;
+    let store: Arc<dyn store::CampaignStore> = match std::env::var("RESPONDR_TEST_STORE").as_deref() {
+        #[cfg(feature = "sqlite-store")]
+        Ok("sqlite") => Arc::new(store::sqlite::SqliteCampaignStore::new(crate::store::sqlite::SqliteStore::memory().await.unwrap().pool)),
+        _ => Arc::new(store::MemoryCampaignStore::new()),
+    };
+    let meter = Arc::new(TestMeter::with(balance));
+    let cs = CampaignServices::new(k.svc.clone(), store, meter.clone());
+    CKit { k, cs, meter }
+}
+
+pub async fn ckit() -> CKit {
+    ckit_with(Switches::all(), 10_000).await
+}
+
+impl CKit {
+    /// A live campaign from a built-in template, set as the number's default.
+    async fn live(&self, template: &str) -> Campaign {
+        let mut c = library::use_template(&self.cs, "t1", template, None).await.unwrap();
+        c.status = CampaignStatus::Live;
+        self.cs.store.save_campaign(&c).await.unwrap();
+        c
+    }
+    async fn default_to(&self, c: &Campaign) {
+        self.cs
+            .store
+            .save_plan(&NumberPlan { tenant_id: "t1".into(), number: CLIENT_NUMBER.into(), slots: vec![], default_target: Some(Target::Campaign { campaign_id: c.id.clone() }), manual: None, updated_at: self.k.svc.clock.now() })
+            .await
+            .unwrap();
+    }
+    async fn call(&self, event: &str, extra: serde_json::Value) -> Handled {
+        let mut p = json!({"call_control_id": "cc-7", "direction": "incoming", "from": CALLER, "to": CLIENT_NUMBER});
+        for (a, b) in extra.as_object().unwrap() {
+            p[a] = b.clone();
+        }
+        events::on_call_event(&self.cs, event, &p).await.unwrap()
+    }
+    async fn text(&self, body: &str) -> Handled {
+        events::on_inbound_sms(&self.cs, CLIENT_NUMBER, CALLER, body).await.unwrap()
+    }
+    fn texts(&self) -> Vec<String> {
+        self.k.telnyx.texts_to(CALLER)
+    }
+    fn owner_texts(&self) -> Vec<String> {
+        self.k.telnyx.texts_to(OWNER)
+    }
+    async fn events(&self) -> Vec<Event> {
+        let now = self.k.svc.clock.now();
+        self.cs.store.events(Some("t1"), now - Duration::days(30), now + Duration::days(30)).await.unwrap()
+    }
+    async fn count(&self, kind: &str) -> usize {
+        self.events().await.iter().filter(|e| e.kind == kind).count()
+    }
+}
+
+#[tokio::test]
+async fn call_menu_press_1_takes_a_voicemail_then_texts() {
+    let c = ckit().await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    assert_eq!(c.call("call.initiated", json!({})).await, Handled::Yes);
+    assert_eq!(c.k.telnyx.actions_named("answer").len(), 1);
+    c.call("call.answered", json!({})).await;
+    assert!(c.k.telnyx.spoken()[0].starts_with("Thanks for calling Acme Plumbing."));
+    c.call("call.speak.ended", json!({})).await;
+    let g = c.k.telnyx.actions_named("gather_using_speak");
+    assert_eq!(g[0].1["valid_digits"], "1");
+    c.k.clock.advance(Duration::seconds(5));
+    c.call("call.gather.ended", json!({"digits": "1", "status": "valid"})).await;
+    assert!(c.k.telnyx.spoken().last().unwrap().contains("will be recorded"));
+    c.call("call.speak.ended", json!({})).await;
+    assert_eq!(c.k.telnyx.actions_named("record_start")[0].1["play_beep"], true);
+    c.k.clock.advance(Duration::seconds(40));
+    c.call("call.recording.saved", json!({"recording_urls": {"mp3": "https://rec.example.com/vm1.mp3"}, "recording_duration_millis": 30000})).await;
+    assert_eq!(c.k.telnyx.actions_named("hangup").len(), 1);
+    let t = c.texts();
+    assert_eq!(t.len(), 1);
+    assert!(t[0].starts_with("Thanks for your message! This is Acme Plumbing.") && t[0].contains("our team will call you back") && t[0].ends_with("Reply STOP to opt out."), "{t:?}");
+    assert!(c.k.cs.notes.lock().unwrap()[0].contains("vm1.mp3"));
+    assert_eq!(c.count(kinds::VOICEMAIL).await, 1);
+    assert_eq!(c.count(kinds::CALL_MINUTES).await, 1);
+    assert_eq!(c.count(kinds::FINISHED).await, 1);
+    // The hang-up event that follows changes nothing.
+    assert_eq!(c.call("call.hangup", json!({})).await, Handled::Yes);
+    assert_eq!(c.count(kinds::CALL_MINUTES).await, 1, "minutes billed once");
+}
+
+async fn to_yes_no_question(c: &CKit) {
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    c.call("call.initiated", json!({})).await;
+    c.call("call.answered", json!({})).await;
+    c.call("call.speak.ended", json!({})).await;
+    c.call("call.gather.ended", json!({"digits": "", "status": "timeout"})).await;
+    assert!(c.k.telnyx.spoken().last().unwrap().contains("sending you a text"));
+    c.call("call.speak.ended", json!({})).await;
+    assert_eq!(c.k.telnyx.actions_named("hangup").len(), 1);
+    let t = c.texts();
+    assert!(t[0].contains("Is this about getting your website ADA compliant? Reply YES or NO."), "{t:?}");
+}
+
+#[tokio::test]
+async fn no_key_texts_then_yes_offers_calendar_times_and_books() {
+    let c = ckit().await;
+    to_yes_no_question(&c).await;
+    assert_eq!(c.text("Yes").await, Handled::Yes);
+    let t = c.texts();
+    assert!(t[1].contains("our team will call you back"), "{t:?}");
+    assert!(t[2].contains("1) Wed 2 PM") && t[2].contains("Reply 1, 2, 3 to book."), "{t:?}");
+    assert!(!t[1].contains("STOP"), "replies don't get the opt-out line");
+    assert!(c.owner_texts().iter().any(|m| m.contains("replied YES")));
+    assert_eq!(c.text("2").await, Handled::Yes);
+    assert_eq!(c.k.cs.booked.lock().unwrap()[0].0, "slot-2");
+    assert!(c.texts().last().unwrap().contains("you're booked"));
+    assert_eq!(c.count(kinds::BOOKED).await, 1);
+    let d = analytics::dashboard(&c.cs, Some(&c.k.tenant), c.k.svc.clock.now() - Duration::days(1), c.k.svc.clock.now() + Duration::hours(1)).await.unwrap();
+    assert_eq!((d.totals.people, d.totals.people_replied, d.totals.yes, d.totals.booked), (1, 1, 1, 1));
+    assert_eq!(d.campaigns[0].booked, 1);
+    assert!(d.costs.iter().any(|r| r.action == "sms_sent" && r.credits > 0));
+    assert!(d.plan.unwrap().used_credits > 0);
+}
+
+#[tokio::test]
+async fn no_reply_asks_what_they_need_and_alerts_owner() {
+    let c = ckit().await;
+    to_yes_no_question(&c).await;
+    c.text("no").await;
+    assert!(c.texts()[1].contains("What can we help you with?"));
+    assert!(c.owner_texts().iter().any(|m| m.contains("replied NO")));
+    assert!(!c.cs.store.is_closed("t1", CALLER).await.unwrap(), "NO doesn't close the lead by default");
+    assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn unclear_reply_asks_again_then_times_out() {
+    let c = ckit().await;
+    to_yes_no_question(&c).await;
+    c.text("what time do you close").await;
+    assert!(c.texts()[1].starts_with("Sorry, I didn't catch that."));
+    c.k.clock.advance(Duration::hours(25));
+    assert_eq!(runner::tick(&c.cs).await.unwrap(), 1);
+    assert_eq!(c.count(kinds::NO_REPLY).await, 1);
+    assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn stop_ends_the_run_and_nothing_more_goes_out() {
+    let c = ckit().await;
+    to_yes_no_question(&c).await;
+    assert_eq!(c.text("STOP").await, Handled::Yes);
+    assert_eq!(c.count(kinds::OPTED_OUT).await, 1);
+    assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
+    let n = c.texts().len();
+    assert_eq!(c.text("yes").await, Handled::Yes);
+    assert_eq!(c.texts().len(), n);
+}
+
+#[tokio::test]
+async fn hang_up_during_menu_still_texts() {
+    let c = ckit().await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    c.call("call.initiated", json!({})).await;
+    c.call("call.answered", json!({})).await;
+    c.call("call.speak.ended", json!({})).await;
+    c.call("call.hangup", json!({})).await;
+    assert!(c.texts()[0].contains("Reply YES or NO"));
+    assert_eq!(c.k.telnyx.actions_named("hangup").len(), 0, "already hung up; no hang-up sent");
+}
+
+#[tokio::test]
+async fn missed_call_campaign_replaces_the_host_text_back() {
+    let c = ckit().await;
+    let camp = c.live("missed-call-text-back").await;
+    c.default_to(&camp).await;
+    let r = events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    assert!(r.campaign_run.is_some() && r.plan.text_back);
+    assert!(c.texts()[0].starts_with("Hi, this is Acme Plumbing."));
+    assert_eq!(c.count(kinds::MISSED_CALL).await, 1);
+    c.text("A leak under my sink").await;
+    assert!(c.owner_texts().iter().any(|m| m.contains("texted back")));
+}
+
+#[tokio::test]
+async fn schedule_switches_campaigns_on_one_number() {
+    let c = ckit().await;
+    let tb = c.live("missed-call-text-back").await;
+    let inbound = c.live("inbound-text").await;
+    let menu = c.live("call-menu-voicemail-or-text").await;
+    let plan = NumberPlan {
+        tenant_id: "t1".into(),
+        number: CLIENT_NUMBER.into(),
+        slots: vec![
+            ScheduleSlot { id: "mon-wed".into(), label: "Text-back Mon and Wed".into(), window: flow::TimeWindow::all_day(vec![0, 2]), target: Target::Campaign { campaign_id: tb.id.clone() } },
+            ScheduleSlot { id: "tue".into(), label: "Inbound texts Tuesday".into(), window: flow::TimeWindow::all_day(vec![1]), target: Target::Campaign { campaign_id: inbound.id.clone() } },
+        ],
+        default_target: Some(Target::Campaign { campaign_id: tb.id.clone() }),
+        manual: None,
+        updated_at: c.k.svc.clock.now(),
+    };
+    assert!(!flow::has_errors(&schedule::check(&c.cs, &plan).await.unwrap()));
+    c.cs.store.save_plan(&plan).await.unwrap();
+    // Kit clock: Tuesday noon. A missed call doesn't start the inbound-text campaign; the host texts back as usual.
+    let r = events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    assert!(r.campaign_run.is_none());
+    // A text in starts it.
+    assert_eq!(c.text("Hi, do you do drain cleaning?").await, Handled::Yes);
+    assert!(c.texts()[0].starts_with("Thanks for texting Acme Plumbing!"));
+    // Wednesday: text-back days.
+    c.k.clock.advance(Duration::days(1));
+    let r = events::on_missed_call(&c.cs, "t1", OWNER).await.unwrap();
+    assert!(r.campaign_run.is_some());
+    // Manual toggle to the call menu for 2 hours.
+    let mut p = c.cs.store.get_plan("t1", CLIENT_NUMBER).await.unwrap().unwrap();
+    p.manual = Some(ManualOverride { target: Target::Campaign { campaign_id: menu.id.clone() }, until: Some(c.k.svc.clock.now() + Duration::hours(2)), set_at: c.k.svc.clock.now() });
+    c.cs.store.save_plan(&p).await.unwrap();
+    assert_eq!(c.call("call.initiated", json!({"from": VA, "call_control_id": "cc-9"})).await, Handled::Yes);
+    let d = analytics::dashboard(&c.cs, Some(&c.k.tenant), c.k.svc.clock.now() - Duration::days(2), c.k.svc.clock.now() + Duration::hours(1)).await.unwrap();
+    let slots: Vec<&str> = d.schedule_slots.iter().map(|s| s.id.as_str()).collect();
+    assert!(slots.contains(&"tue") && slots.contains(&"mon-wed") && slots.contains(&"manual"), "{slots:?}");
+}
+
+#[tokio::test]
+async fn split_test_between_two_campaigns() {
+    let c = ckit().await;
+    let a = c.live("missed-call-text-back").await;
+    let b = c.live("missed-call-yes-no").await;
+    let s = SplitTest {
+        id: "split-1".into(),
+        tenant_id: "t1".into(),
+        name: "Open question vs YES/NO".into(),
+        arms: vec![Arm { key: "a".into(), campaign_id: a.id.clone(), weight: 50 }, Arm { key: "b".into(), campaign_id: b.id.clone(), weight: 50 }],
+        goal: Goal::Replied,
+        min_sample: 10,
+        status: SplitStatus::Running,
+        started_at: c.k.svc.clock.now(),
+        ended_at: None,
+    };
+    c.cs.store.save_split(&s).await.unwrap();
+    c.cs.store.save_plan(&NumberPlan { tenant_id: "t1".into(), number: CLIENT_NUMBER.into(), slots: vec![], default_target: Some(Target::Split { test_id: s.id.clone() }), manual: None, updated_at: c.k.svc.clock.now() }).await.unwrap();
+    let mut arms = std::collections::HashMap::new();
+    for i in 0..30 {
+        let phone = format!("+1813555{:04}", 200 + i);
+        events::on_missed_call(&c.cs, "t1", &phone).await.unwrap();
+        let run = c.cs.store.active_run("t1", &phone).await.unwrap().unwrap();
+        *arms.entry(run.arm.clone().unwrap()).or_insert(0) += 1;
+        assert_eq!(run.campaign_id, if run.arm.as_deref() == Some("a") { a.id.clone() } else { b.id.clone() });
+        if run.arm.as_deref() == Some("b") {
+            events::on_inbound_sms(&c.cs, CLIENT_NUMBER, &phone, "yes").await.unwrap();
+        }
+    }
+    assert!(arms.len() == 2, "{arms:?}");
+    let d = analytics::dashboard(&c.cs, Some(&c.k.tenant), c.k.svc.clock.now() - Duration::days(1), c.k.svc.clock.now() + Duration::hours(1)).await.unwrap();
+    let r = &d.splits[0];
+    assert_eq!(r.arms.iter().map(|x| x.people).sum::<u32>(), 30);
+    let rb = r.arms.iter().find(|x| x.key == "b").unwrap();
+    assert_eq!(rb.replied, rb.people);
+    if r.arms.iter().all(|x| x.people >= 10) {
+        assert_eq!(r.winner.as_deref(), Some("b"), "{}", r.verdict);
+    }
+}
+
+#[tokio::test]
+async fn in_flow_split_shows_on_the_dashboard() {
+    let c = ckit().await;
+    let camp = c.live("split-test-first-text").await;
+    c.default_to(&camp).await;
+    for i in 0..6 {
+        events::on_missed_call(&c.cs, "t1", &format!("+1813555{:04}", 300 + i)).await.unwrap();
+    }
+    let d = analytics::dashboard(&c.cs, Some(&c.k.tenant), c.k.svc.clock.now() - Duration::days(1), c.k.svc.clock.now() + Duration::hours(1)).await.unwrap();
+    assert_eq!(d.splits.len(), 1);
+    assert_eq!(d.splits[0].arms.iter().map(|a| a.people).sum::<u32>(), 6);
+}
+
+#[tokio::test]
+async fn kill_switch_and_credits_keep_calls_ringing_through() {
+    let c = ckit_with(Switches::all(), 0).await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    // Out of credits: the campaign doesn't answer.
+    c.call("call.initiated", json!({})).await;
+    assert!(c.k.telnyx.actions_named("answer").iter().all(|(id, _)| id != "cc-7") || c.cs.store.run_by_call("cc-7").await.unwrap().is_none());
+    assert!(c.cs.store.run_by_call("cc-7").await.unwrap().is_none());
+    // Kill switch on: no campaign either.
+    let c = ckit().await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    crate::features::kill_switch::set(&c.k.svc, "t1", true, "test", "admin").await.unwrap();
+    c.call("call.initiated", json!({"call_control_id": "cc-8"})).await;
+    assert!(c.cs.store.run_by_call("cc-8").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn switches_off_means_nothing_changes() {
+    let c = ckit_with(Switches::none(), 10_000).await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    assert_eq!(c.call("call.initiated", json!({})).await, Handled::No);
+    let r = events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    assert!(r.campaign_run.is_none() && r.plan.text_back);
+    assert_eq!(c.text("hello").await, Handled::No);
+    assert!(c.k.telnyx.sms.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn add_on_step_is_skipped_when_its_add_on_is_off() {
+    let c = ckit().await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    c.k.store.set_tenant_feature("t1", Feature::ThreadBooking, false).await.unwrap();
+    to_yes_no_question_existing(&c).await;
+    c.text("yes").await;
+    let t = c.texts();
+    assert!(t.iter().any(|m| m.contains("https://book.example.com/acme")), "link instead of times: {t:?}");
+    assert!(!t.iter().any(|m| m.contains("1) ")));
+}
+
+async fn to_yes_no_question_existing(c: &CKit) {
+    c.call("call.initiated", json!({})).await;
+    c.call("call.answered", json!({})).await;
+    c.call("call.speak.ended", json!({})).await;
+    c.call("call.gather.ended", json!({"digits": "9", "status": "invalid"})).await;
+    c.call("call.speak.ended", json!({})).await;
+}
+
+#[tokio::test]
+async fn quiet_hours_and_consent_still_apply_to_follow_ups() {
+    let c = ckit().await;
+    // A flow whose second text is unprompted (no reply yet): needs consent, so it's blocked.
+    let mut camp = c.live("missed-call-text-back").await;
+    let f = &mut camp.flow;
+    f.nodes.retain(|n| n.id != "wait" && n.id != "owner");
+    f.edges.retain(|e| e.from != "wait" && e.from != "owner" && e.from != "text");
+    f.nodes.push(flow::Node { id: "wait5".into(), kind: flow::NodeKind::Wait { minutes: 60 }, label: None, x: 0.0, y: 0.0 });
+    f.nodes.push(flow::Node { id: "nudge".into(), kind: flow::NodeKind::SendSms { text: "Just checking in from {business}.".into(), media_url: None }, label: None, x: 0.0, y: 0.0 });
+    f.edges.push(flow::Edge { from: "text".into(), port: "next".into(), to: "wait5".into() });
+    f.edges.push(flow::Edge { from: "wait5".into(), port: "next".into(), to: "nudge".into() });
+    f.edges.push(flow::Edge { from: "nudge".into(), port: "next".into(), to: "end".into() });
+    assert!(!flow::has_errors(&flow::validate(f)), "{:?}", flow::validate(f));
+    c.cs.store.save_campaign(&camp).await.unwrap();
+    c.default_to(&camp).await;
+    events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    c.k.clock.advance(Duration::minutes(61));
+    runner::tick(&c.cs).await.unwrap();
+    assert_eq!(c.texts().len(), 1, "follow-up without consent is blocked");
+    assert!(c.events().await.iter().any(|e| e.kind == kinds::SMS_BLOCKED && e.detail.as_deref() == Some("no consent on record")));
+    let _ = Channel::Sms;
+}
+
+#[tokio::test]
+async fn library_routes_menus_and_downloads() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let c = ckit().await;
+    c.k.store.set_tenant_feature("t1", Feature::VoiceReceptionist, false).await.unwrap();
+    let app = routes::router(c.cs.clone());
+    let key = "Bearer test-admin-key-0123456789abcdef";
+    let req = |m: &str, u: &str, auth: Option<&str>, body: Option<serde_json::Value>| {
+        let mut b = Request::builder().method(m).uri(u);
+        if let Some(a) = auth {
+            b = b.header("authorization", a);
+        }
+        match body {
+            Some(j) => b.header("content-type", "application/json").body(Body::from(j.to_string())).unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        }
+    };
+    // No login: refused.
+    let r = app.clone().oneshot(req("GET", "/respondr/app/tenants/t1/library", None, None)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    // Signed in as the client.
+    let mut rq = req("GET", "/respondr/app/tenants/t1/library", None, None);
+    rq.extensions_mut().insert(routes::AppTenant("t1".into()));
+    let r = app.clone().oneshot(rq).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(&http_body_util::BodyExt::collect(r.into_body()).await.unwrap().to_bytes()).unwrap();
+    let rec = v.as_array().unwrap().iter().find(|i| i["template"]["id"] == "voice-receptionist").unwrap();
+    assert_eq!(rec["locked"], true);
+    assert_eq!(rec["lock_reason"], "Part of the Voice receptionist add-on");
+    // Another client's id: refused.
+    let mut rq = req("GET", "/respondr/app/tenants/t2/library", None, None);
+    rq.extensions_mut().insert(routes::AppTenant("t1".into()));
+    assert_eq!(app.clone().oneshot(rq).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    // Download as Word.
+    let r = app.clone().oneshot(req("GET", "/respondr/app/tenants/t1/library/call-menu-voicemail-or-text/download?format=docx", Some(key), None)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()["content-type"].to_str().unwrap().contains("wordprocessingml"));
+    // Admin assigns a custom template to the client.
+    let mut t = library::builtins()[1].clone();
+    t.id = "acme-special".into();
+    t.name = "Acme special".into();
+    t.plan_slugs = vec!["enterprise".into()];
+    let r = app.clone().oneshot(req("POST", "/respondr/admin/campaign-templates", Some(key), Some(serde_json::to_value(&t).unwrap()))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = app.clone().oneshot(req("PUT", "/respondr/admin/campaign-templates/acme-special/assign", Some(key), Some(json!({"tenant_ids": ["t1"]})))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let items = library::for_tenant(&c.cs, "t1", Some("starter")).await.unwrap();
+    assert!(items.iter().any(|i| i.template.id == "acme-special" && i.assigned));
+    // Use it, then try to go live with a broken flow.
+    let r = app.clone().oneshot(req("POST", "/respondr/app/tenants/t1/campaigns", Some(key), Some(json!({"template_id": "acme-special"})))).await.unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&http_body_util::BodyExt::collect(r.into_body()).await.unwrap().to_bytes()).unwrap();
+    let cid = v["id"].as_str().unwrap().to_string();
+    let mut broken = t.flow.clone().unwrap();
+    broken.edges.clear();
+    let r = app.clone().oneshot(req("PUT", &format!("/respondr/app/tenants/t1/campaigns/{cid}"), Some(key), Some(json!({"flow": broken})))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let r = app.clone().oneshot(req("PUT", &format!("/respondr/app/tenants/t1/campaigns/{cid}/status"), Some(key), Some(json!({"status": "live"})))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // Schedule and toggle through the API.
+    let r = app.clone().oneshot(req("PUT", &format!("/respondr/app/tenants/t1/numbers/{CLIENT_NUMBER}/toggle"), Some(key), Some(json!({"target": {"type": "campaign", "campaign_id": cid}, "hours": 4})))).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = app.clone().oneshot(req("GET", "/respondr/app/tenants/t1/analytics?days=7", Some(key), None)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = app.clone().oneshot(req("GET", "/respondr/admin/analytics", Some(key), None)).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn receptionist_from_a_flow_and_its_minutes() {
+    let c = ckit().await;
+    let camp = c.live("voice-receptionist").await;
+    c.default_to(&camp).await;
+    c.call("call.initiated", json!({})).await;
+    c.call("call.answered", json!({})).await;
+    assert!(c.k.telnyx.spoken()[0].contains("automated assistant"));
+    // From here the receptionist module owns the call.
+    c.k.clock.advance(Duration::seconds(130));
+    c.call("call.hangup", json!({"hangup_cause": "normal_clearing"})).await;
+    let ev = c.events().await;
+    assert!(ev.iter().any(|e| e.kind == kinds::TO_RECEPTIONIST));
+    let m = ev.iter().find(|e| e.kind == kinds::RECEPTIONIST_MINUTES).unwrap();
+    assert_eq!(m.units, 3);
+    let _ = Trigger::Script;
+}

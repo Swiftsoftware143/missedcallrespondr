@@ -1,0 +1,2394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MissedCall Respondr campaigns: screen preview</title>
+<link rel="stylesheet" href="respondr-ui.css">
+<style>
+  body { margin: 0; }
+  .banner { padding: 8px 16px; font: 13px system-ui, sans-serif; background: #fff4e5; color: #6b4200; border-bottom: 1px solid #f0d9b5; }
+  .switch { padding: 8px 16px; font: 13px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div class="banner">Preview of the MissedCall Respondr campaign screens with sample data. Nothing here texts or calls anyone. Analytics numbers are made up for the preview, not real results.</div>
+<div class="switch"><label><input type="radio" name="v" value="client" checked> Client view (Acme Plumbing)</label> &nbsp; <label><input type="radio" name="v" value="admin"> SwiftSoftware admin view</label></div>
+<div id="app"></div>
+<script type="module">
+import { mountCampaigns, mountAdmin } from "./campaigns-app.js";
+import { quickCheck } from "./flow-canvas.js";
+
+const TEMPLATES = [
+  {
+    "id": "call-menu-voicemail-or-text",
+    "name": "Call menu: voicemail or text (SMS Campaign Flow)",
+    "summary": "Answers the call, plays a greeting and a menu. Press 1 leaves a voicemail and gets a thank-you text. No key, or a wrong key, gets a text asking if the call is about your main service, with YES and NO handled.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "inbound_call",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": [
+        "SwiftImpact Solutions: ADA website compliance line"
+      ]
+    },
+    "requires": [
+      "campaign_flows"
+    ],
+    "script": [
+      {
+        "key": "greeting",
+        "title": "Greeting",
+        "text": "Thanks for calling {business}. Sorry we couldn't get to the phone.",
+        "spoken": true,
+        "note": "Friendly, under 6 seconds."
+      },
+      {
+        "key": "menu",
+        "title": "Menu prompt",
+        "text": "To leave a voicemail, press 1. Or stay on the line and we'll text you right now so we can help faster.",
+        "spoken": true,
+        "note": "Pause briefly after \"press 1\"."
+      },
+      {
+        "key": "voicemail_prompt",
+        "title": "Voicemail prompt",
+        "text": "Please leave your name and what you need after the beep. Your message will be recorded.",
+        "spoken": true,
+        "note": "Keep \"will be recorded\": Florida needs everyone on a call to agree to a recording."
+      },
+      {
+        "key": "no_key",
+        "title": "No key pressed",
+        "text": "No problem. We're sending you a text now. Goodbye.",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "vm_text",
+        "title": "Text after a voicemail",
+        "text": "Thanks for your message! This is {business}. We got your voicemail and {owner_name} will call you back as soon as they can.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "ask",
+        "title": "Text when no key was pressed",
+        "text": "Sorry I missed your call. Is this about {service}? Reply YES or NO.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "yes",
+        "title": "Reply to YES",
+        "text": "Great, thanks! {owner_name} will call you back as soon as they can. Or pick a time that works for you: (open times from the calendar)",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "no",
+        "title": "Reply to NO",
+        "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "no_match",
+        "title": "Reply to anything else",
+        "text": "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "inbound_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 310.0,
+          "y": 40.0
+        },
+        {
+          "id": "greeting",
+          "type": "play_recording",
+          "text": "Thanks for calling {business}. Sorry we couldn't get to the phone.",
+          "audio_url": null,
+          "label": "Play greeting",
+          "x": 310.0,
+          "y": 160.0
+        },
+        {
+          "id": "menu",
+          "type": "menu",
+          "prompt": "To leave a voicemail, press 1. Or stay on the line and we'll text you right now so we can help faster.",
+          "digits": [
+            "1"
+          ],
+          "timeout_secs": 6,
+          "label": "Menu: press 1 for voicemail",
+          "x": 310.0,
+          "y": 280.0
+        },
+        {
+          "id": "voicemail",
+          "type": "capture_voicemail",
+          "prompt": "Please leave your name and what you need after the beep. Your message will be recorded.",
+          "max_secs": 120,
+          "label": "Take a voicemail",
+          "x": 80.0,
+          "y": 400.0
+        },
+        {
+          "id": "vm_hangup",
+          "type": "hangup",
+          "label": "Hang up",
+          "x": 80.0,
+          "y": 520.0
+        },
+        {
+          "id": "vm_text",
+          "type": "send_sms",
+          "text": "Thanks for your message! This is {business}. We got your voicemail and {owner_name} will call you back as soon as they can.",
+          "media_url": null,
+          "label": "Text after voicemail",
+          "x": 80.0,
+          "y": 640.0
+        },
+        {
+          "id": "vm_end",
+          "type": "end",
+          "label": "End",
+          "x": 80.0,
+          "y": 760.0
+        },
+        {
+          "id": "no_key",
+          "type": "play_recording",
+          "text": "No problem. We're sending you a text now. Goodbye.",
+          "audio_url": null,
+          "label": "Play: we'll text you",
+          "x": 540.0,
+          "y": 400.0
+        },
+        {
+          "id": "hangup",
+          "type": "hangup",
+          "label": "Hang up",
+          "x": 540.0,
+          "y": 520.0
+        },
+        {
+          "id": "ask",
+          "type": "send_sms",
+          "text": "Sorry I missed your call. Is this about {service}? Reply YES or NO.",
+          "media_url": null,
+          "label": "Text: is this about...?",
+          "x": 540.0,
+          "y": 640.0
+        },
+        {
+          "id": "wait",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for YES or NO",
+          "x": 540.0,
+          "y": 760.0
+        },
+        {
+          "id": "yes_thanks",
+          "type": "send_sms",
+          "text": "Great, thanks! {owner_name} will call you back as soon as they can.",
+          "media_url": null,
+          "label": "YES: thank them",
+          "x": 310.0,
+          "y": 880.0
+        },
+        {
+          "id": "yes_times",
+          "type": "offer_times",
+          "intro": "Or pick a time that works for you:",
+          "label": "YES: offer open times",
+          "x": 310.0,
+          "y": 1000.0
+        },
+        {
+          "id": "yes_owner",
+          "type": "notify_owner",
+          "text": "Hot lead: replied YES about {service}. Please call them back.",
+          "label": "YES: alert the owner",
+          "x": 310.0,
+          "y": 1120.0
+        },
+        {
+          "id": "no_ask",
+          "type": "send_sms",
+          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "media_url": null,
+          "label": "NO: ask what they need",
+          "x": 540.0,
+          "y": 880.0
+        },
+        {
+          "id": "no_owner",
+          "type": "notify_owner",
+          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
+          "label": "NO: alert the owner",
+          "x": 540.0,
+          "y": 1000.0
+        },
+        {
+          "id": "nm_again",
+          "type": "send_sms",
+          "text": "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.",
+          "media_url": null,
+          "label": "No match: ask again",
+          "x": 770.0,
+          "y": 880.0
+        },
+        {
+          "id": "wait2",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 24,
+          "label": "Wait again",
+          "x": 770.0,
+          "y": 1000.0
+        },
+        {
+          "id": "nm_owner",
+          "type": "notify_owner",
+          "text": "A lead texted back and needs a person. Check their texts.",
+          "label": "Still unclear: alert the owner",
+          "x": 770.0,
+          "y": 1120.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 540.0,
+          "y": 1240.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "greeting"
+        },
+        {
+          "from": "greeting",
+          "port": "next",
+          "to": "menu"
+        },
+        {
+          "from": "menu",
+          "port": "1",
+          "to": "voicemail"
+        },
+        {
+          "from": "menu",
+          "port": "timeout",
+          "to": "no_key"
+        },
+        {
+          "from": "menu",
+          "port": "invalid",
+          "to": "no_key"
+        },
+        {
+          "from": "voicemail",
+          "port": "next",
+          "to": "vm_hangup"
+        },
+        {
+          "from": "vm_hangup",
+          "port": "next",
+          "to": "vm_text"
+        },
+        {
+          "from": "vm_text",
+          "port": "next",
+          "to": "vm_end"
+        },
+        {
+          "from": "no_key",
+          "port": "next",
+          "to": "hangup"
+        },
+        {
+          "from": "hangup",
+          "port": "next",
+          "to": "ask"
+        },
+        {
+          "from": "ask",
+          "port": "next",
+          "to": "wait"
+        },
+        {
+          "from": "wait",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "yes_thanks",
+          "port": "next",
+          "to": "yes_times"
+        },
+        {
+          "from": "yes_times",
+          "port": "next",
+          "to": "yes_owner"
+        },
+        {
+          "from": "yes_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "no_ask",
+          "port": "next",
+          "to": "no_owner"
+        },
+        {
+          "from": "no_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no_match",
+          "to": "nm_again"
+        },
+        {
+          "from": "nm_again",
+          "port": "next",
+          "to": "wait2"
+        },
+        {
+          "from": "wait2",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "wait2",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "wait2",
+          "port": "no_match",
+          "to": "nm_owner"
+        },
+        {
+          "from": "wait2",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "nm_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "timeout",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [
+      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
+    ],
+    "defaults": {
+      "service": "getting your website ADA compliant"
+    }
+  },
+  {
+    "id": "missed-call-text-back",
+    "name": "Missed-call text-back",
+    "summary": "Texts the caller within seconds of a missed call and alerts the owner when they answer.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "missed_call",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows"
+    ],
+    "script": [
+      {
+        "key": "text_back",
+        "title": "Text-back",
+        "text": "Hi, this is {business}. Sorry we missed your call! How can we help? Reply here and we'll get right back to you.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "missed_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 80.0,
+          "y": 40.0
+        },
+        {
+          "id": "text",
+          "type": "send_sms",
+          "text": "Hi, this is {business}. Sorry we missed your call! How can we help? Reply here and we'll get right back to you.",
+          "media_url": null,
+          "label": "Text-back",
+          "x": 80.0,
+          "y": 160.0
+        },
+        {
+          "id": "wait",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for a reply",
+          "x": 80.0,
+          "y": 280.0
+        },
+        {
+          "id": "owner",
+          "type": "notify_owner",
+          "text": "A missed caller texted back. Check their texts.",
+          "label": "Alert the owner",
+          "x": 80.0,
+          "y": 400.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 310.0,
+          "y": 400.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "text"
+        },
+        {
+          "from": "text",
+          "port": "next",
+          "to": "wait"
+        },
+        {
+          "from": "wait",
+          "port": "yes",
+          "to": "owner"
+        },
+        {
+          "from": "wait",
+          "port": "no",
+          "to": "owner"
+        },
+        {
+          "from": "wait",
+          "port": "no_match",
+          "to": "owner"
+        },
+        {
+          "from": "wait",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "owner",
+          "port": "next",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "missed-call-yes-no",
+    "name": "Missed-call text-back with YES / NO",
+    "summary": "Texts the missed caller a yes-or-no question about your main service, then offers open times on YES.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "missed_call",
+    "labels": {
+      "strategy": "Yes Ladder",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows"
+    ],
+    "script": [
+      {
+        "key": "ask",
+        "title": "First text",
+        "text": "Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "yes",
+        "title": "Reply to YES",
+        "text": "Great, thanks! {owner_name} will call you back as soon as they can. Or pick a time that works for you: (open times from the calendar)",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "no",
+        "title": "Reply to NO",
+        "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "missed_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 310.0,
+          "y": 40.0
+        },
+        {
+          "id": "ask",
+          "type": "send_sms",
+          "text": "Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.",
+          "media_url": null,
+          "label": "Text: is this about...?",
+          "x": 310.0,
+          "y": 160.0
+        },
+        {
+          "id": "wait",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for YES or NO",
+          "x": 310.0,
+          "y": 280.0
+        },
+        {
+          "id": "yes_thanks",
+          "type": "send_sms",
+          "text": "Great, thanks! {owner_name} will call you back as soon as they can.",
+          "media_url": null,
+          "label": "YES: thank them",
+          "x": 80.0,
+          "y": 400.0
+        },
+        {
+          "id": "yes_times",
+          "type": "offer_times",
+          "intro": "Or pick a time that works for you:",
+          "label": "YES: offer open times",
+          "x": 80.0,
+          "y": 520.0
+        },
+        {
+          "id": "yes_owner",
+          "type": "notify_owner",
+          "text": "Hot lead: replied YES about {service}. Please call them back.",
+          "label": "YES: alert the owner",
+          "x": 80.0,
+          "y": 640.0
+        },
+        {
+          "id": "no_ask",
+          "type": "send_sms",
+          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "media_url": null,
+          "label": "NO: ask what they need",
+          "x": 310.0,
+          "y": 400.0
+        },
+        {
+          "id": "no_owner",
+          "type": "notify_owner",
+          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
+          "label": "NO: alert the owner",
+          "x": 310.0,
+          "y": 520.0
+        },
+        {
+          "id": "nm_again",
+          "type": "send_sms",
+          "text": "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.",
+          "media_url": null,
+          "label": "No match: ask again",
+          "x": 540.0,
+          "y": 400.0
+        },
+        {
+          "id": "wait2",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 24,
+          "label": "Wait again",
+          "x": 540.0,
+          "y": 520.0
+        },
+        {
+          "id": "nm_owner",
+          "type": "notify_owner",
+          "text": "A lead texted back and needs a person. Check their texts.",
+          "label": "Still unclear: alert the owner",
+          "x": 540.0,
+          "y": 640.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 310.0,
+          "y": 760.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "ask"
+        },
+        {
+          "from": "ask",
+          "port": "next",
+          "to": "wait"
+        },
+        {
+          "from": "wait",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "yes_thanks",
+          "port": "next",
+          "to": "yes_times"
+        },
+        {
+          "from": "yes_times",
+          "port": "next",
+          "to": "yes_owner"
+        },
+        {
+          "from": "yes_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "no_ask",
+          "port": "next",
+          "to": "no_owner"
+        },
+        {
+          "from": "no_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no_match",
+          "to": "nm_again"
+        },
+        {
+          "from": "nm_again",
+          "port": "next",
+          "to": "wait2"
+        },
+        {
+          "from": "wait2",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "wait2",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "wait2",
+          "port": "no_match",
+          "to": "nm_owner"
+        },
+        {
+          "from": "wait2",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "nm_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "timeout",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [
+      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
+    ],
+    "defaults": {}
+  },
+  {
+    "id": "inbound-text",
+    "name": "Inbound text: answer people who text first",
+    "summary": "Answers anyone who texts the number first, asks one yes-or-no question and offers open times on YES.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "inbound_text",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "hot",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows"
+    ],
+    "script": [
+      {
+        "key": "ask",
+        "title": "First reply",
+        "text": "Thanks for texting {business}! Is this about {service}? Reply YES or NO, or tell us what you need.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "inbound_text",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 310.0,
+          "y": 40.0
+        },
+        {
+          "id": "ask",
+          "type": "send_sms",
+          "text": "Thanks for texting {business}! Is this about {service}? Reply YES or NO, or tell us what you need.",
+          "media_url": null,
+          "label": "Text: thanks for texting",
+          "x": 310.0,
+          "y": 160.0
+        },
+        {
+          "id": "wait",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for YES or NO",
+          "x": 310.0,
+          "y": 280.0
+        },
+        {
+          "id": "yes_thanks",
+          "type": "send_sms",
+          "text": "Great, thanks! {owner_name} will call you back as soon as they can.",
+          "media_url": null,
+          "label": "YES: thank them",
+          "x": 80.0,
+          "y": 400.0
+        },
+        {
+          "id": "yes_times",
+          "type": "offer_times",
+          "intro": "Or pick a time that works for you:",
+          "label": "YES: offer open times",
+          "x": 80.0,
+          "y": 520.0
+        },
+        {
+          "id": "yes_owner",
+          "type": "notify_owner",
+          "text": "Hot lead: replied YES about {service}. Please call them back.",
+          "label": "YES: alert the owner",
+          "x": 80.0,
+          "y": 640.0
+        },
+        {
+          "id": "no_ask",
+          "type": "send_sms",
+          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "media_url": null,
+          "label": "NO: ask what they need",
+          "x": 310.0,
+          "y": 400.0
+        },
+        {
+          "id": "no_owner",
+          "type": "notify_owner",
+          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
+          "label": "NO: alert the owner",
+          "x": 310.0,
+          "y": 520.0
+        },
+        {
+          "id": "nm_again",
+          "type": "send_sms",
+          "text": "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.",
+          "media_url": null,
+          "label": "No match: ask again",
+          "x": 540.0,
+          "y": 400.0
+        },
+        {
+          "id": "wait2",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 24,
+          "label": "Wait again",
+          "x": 540.0,
+          "y": 520.0
+        },
+        {
+          "id": "nm_owner",
+          "type": "notify_owner",
+          "text": "A lead texted back and needs a person. Check their texts.",
+          "label": "Still unclear: alert the owner",
+          "x": 540.0,
+          "y": 640.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 310.0,
+          "y": 760.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "ask"
+        },
+        {
+          "from": "ask",
+          "port": "next",
+          "to": "wait"
+        },
+        {
+          "from": "wait",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "yes_thanks",
+          "port": "next",
+          "to": "yes_times"
+        },
+        {
+          "from": "yes_times",
+          "port": "next",
+          "to": "yes_owner"
+        },
+        {
+          "from": "yes_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "no_ask",
+          "port": "next",
+          "to": "no_owner"
+        },
+        {
+          "from": "no_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no_match",
+          "to": "nm_again"
+        },
+        {
+          "from": "nm_again",
+          "port": "next",
+          "to": "wait2"
+        },
+        {
+          "from": "wait2",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "wait2",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "wait2",
+          "port": "no_match",
+          "to": "nm_owner"
+        },
+        {
+          "from": "wait2",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "nm_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "timeout",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [
+      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
+    ],
+    "defaults": {}
+  },
+  {
+    "id": "open-hours-transfer-after-hours-menu",
+    "name": "Open hours: transfer to the owner. After hours: voicemail or text",
+    "summary": "During business hours the call goes to the owner's phone. After hours it gets the voicemail-or-text menu.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "inbound_call",
+    "labels": {
+      "strategy": "Always Answered",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows",
+      "campaign_switching"
+    ],
+    "script": [
+      {
+        "key": "transfer",
+        "title": "Before the transfer",
+        "text": "Thanks for calling {business}. Connecting you now.",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "after_hours",
+        "title": "After hours",
+        "text": "Thanks for calling {business}. We're closed right now. To leave a voicemail, press 1. Or stay on the line and we'll text you.",
+        "spoken": true,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "inbound_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 310.0,
+          "y": 40.0
+        },
+        {
+          "id": "hours",
+          "type": "schedule",
+          "branches": [
+            {
+              "port": "open",
+              "window": {
+                "days": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4
+                ],
+                "start_min": 480,
+                "end_min": 1020
+              }
+            }
+          ],
+          "label": "Open hours?",
+          "x": 310.0,
+          "y": 160.0
+        },
+        {
+          "id": "transfer",
+          "type": "transfer",
+          "announce": "Thanks for calling {business}. Connecting you now.",
+          "label": "Transfer to the owner",
+          "x": 80.0,
+          "y": 280.0
+        },
+        {
+          "id": "menu",
+          "type": "menu",
+          "prompt": "Thanks for calling {business}. We're closed right now. To leave a voicemail, press 1. Or stay on the line and we'll text you.",
+          "digits": [
+            "1"
+          ],
+          "timeout_secs": 6,
+          "label": "After-hours menu",
+          "x": 540.0,
+          "y": 280.0
+        },
+        {
+          "id": "vm",
+          "type": "capture_voicemail",
+          "prompt": "Please leave your name and what you need after the beep. Your message will be recorded.",
+          "max_secs": 120,
+          "label": "Take a voicemail",
+          "x": 425.0,
+          "y": 400.0
+        },
+        {
+          "id": "bye",
+          "type": "play_recording",
+          "text": "We're sending you a text now. Goodbye.",
+          "audio_url": null,
+          "label": "Play: we'll text you",
+          "x": 655.0,
+          "y": 400.0
+        },
+        {
+          "id": "hangup",
+          "type": "hangup",
+          "label": "Hang up",
+          "x": 540.0,
+          "y": 520.0
+        },
+        {
+          "id": "text",
+          "type": "send_sms",
+          "text": "Thanks for calling {business}! We're closed now, but {owner_name} will get back to you first thing. Reply here with anything we should know.",
+          "media_url": null,
+          "label": "Text after the call",
+          "x": 540.0,
+          "y": 640.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 540.0,
+          "y": 760.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "hours"
+        },
+        {
+          "from": "hours",
+          "port": "open",
+          "to": "transfer"
+        },
+        {
+          "from": "hours",
+          "port": "otherwise",
+          "to": "menu"
+        },
+        {
+          "from": "menu",
+          "port": "1",
+          "to": "vm"
+        },
+        {
+          "from": "menu",
+          "port": "timeout",
+          "to": "bye"
+        },
+        {
+          "from": "menu",
+          "port": "invalid",
+          "to": "bye"
+        },
+        {
+          "from": "vm",
+          "port": "next",
+          "to": "hangup"
+        },
+        {
+          "from": "bye",
+          "port": "next",
+          "to": "hangup"
+        },
+        {
+          "from": "hangup",
+          "port": "next",
+          "to": "text"
+        },
+        {
+          "from": "text",
+          "port": "next",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "split-test-first-text",
+    "name": "Split test: open question vs YES / NO",
+    "summary": "Half of missed callers get an open question, half get a yes-or-no question. The dashboard shows which gets more replies and bookings.",
+    "category": "core",
+    "add_on": null,
+    "trigger": "missed_call",
+    "labels": {
+      "strategy": "Yes Ladder",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows",
+      "split_testing"
+    ],
+    "script": [
+      {
+        "key": "a",
+        "title": "Version A",
+        "text": "Hi, this is {business}. Sorry we missed your call! How can we help? Reply here and we'll get right back to you.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "b",
+        "title": "Version B",
+        "text": "Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "missed_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 310.0,
+          "y": 40.0
+        },
+        {
+          "id": "split",
+          "type": "split_test",
+          "test_key": "first-text",
+          "routes": [
+            {
+              "port": "a",
+              "weight": 50
+            },
+            {
+              "port": "b",
+              "weight": 50
+            }
+          ],
+          "label": "Split test: which first text?",
+          "x": 310.0,
+          "y": 160.0
+        },
+        {
+          "id": "text_a",
+          "type": "send_sms",
+          "text": "Hi, this is {business}. Sorry we missed your call! How can we help? Reply here and we'll get right back to you.",
+          "media_url": null,
+          "label": "A: open question",
+          "x": 80.0,
+          "y": 280.0
+        },
+        {
+          "id": "ask",
+          "type": "send_sms",
+          "text": "Hi, this is {business}. Sorry we missed your call! Is this about {service}? Reply YES or NO.",
+          "media_url": null,
+          "label": "B: yes-or-no question",
+          "x": 540.0,
+          "y": 280.0
+        },
+        {
+          "id": "wait_a",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for a reply",
+          "x": 80.0,
+          "y": 400.0
+        },
+        {
+          "id": "owner_a",
+          "type": "notify_owner",
+          "text": "A missed caller texted back. Check their texts.",
+          "label": "Alert the owner",
+          "x": 80.0,
+          "y": 520.0
+        },
+        {
+          "id": "wait",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 48,
+          "label": "Wait for YES or NO",
+          "x": 540.0,
+          "y": 400.0
+        },
+        {
+          "id": "yes_thanks",
+          "type": "send_sms",
+          "text": "Great, thanks! {owner_name} will call you back as soon as they can.",
+          "media_url": null,
+          "label": "YES: thank them",
+          "x": 310.0,
+          "y": 520.0
+        },
+        {
+          "id": "yes_times",
+          "type": "offer_times",
+          "intro": "Or pick a time that works for you:",
+          "label": "YES: offer open times",
+          "x": 310.0,
+          "y": 640.0
+        },
+        {
+          "id": "yes_owner",
+          "type": "notify_owner",
+          "text": "Hot lead: replied YES about {service}. Please call them back.",
+          "label": "YES: alert the owner",
+          "x": 310.0,
+          "y": 760.0
+        },
+        {
+          "id": "no_ask",
+          "type": "send_sms",
+          "text": "No problem, thanks for letting us know. What can we help you with? Just reply here.",
+          "media_url": null,
+          "label": "NO: ask what they need",
+          "x": 540.0,
+          "y": 520.0
+        },
+        {
+          "id": "no_owner",
+          "type": "notify_owner",
+          "text": "A lead replied NO to \"{service}\" and may need something else. Check their texts.",
+          "label": "NO: alert the owner",
+          "x": 540.0,
+          "y": 640.0
+        },
+        {
+          "id": "nm_again",
+          "type": "send_sms",
+          "text": "Sorry, I didn't catch that. Reply YES or NO, or just tell us what you need.",
+          "media_url": null,
+          "label": "No match: ask again",
+          "x": 770.0,
+          "y": 520.0
+        },
+        {
+          "id": "wait2",
+          "type": "wait_for_reply",
+          "yes_words": [
+            "yes",
+            "y",
+            "yeah",
+            "yep",
+            "yes please",
+            "sure",
+            "ok",
+            "okay",
+            "correct",
+            "si",
+            "sí"
+          ],
+          "no_words": [
+            "no",
+            "n",
+            "nope",
+            "no thanks",
+            "no thank you",
+            "not interested",
+            "wrong number"
+          ],
+          "wait_hours": 24,
+          "label": "Wait again",
+          "x": 770.0,
+          "y": 640.0
+        },
+        {
+          "id": "nm_owner",
+          "type": "notify_owner",
+          "text": "A lead texted back and needs a person. Check their texts.",
+          "label": "Still unclear: alert the owner",
+          "x": 770.0,
+          "y": 760.0
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "label": "End",
+          "x": 540.0,
+          "y": 880.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "split"
+        },
+        {
+          "from": "split",
+          "port": "a",
+          "to": "text_a"
+        },
+        {
+          "from": "split",
+          "port": "b",
+          "to": "ask"
+        },
+        {
+          "from": "text_a",
+          "port": "next",
+          "to": "wait_a"
+        },
+        {
+          "from": "wait_a",
+          "port": "yes",
+          "to": "owner_a"
+        },
+        {
+          "from": "wait_a",
+          "port": "no",
+          "to": "owner_a"
+        },
+        {
+          "from": "wait_a",
+          "port": "no_match",
+          "to": "owner_a"
+        },
+        {
+          "from": "wait_a",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "owner_a",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "ask",
+          "port": "next",
+          "to": "wait"
+        },
+        {
+          "from": "wait",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "yes_thanks",
+          "port": "next",
+          "to": "yes_times"
+        },
+        {
+          "from": "yes_times",
+          "port": "next",
+          "to": "yes_owner"
+        },
+        {
+          "from": "yes_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "no_ask",
+          "port": "next",
+          "to": "no_owner"
+        },
+        {
+          "from": "no_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "no_match",
+          "to": "nm_again"
+        },
+        {
+          "from": "nm_again",
+          "port": "next",
+          "to": "wait2"
+        },
+        {
+          "from": "wait2",
+          "port": "yes",
+          "to": "yes_thanks"
+        },
+        {
+          "from": "wait2",
+          "port": "no",
+          "to": "no_ask"
+        },
+        {
+          "from": "wait2",
+          "port": "no_match",
+          "to": "nm_owner"
+        },
+        {
+          "from": "wait2",
+          "port": "timeout",
+          "to": "end"
+        },
+        {
+          "from": "nm_owner",
+          "port": "next",
+          "to": "end"
+        },
+        {
+          "from": "wait",
+          "port": "timeout",
+          "to": "end"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [
+      "YES and NO replies: what each one does is a default until David confirms it. YES = thank them, text open times from the CoreSwift calendar (or the booking link) and alert the owner. NO = ask what they need instead, alert the owner, and stop automatic texts (the lead stays open). Other option for NO: close the lead."
+    ],
+    "defaults": {}
+  },
+  {
+    "id": "voice-receptionist",
+    "name": "Voice receptionist",
+    "summary": "Answers every call with an AI receptionist that answers questions from your business info, books from the CoreSwift calendar, transfers or takes a message.",
+    "category": "add_on",
+    "add_on": "Voice receptionist",
+    "trigger": "inbound_call",
+    "labels": {
+      "strategy": "Always Answered",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "campaign_flows",
+      "voice_receptionist"
+    ],
+    "script": [
+      {
+        "key": "greeting",
+        "title": "Greeting",
+        "text": "Thanks for calling {business}. You've reached the automated assistant.",
+        "spoken": true,
+        "note": "Says up front that it's automated."
+      },
+      {
+        "key": "recording_notice",
+        "title": "Recording notice",
+        "text": "This call may be recorded so we can follow up.",
+        "spoken": true,
+        "note": "Spoken before recording starts. Wording to be checked by a lawyer."
+      },
+      {
+        "key": "ask",
+        "title": "Open question",
+        "text": "How can I help you today?",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "offer_times",
+        "title": "Offering times",
+        "text": "I have Wednesday at 2, Wednesday at 4, or Thursday at 9. Which works best?",
+        "spoken": true,
+        "note": "Times are read from the CoreSwift calendar on every call."
+      },
+      {
+        "key": "booked",
+        "title": "After booking",
+        "text": "You're booked for Wednesday at 2. I'll text you a confirmation. Is there anything else?",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "time_taken",
+        "title": "When a time just filled",
+        "text": "Sorry, that time was just taken. I have Wednesday at 4 or Thursday at 9. Which works best?",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "transfer",
+        "title": "Transfer",
+        "text": "Sure, connecting you now.",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "message",
+        "title": "Taking a message",
+        "text": "Let me take a message so the team can call you back. What would you like them to know?",
+        "spoken": true,
+        "note": null
+      },
+      {
+        "key": "goodbye",
+        "title": "Goodbye",
+        "text": "Got it. I've passed that to the team, and they'll get back to you. Thanks for calling. Goodbye.",
+        "spoken": true,
+        "note": null
+      }
+    ],
+    "flow": {
+      "trigger": "inbound_call",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "Start",
+          "x": 80.0,
+          "y": 40.0
+        },
+        {
+          "id": "ai",
+          "type": "receptionist",
+          "label": "Voice receptionist",
+          "x": 80.0,
+          "y": 160.0
+        }
+      ],
+      "edges": [
+        {
+          "from": "start",
+          "port": "next",
+          "to": "ai"
+        }
+      ]
+    },
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "outbound-callback",
+    "name": "Callback within two minutes",
+    "summary": "Calls a missed caller back within about a minute (only with their consent on file), and hands them to the receptionist when a person answers.",
+    "category": "add_on",
+    "add_on": "Voice receptionist",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "outbound_caller"
+    ],
+    "script": [
+      {
+        "key": "opener",
+        "title": "When a person answers",
+        "text": "Hi, this is the automated assistant for {business}, calling you back about the call we just missed. How can we help?",
+        "spoken": true,
+        "note": "Says it's automated in the first sentence."
+      },
+      {
+        "key": "voicemail",
+        "title": "When voicemail answers",
+        "text": "Hi, this is {business} returning your call. Reply to our text or call us back any time. Thanks!",
+        "spoken": true,
+        "note": "Under 15 seconds."
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "voicemail-drop",
+    "name": "Voicemail drop",
+    "summary": "Leaves a short recorded message on voicemail for leads who agreed to calls. Hangs up politely if a person answers.",
+    "category": "add_on",
+    "add_on": "Voice receptionist",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Win Back",
+      "temperature": "cold",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "voicemail_drop"
+    ],
+    "script": [
+      {
+        "key": "message",
+        "title": "Recorded message",
+        "text": "Hi, it's {owner_name} from {business}. I'm following up on your request about {service}. Text or call this number back when it's good for you. Thanks!",
+        "spoken": true,
+        "note": "Record it in your own voice, 20 to 30 seconds, as an mp3."
+      },
+      {
+        "key": "person_answered",
+        "title": "If a person answers",
+        "text": "Sorry to bother you, we'll try you another time. Goodbye.",
+        "spoken": true,
+        "note": null
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "book-by-text",
+    "name": "Book by text",
+    "summary": "When someone asks to book, texts the next three open times from the CoreSwift calendar. Replying 1, 2 or 3 books it, after checking the time is still free.",
+    "category": "add_on",
+    "add_on": "Smart texting",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "hot",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "thread_booking"
+    ],
+    "script": [
+      {
+        "key": "offer",
+        "title": "Open times",
+        "text": "{business}: here are the next open times:\n1) Wed 2 PM\n2) Wed 4 PM\n3) Thu 9 AM\nReply 1, 2, 3 to book.\nOr pick any time here: {booking_link}",
+        "spoken": false,
+        "note": "Times come from the CoreSwift calendar when the text goes out."
+      },
+      {
+        "key": "booked",
+        "title": "Booked",
+        "text": "{business}: you're booked for Wed 2 PM. Reply here if you need to change it.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "filled",
+        "title": "Time just filled",
+        "text": "{business}: sorry, that time just filled. Here are the next open times:",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "calendar_down",
+        "title": "Calendar can't be read",
+        "text": "{business}: you can pick a time that works for you here: {booking_link}",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "lead-questions",
+    "name": "Text-back that finds leads",
+    "summary": "After the text-back, asks two or three short questions (what they need, where, how soon), scores the lead and saves it in CoreSwift.",
+    "category": "add_on",
+    "add_on": "Smart texting",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Give Give Ask",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "lead_finder"
+    ],
+    "script": [
+      {
+        "key": "q1",
+        "title": "Question 1",
+        "text": "What can we help you with?",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "q2",
+        "title": "Question 2",
+        "text": "Thanks! What's your ZIP code?",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "q3",
+        "title": "Question 3",
+        "text": "Got it. How soon do you need this: today, this week, or just planning?",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "done",
+        "title": "Done",
+        "text": "Thanks! {owner_name} will reach out shortly.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "two-minute-alarm",
+    "name": "Two-minute alarm",
+    "summary": "If a missed call hasn't been texted back within two minutes, pages the VA or owner.",
+    "category": "add_on",
+    "add_on": "Smart texting",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Speed to Lead",
+      "temperature": "warm",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "two_minute_alarm"
+    ],
+    "script": [
+      {
+        "key": "page",
+        "title": "Page to staff",
+        "text": "Missed call for {business} has had no text-back for 2 minutes. Please follow up now.",
+        "spoken": false,
+        "note": "Sent from the alert number, never the client's own."
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  },
+  {
+    "id": "pause-by-text",
+    "name": "Pause or cancel by text",
+    "summary": "Customers on a repeat plan can reply PAUSE or CANCEL PLAN. A cancel is confirmed with one more reply first.",
+    "category": "add_on",
+    "add_on": "Smart texting",
+    "trigger": "script",
+    "labels": {
+      "strategy": "Win Back",
+      "temperature": "hot",
+      "good_for": [
+        "Home services",
+        "Plumbing",
+        "HVAC",
+        "Handyman",
+        "Auto detailing",
+        "Junk removal",
+        "Moving",
+        "Pool service",
+        "Trash can cleaning",
+        "Pet services",
+        "Courier and delivery",
+        "Law offices",
+        "Real estate teams",
+        "Restaurants",
+        "Marketing agencies"
+      ],
+      "we_use_it_for": []
+    },
+    "requires": [
+      "pause_by_text"
+    ],
+    "script": [
+      {
+        "key": "paused",
+        "title": "Paused",
+        "text": "{business}: your plan is paused. Reply RESUME any time.",
+        "spoken": false,
+        "note": null
+      },
+      {
+        "key": "confirm_cancel",
+        "title": "Confirm a cancel",
+        "text": "{business}: reply CONFIRM to cancel your plan, or ignore this to keep it.",
+        "spoken": false,
+        "note": "CANCEL on its own is a carrier opt-out word and stops all texts; plans use CANCEL PLAN."
+      },
+      {
+        "key": "cancelled",
+        "title": "Cancelled",
+        "text": "{business}: your plan is cancelled. We'd love to have you back any time.",
+        "spoken": false,
+        "note": null
+      }
+    ],
+    "flow": null,
+    "plan_slugs": [],
+    "released_on": null,
+    "built_in": true,
+    "version": 1,
+    "to_confirm": [],
+    "defaults": {}
+  }
+];
+const NUMBER = "+18135550100";
+const db = { campaigns: [], plan: null, splits: [], assigned: { "call-menu-voicemail-or-text": ["t1"] } };
+const now = () => new Date().toISOString();
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const lockedAddOn = "Voice receptionist"; // the sample client has Smart texting, not Voice receptionist
+const PALETTE = [["start","Start","Flow",false],["play_recording","Play recording","Call",true],["menu","Menu (press a key)","Call",true],["capture_voicemail","Take a voicemail","Call",true],["transfer","Transfer to owner","Call",true],["receptionist","Voice receptionist","Call",true],["hangup","Hang up","Call",true],["send_sms","Send text","Text",false],["wait_for_reply","Wait for YES / NO","Text",false],["offer_times","Offer open times","Booking",false],["send_booking_link","Send booking link","Booking",false],["offer_callback","Ask for a callback","Team",false],["notify_owner","Alert the owner","Team",false],["close_lead","Close the lead","Team",false],["split_test","Split test","Routing",false],["schedule","Day and time","Routing",false],["wait","Wait","Routing",false],["end","End","Flow",false]];
+
+function seed() {
+  for (const id of ["call-menu-voicemail-or-text", "missed-call-text-back", "inbound-text"]) {
+    const t = TEMPLATES.find((x) => x.id === id);
+    db.campaigns.push({ id: "c-" + id, tenant_id: "t1", name: t.name, template_id: id, flow: copy(t.flow), vars: copy(t.defaults || {}), status: "live", updated_at: now() });
+  }
+  db.splits.push({ id: "s1", tenant_id: "t1", name: "Text-back: open question vs YES/NO", arms: [{ key: "a", campaign_id: "c-missed-call-text-back", weight: 50 }, { key: "b", campaign_id: "c-call-menu-voicemail-or-text", weight: 50 }], goal: "booked", min_sample: 50, status: "running", started_at: now() });
+  const c = (id) => ({ type: "campaign", campaign_id: "c-" + id });
+  db.plan = { tenant_id: "t1", number: NUMBER, slots: [
+    { id: "s-mw", label: "Text-back days", window: { days: [0, 2], start_min: 0, end_min: 1440 }, target: c("missed-call-text-back") },
+    { id: "s-tf", label: "Inbound text days", window: { days: [3, 4], start_min: 0, end_min: 1440 }, target: c("inbound-text") },
+    { id: "s-ah", label: "After hours", window: { days: [], start_min: 1080, end_min: 480 }, target: c("call-menu-voicemail-or-text") } ],
+    default_target: c("missed-call-text-back"), manual: null, updated_at: now() };
+}
+seed();
+
+function sampleDashboard(days, admin) {
+  let r = 7;
+  const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+  const by_day = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 864e5);
+    const missed = Math.round(6 + rnd() * 10 + (d.getDay() === 1 ? 6 : 0));
+    const replied = Math.round(missed * (0.45 + rnd() * 0.2));
+    const booked = Math.round(replied * (0.3 + rnd() * 0.2));
+    by_day.push({ date: d.toISOString().slice(0, 10), missed_calls: missed, texts_sent: Math.round(missed * 1.8), replied, booked, voicemails: Math.round(missed * 0.25), credits: Math.round(missed * 4) });
+  }
+  const sum = (k) => by_day.reduce((a, x) => a + x[k], 0);
+  const people = sum("missed_calls");
+  const totals = { missed_calls: people, calls_answered: Math.round(people * 0.3), voicemails: sum("voicemails"), menu_presses: Math.round(people * 0.12), menu_no_key: Math.round(people * 0.18), texts_sent: sum("texts_sent"), texts_held_quiet_hours: Math.round(people * 0.04), texts_blocked: Math.round(people * 0.02), texts_received: Math.round(sum("replied") * 2.1), people, people_replied: sum("replied"), reply_rate: sum("replied") / people, yes: Math.round(sum("replied") * 0.6), no: Math.round(sum("replied") * 0.2), no_match: Math.round(sum("replied") * 0.2), no_reply: people - sum("replied"), times_offered: Math.round(sum("replied") * 0.6), booked: sum("booked"), booking_rate: sum("booked") / people, callbacks_offered: 4, owner_alerts: sum("replied"), transferred: 9, to_receptionist: 0, receptionist_minutes: 0, call_minutes: Math.round(people * 0.6), opted_out: 3, closed: 2, credits: sum("credits") };
+  const previous = Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, typeof v === "number" ? v * 0.86 : v]));
+  const heat = [...Array(7)].map((_, d) => [...Array(24)].map((_, hr) => (hr < 7 || hr > 21 ? Math.round(rnd() * 1) : Math.round((hr >= 11 && hr <= 14 ? 9 : 4) * rnd() + (d < 5 ? 3 : 0)))));
+  const row = (id, name, f) => ({ id, name, people: Math.round(people * f), replied: Math.round(sum("replied") * f), yes: Math.round(totals.yes * f), booked: Math.round(totals.booked * f), voicemails: Math.round(totals.voicemails * f), missed_calls: Math.round(people * f), texts_sent: Math.round(totals.texts_sent * f), credits: Math.round(totals.credits * f), reply_rate: totals.reply_rate * (0.85 + f * 0.4), booking_rate: totals.booking_rate * (0.8 + f * 0.5) });
+  return {
+    tenant_id: admin ? null : "t1", totals, previous, by_day, missed_by_hour: heat,
+    campaigns: [row("c1", "Call menu: voicemail or text (SMS Campaign Flow)", 0.45), row("c2", "Missed-call text-back", 0.35), row("c3", "Inbound text", 0.2)],
+    schedule_slots: [row("s-mw", "Text-back days", 0.3), row("s-tf", "Inbound text days", 0.25), row("s-ah", "After hours", 0.3), row("default", "Default", 0.15)],
+    splits: [{ test_id: "s1", name: "Text-back: open question vs YES/NO", goal: "booked", min_sample: 50, winner: "b", confidence: 0.97, verdict: "B wins: 31% vs 19%, 97% sure.", arms: [{ key: "a", people: 120, replied: 52, yes: 0, booked: 23, conversions: 23, rate: 23 / 120, credits: 900 }, { key: "b", people: 118, replied: 70, yes: 49, booked: 37, conversions: 37, rate: 37 / 118, credits: 1100 }] }],
+    costs: [{ action: "sms_sent", label: "Texts sent", units: totals.texts_sent, credits: totals.texts_sent }, { action: "sms_received", label: "Texts received", units: totals.texts_received, credits: totals.texts_received }, { action: "call_minute", label: "Call minutes", units: totals.call_minutes, credits: totals.call_minutes }, { action: "transfer", label: "Transfers", units: 9, credits: 90 }, { action: "lead_lookup", label: "Caller lookups", units: people, credits: people }],
+    menu_keys: { "Pressed 1": totals.menu_presses, "No key": totals.menu_no_key },
+    plan: admin ? null : { plan_name: "Starter", included_credits: 1500, used_credits: Math.min(1450, totals.credits), balance: 1500 - totals.credits },
+    clients: admin ? [row("t1", "Acme Plumbing", 0.4), row("t2", "Sunny Pool Care", 0.25), row("t3", "Bright Smile Junk Removal", 0.2), row("t4", "SwiftImpact Solutions", 0.15)] : [],
+  };
+}
+
+const api = {
+  nodeTypes: async () => ({ nodes: PALETTE.map(([type, name, group, voice]) => ({ type, name, group, voice, available: type !== "receptionist", needs: type === "receptionist" ? "voice_receptionist" : null })), placeholders: ["business", "owner_name", "service", "booking_link", "caller_first_name", "hours", "website"] }),
+  library: async () => TEMPLATES.map((t) => ({ template: t, locked: t.add_on === lockedAddOn, lock_reason: t.add_on === lockedAddOn ? `Part of the ${lockedAddOn} add-on` : null, assigned: (db.assigned[t.id] || []).includes("t1") })),
+  downloadUrl: (tid, fmt) => `../../templates/${tid}.${fmt}`,
+  validate: async (flow) => ({ problems: quickCheck(flow) }),
+  campaigns: async () => copy(db.campaigns),
+  fromTemplate: async (tid) => { const t = TEMPLATES.find((x) => x.id === tid); const c = { id: "c-" + Math.random().toString(36).slice(2, 8), tenant_id: "t1", name: t.name, template_id: tid, flow: copy(t.flow), vars: copy(t.defaults || {}), status: "draft", updated_at: now() }; db.campaigns.push(c); return copy(c); },
+  campaign: async (id) => { const c = db.campaigns.find((x) => x.id === id); return { campaign: copy(c), problems: quickCheck(c.flow) }; },
+  saveCampaign: async (id, b) => { const c = db.campaigns.find((x) => x.id === id); const p = b.flow ? quickCheck(b.flow) : []; if (p.some((x) => x.error)) throw Object.assign(new Error("the flow has problems"), { problems: p }); if (b.flow) c.flow = b.flow; if (b.name) c.name = b.name; return { campaign: copy(c), problems: p }; },
+  setStatus: async (id, status) => { const c = db.campaigns.find((x) => x.id === id); if (status === "live" && quickCheck(c.flow).some((p) => p.error)) throw Object.assign(new Error("the flow has problems"), { problems: quickCheck(c.flow) }); c.status = status; return copy(c); },
+  plan: async () => ({ plan: copy(db.plan), active_now: { target: db.plan.manual?.target || db.plan.slots[2].target, why: db.plan.manual ? { from: "manual" } : { from: "slot", slot_id: "s-ah", label: "After hours" } } }),
+  savePlan: async (n, b) => { db.plan.slots = b.slots; db.plan.default_target = b.default_target; return { plan: copy(db.plan), problems: [] }; },
+  toggle: async (n, target, hours) => { db.plan.manual = { target, until: hours ? new Date(Date.now() + hours * 36e5).toISOString() : null, set_at: now() }; return copy(db.plan); },
+  untoggle: async () => { db.plan.manual = null; return copy(db.plan); },
+  splits: async () => copy(db.splits),
+  newSplit: async (b) => { const s = { id: "s" + (db.splits.length + 1), tenant_id: "t1", status: "running", started_at: now(), ...b }; db.splits.push(s); return s; },
+  stopSplit: async (id) => { const s = db.splits.find((x) => x.id === id); s.status = "stopped"; return s; },
+  analytics: async (days) => sampleDashboard(days, false),
+};
+const adminApi = {
+  templates: async () => TEMPLATES.map((t) => ({ template: t, assigned_to: db.assigned[t.id] || [] })),
+  tenants: async () => [{ id: "t1", name: "Acme Plumbing" }, { id: "t2", name: "Sunny Pool Care" }, { id: "t3", name: "Bright Smile Junk Removal" }, { id: "sw", name: "SwiftSoftware" }],
+  assign: async (tid, ids) => { db.assigned[tid] = [...new Set([...(db.assigned[tid] || []), ...ids])]; },
+  downloadUrl: (tid, fmt) => `../../templates/${tid}.${fmt}`,
+  analytics: async (days) => sampleDashboard(days, true),
+};
+const app = document.getElementById("app");
+const show = (v) => (v === "admin" ? mountAdmin(app, adminApi) : mountCampaigns(app, api, { tenantId: "t1", number: NUMBER, start: new URLSearchParams(location.search).get("tab") || "builder" }));
+document.querySelectorAll("input[name=v]").forEach((r) => r.addEventListener("change", (e) => show(e.target.value)));
+show("client");
+</script>
+</body>
+</html>

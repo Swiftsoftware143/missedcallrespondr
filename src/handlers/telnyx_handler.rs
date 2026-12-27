@@ -1189,6 +1189,21 @@ pub(crate) async fn intake_inbound_call(
         },
     );
 
+    // -- CAMPAIGNS (kanban t_5f549b34): when the campaigns wiring is mounted AND a missed-call
+    //    campaign owns this caller, the campaign sends the first text itself, so the host's own
+    //    response rule is skipped (INSTALL.md section 7). `None` while campaigns are off — the
+    //    response rule below runs exactly as today.
+    if let Some(Some(_run)) =
+        crate::voice_text_campaigns::on_missed_call(&tenant_id.to_string(), &normalized_caller)
+            .await
+    {
+        tracing::info!(
+            %tenant_id,
+            "missed-call campaign owns this text-back; the host response rule is skipped"
+        );
+        return Ok(Some(call_id));
+    }
+
     // -- RESPONSE RULES (kanban t_31f9cf38). The tenant's ACTIVE rules are evaluated for this
     //    call: the first match by priority performs its action — a text back to the caller through
     //    whichever transport owns the number, or a callback queued in `follow_ups`. Spawned like

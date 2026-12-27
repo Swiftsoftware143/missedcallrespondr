@@ -44,8 +44,37 @@ existing webhook and missed-call path), `worker.rs`, `routes.rs` (admin JSON, be
 - A Postgres `Store` impl (tables are provided).
 - Submitting 10DLC to Telnyx (Agent Hub's Texting Registrar or the portal does that).
 
+## Second update (Dec 27): campaigns, builder, switching, split tests, analytics, booking
+
+From David's messages on Dec 27: his "SMS Campaign Flow" doc as a template, templates for the
+basic text-back and every add-on (scripts for the recorded parts), downloads like his doc,
+switching campaign types on one number by day and time, split testing, the visual builder
+like the picture in his doc, a robust analytics dashboard, and every booking reading the
+CoreSwift calendar.
+
+| Item | Where | Notes |
+|---|---|---|
+| Flow graph and checks | `campaigns/flow.rs` | 18 step types matching his canvas: Start, Play recording, Menu (press a key; outputs per key, Timeout, Wrong key), Take a voicemail, Send text, Wait for YES / NO (Yes, No, No match, Timeout), Split test, Day and time, Offer open times, Send booking link, Ask for a callback, Alert the owner, Close the lead, Voice receptionist, Transfer, Wait, Hang up, End. Checked on every save: unconnected outputs, call steps in a text-only campaign or after a hang-up, opt-out words used as YES/NO, bad placeholders, recording notice. |
+| Template library | `campaigns/library.rs` | 13 built-ins: his SMS Campaign Flow (call menu: voicemail or text, YES/NO), missed-call text-back, text-back with YES/NO, inbound text, open hours transfer / after-hours menu, split test of the first text; scripts for Voice receptionist, callback, voicemail drop, book by text, lead questions, two-minute alarm, pause by text. Labels like Agent Hub (strategy, Cold/Warm/Hot, Good for, We use it for). Plan unlocks, monthly release date, admin assign to accounts, locked add-on templates in the user menu. |
+| Downloads | `campaigns/export.rs` | Word (.docx, laid out like his doc: labels, script, flow in words, what's waiting on a decision), plain text, JSON (uploadable back as a custom template). Samples of all 13 are in `../templates/`. |
+| Flow runner | `campaigns/runner.rs` | Answers the call, plays, gathers a key, records a voicemail (saved to CoreSwift as a note), hangs up, texts, waits for replies, offers times, alerts the owner. Every text through the gate. Credits checked before each paid step and recorded after. |
+| Switching on one number | `campaigns/schedule.rs` | One campaign active per number: manual toggle (for N hours or until switched back), then time slots by day and time, then the default. Overlaps are flagged. |
+| Split tests | `campaigns/split.rs` | Between campaigns on a number, or inside a flow with the Split test step. Weighted, sticky per caller. Winner only with the minimum sample per side and 95% confidence; otherwise "not enough data yet" with counts. |
+| Analytics | `campaigns/analytics.rs`, `ui/analytics.js` | Missed calls caught, people, texts sent/held/blocked, reply rate, YES/NO/other/no reply, time offers, bookings and rate, voicemails, menu choices, receptionist and call minutes, transfers, opt-outs, credits used vs plan, credits by action, by day (with table view), missed calls by weekday and hour, by campaign, by schedule slot, split-test results, and per client for the admin. Compared with the period before. |
+| Builder and screens | `ui/` | Drag-and-drop canvas with connected lines (`flow-canvas.js`), library, schedule week grid with toggle and split-test setup, dashboard, admin master library. `preview.html` runs everything on sample data. |
+| Booking | `booking.rs` (+ receptionist, thread booking) | One path that reads the CoreSwift calendar, re-checks the time before booking, and falls back to the link. |
+| Usage meter | `campaigns/usage.rs` | Per-action credit costs from David's Dec 27 decision (1 credit = 1 text at $0.02, figures halved); segments and started minutes counted like Telnyx. |
+
+Defaults waiting on David: what YES and NO do (YES = thank them, text open times from the
+calendar, alert the owner; NO = ask what they need instead, alert the owner, stop automatic
+texts, lead stays open; option: close the lead on NO).
+
 ## Tested
 
-53 offline unit tests with mocked Telnyx, CoreSwift, Agent Hub and plans, test numbers only
+86 offline unit tests (53 before, 33 new: every built-in template validates, his flow end to
+end for press 1, no key, YES with booking, NO, unclear replies, STOP, hang-ups, switching by
+day and manual toggle, split tests, kill switch, no credits, switches off, add-on steps
+skipped, consent on follow-ups, the API with sign-in checks, downloads, receptionist minutes).
+Earlier: 53 offline unit tests with mocked Telnyx, CoreSwift, Agent Hub and plans, test numbers only
 (555-01xx), run twice: in-memory store and SQLite with the real migration. Also builds with no
 optional features. Nothing was run against live Telnyx, CoreSwift, Agent Hub or Respondr.

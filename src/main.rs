@@ -56,6 +56,7 @@ mod state;
 mod validation;
 mod voice_text;
 mod voice_text_api;
+mod voice_text_campaigns;
 mod workspaces;
 
 /// The ONE app-specific datum for `src/integration_schema.rs` (fleet-canonical generic module).
@@ -379,11 +380,22 @@ async fn main() -> anyhow::Result<()> {
     crate::voice_text::install(voice_text_svc.clone());
     crate::voice_text::spawn_worker(&voice_text_svc);
 
+    // Campaigns half of the voice + texting crate (kanban t_5f549b34, Duet 01MAWMN84NYC11HTCRQSFQN8E1).
+    // OFF unless RESPONDR_VOICE_TEXT=1 AND RESPONDR_VOICE_TEXT_CAMPAIGNS=1; every one of the five
+    // per-tenant switches stays OFF. No router, no worker, no event hook while it is off.
+    let voice_text_campaigns = crate::voice_text_campaigns::build(service_pool.clone());
+    crate::voice_text_campaigns::install(voice_text_campaigns.clone());
+    crate::voice_text_campaigns::spawn_worker(&voice_text_campaigns);
+
     // PATH C (kanban t_e57bb1c3): settles a ring-first call whose webhook never arrived, so a caller
     // can never be left parked on a silent line past the ring window.
     crate::handlers::call_routing::spawn_sweeper(app_state.clone());
 
-    let app = crate::voice_text::mount(routes::create_router(app_state, mcp_door), &voice_text_svc);
+    let app = crate::voice_text::mount(
+        routes::create_router(app_state.clone(), mcp_door),
+        &voice_text_svc,
+    );
+    let app = crate::voice_text_campaigns::mount(app, app_state, &voice_text_campaigns);
     let addr: SocketAddr = format!("{}:{}", cfg.server_host, cfg.server_port).parse()?;
     tracing::info!("MissedCall Respondr starting on {}", addr);
 

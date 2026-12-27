@@ -14,7 +14,9 @@
 //! [`coreswift::CoreSwiftApi`] (booking/CRM) and [`brain::Brain`] (answers and intent).
 //! See `INSTALL.md` for where each module mounts.
 
+pub mod booking;
 pub mod brain;
+pub mod campaigns;
 pub mod clock;
 pub mod config;
 pub mod coreswift;

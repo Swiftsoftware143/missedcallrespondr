@@ -22,10 +22,20 @@ pub enum Feature {
     KillSwitch,
     PauseByText,
     LeakCheck,
+    /// Campaign template library, downloads and the visual builder's save/validate API.
+    CampaignTemplates,
+    /// Runs campaign flows: answering calls with a call menu, flow texts, YES/NO replies.
+    CampaignFlows,
+    /// Picks which campaign runs on a number by schedule, with a manual toggle.
+    CampaignSwitching,
+    /// Split tests between campaigns (or inside a flow) on the same number.
+    SplitTesting,
+    /// The analytics dashboard (client and admin views).
+    Analytics,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 15] = [
+    pub const ALL: [Feature; 20] = [
         Feature::VoiceReceptionist,
         Feature::OutboundCaller,
         Feature::CallRecording,
@@ -41,6 +51,11 @@ impl Feature {
         Feature::KillSwitch,
         Feature::PauseByText,
         Feature::LeakCheck,
+        Feature::CampaignTemplates,
+        Feature::CampaignFlows,
+        Feature::CampaignSwitching,
+        Feature::SplitTesting,
+        Feature::Analytics,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -60,6 +75,11 @@ impl Feature {
             Feature::KillSwitch => "kill_switch",
             Feature::PauseByText => "pause_by_text",
             Feature::LeakCheck => "leak_check",
+            Feature::CampaignTemplates => "campaign_templates",
+            Feature::CampaignFlows => "campaign_flows",
+            Feature::CampaignSwitching => "campaign_switching",
+            Feature::SplitTesting => "split_testing",
+            Feature::Analytics => "analytics",
         }
     }
 
@@ -151,6 +171,10 @@ pub struct Config {
     pub alert_from_number: Option<String>,
     /// VA phone for the two-minute alarm when the client has none of its own.
     pub default_va_phone: Option<String>,
+    /// Soonest a booking can start, in minutes from now (on top of CoreSwift's own buffers).
+    pub booking_min_notice_mins: i64,
+    /// Furthest out a booking can be offered, in days.
+    pub booking_days_ahead: i64,
 }
 
 impl Default for Config {
@@ -168,6 +192,8 @@ impl Default for Config {
             consent_retention_years: 4,
             alert_from_number: None,
             default_va_phone: None,
+            booking_min_notice_mins: 60,
+            booking_days_ahead: 14,
         }
     }
 }
@@ -197,6 +223,12 @@ impl Config {
         }
         if let Some(v) = num("RESPONDR_ALARM_AFTER_SECS") {
             c.alarm_after_secs = v.clamp(30, 3600);
+        }
+        if let Some(v) = num("RESPONDR_BOOKING_MIN_NOTICE_MINS") {
+            c.booking_min_notice_mins = v.clamp(0, 7 * 24 * 60);
+        }
+        if let Some(v) = num("RESPONDR_BOOKING_DAYS_AHEAD") {
+            c.booking_days_ahead = v.clamp(1, 90);
         }
         if let Ok(v) = std::env::var("RESPONDR_TEXT_BACK_REQUIRES_CONSENT") {
             c.text_back_requires_consent = matches!(v.trim(), "1" | "true" | "on");

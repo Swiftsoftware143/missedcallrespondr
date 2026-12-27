@@ -17,7 +17,7 @@ respondr-voice-text = { path = "../respondr-voice-text" }
 # Postgres host, or you have your own DB layer: default-features = false, features = ["http-clients"]
 ```
 
-Run `cargo test` in the crate first (53 offline tests, no network, no real numbers).
+Run `cargo test` in the crate first (86 offline tests, no network, no real numbers).
 `RESPONDR_TEST_STORE=sqlite cargo test` runs the same tests on SQLite with the real migration.
 
 ## 2. Database
@@ -27,7 +27,7 @@ Run `cargo test` in the crate first (53 offline tests, no network, no real numbe
 - **Postgres:** `migrations/postgres/...sql` creates the same tables. There is no Postgres `Store`
   yet: implement the `store::Store` trait over these tables (the SQLite impl is the template; swap
   `?` for `$1..` and `INSERT OR IGNORE` for `ON CONFLICT DO NOTHING`).
-- 14 new tables, all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
+- 14 new tables in the first migration and 8 in the second (`20261227000002_respondr_campaigns.sql`), all `respondr_*`. Nothing existing is altered or dropped. Rollback = drop them.
 - **Fill `respondr_tenants`** with one row per client (id, business name, time zone, the
   Respondr number in E.164, Telnyx Call Control connection id, messaging profile id, owner
   phone, VA phone, `knowledge` JSON). Or implement `Store::get_tenant` / `tenant_by_number`
@@ -110,3 +110,93 @@ only decide whether they also apply to the old text-back and whether the admin r
 - A lawyer's read on: AI voice disclosure and consent for callbacks and voicemail drops (TCPA,
   Florida s. 501.059), whether the missed-call text-back needs prior consent, 8am–9pm and 3 a day
   as the limits, and the recording announcement wording (Florida is all-party consent).
+
+## 7. Campaigns: template library, visual builder, switching, split tests, analytics
+
+Added Dec 27 (second update). Everything lives in `src/campaigns/` and `ui/`, next to the 16
+modules, not inside them. With the five new switches off nothing changes.
+
+### Wiring
+
+```rust
+use respondr_voice_text::campaigns::{self, CampaignServices};
+let cstore = Arc::new(campaigns::store::sqlite::SqliteCampaignStore::new(store.pool.clone())); // same pool, migrations already run
+let cs = CampaignServices::new(svc.clone(), cstore, Arc::new(MyWallet)); // MyWallet: UsageMeter over sms_wallet
+campaigns::runner::spawn(cs.clone());                                   // reply timeouts and Wait steps, every 30 s
+let app = app.merge(campaigns::routes::router(cs.clone()));
+```
+
+Then call the **campaign** entry points instead of the ones in section 3 (they fall through to
+the old ones for everything a campaign doesn't take, STOP/HELP included):
+
+| Where in Respondr | Call | Notes |
+|---|---|---|
+| Telnyx Call Control webhook | `campaigns::events::on_call_event(&cs, event_type, &payload)` | Answers an incoming call when the number's active campaign starts from a call (call menu), else the existing modules run. Out of credits or kill switch on = the call rings through as today. |
+| Telnyx `message.received` | `campaigns::events::on_inbound_sms(&cs, to, from, text)` | STOP first, then YES/NO replies, then a reply to offered times, then an inbound-text campaign, then the old modules. |
+| Missed-call path | `campaigns::events::on_missed_call(&cs, tenant_id, caller)` | When `campaign_run` is `Some`, the campaign sent the text: **skip the host's own text-back**. When `None`, send it as today (honor `plan.text_back`). |
+| CoreSwift booking webhook (bookings made through the link) | `campaigns::events::record_booking(&cs, tenant_id, phone, Some(booking_id))`, or `POST /respondr/admin/tenants/{id}/campaigns/booked` | Credits the booking to the person's latest campaign run, for the dashboard and split tests. Bookings made by text are counted already. |
+
+`UsageMeter` (in `campaigns/usage.rs`): implement over Respondr's `sms_wallet`.
+`can_spend` applies your caps (balance, 100-credit text-back buffer, daily ceiling, free tier,
+BYOK); `charge` records the spend; `plan_status` feeds the "credits used vs plan" tile. If your
+`TelnyxApi` impl already charges the wallet on every send, skip `Action::SmsSent` in `charge`
+so a text isn't charged twice. Per-action costs in `CreditCosts::default()` follow David's
+Dec 27 decision (entry 01MAWK3RV1C9TRCAYGA2WM1G1T: 1 credit = 1 text at $0.02; text 1 per
+segment, received 1, MMS 3, call minute 1, AI minute 8, recording +1/min, transfer 10,
+callback 2, voicemail drop 2, lookup 1). The caps there (50-credit text-back buffer,
+750/day) belong in your `can_spend`.
+
+### App screens (`ui/`)
+
+Plain ES modules, no build step, no dependencies: `respondr-ui.css`, `flow-canvas.js`
+(builder canvas), `campaigns-app.js` (client screens + admin menu), `analytics.js`
+(dashboard). `ui/preview.html` runs them all with sample data and no network: open it from a
+local web server (`python3 -m http.server` in the crate folder, then `/ui/preview.html`).
+
+- Client app: `mountCampaigns(el, makeApi("", tenantId), { tenantId, number })`. Tabs:
+  Template library, Campaign builder, Number schedule and split tests, Analytics.
+- Admin (SwiftSoftware): `mountAdmin(el, adminApi)`: master library with Assign to account and
+  downloads, and the all-clients analytics. `adminApi` wraps `/respondr/admin/...` with the
+  bearer key; never ship the admin key to a browser of a client account.
+- App routes need the signed-in client's id in the request extensions:
+  `req.extensions_mut().insert(campaigns::routes::AppTenant(tenant_id))` from Respondr's own
+  login middleware. Without it every `/respondr/app/...` route answers 401.
+- If Agent Hub's flow canvas component exists, keep the flow JSON and the node look and swap
+  `flow-canvas.js` for that component, so both apps match. The node types and their outputs
+  are listed by `GET /respondr/app/tenants/{id}/node-types`.
+- I could not open these screens in a real browser here (none available in my workspace); they
+  were run through a small DOM stand-in with every tab and the admin view and threw no errors.
+  Check them in a browser before showing clients.
+
+### Switches
+
+| Switch | What it turns on | Needs first |
+|---|---|---|
+| `campaign_templates` | library, downloads, builder save/validate, admin template routes | — |
+| `campaign_flows` | campaigns run: answering calls with a menu, flow texts, YES/NO | `consent_records`, `quiet_hours`, `kill_switch` on; a real `UsageMeter` |
+| `campaign_switching` | schedules and the manual toggle; the Day and time step | `campaign_flows` |
+| `split_testing` | split tests between campaigns and the Split test step | `campaign_flows` |
+| `analytics` | dashboard routes (client and admin) | — |
+
+A step that needs an add-on that is off for the client (Voice receptionist step, Offer times,
+Split test, Day and time) is skipped at run time, and the campaign can't go live with it.
+
+### Booking always reads the CoreSwift calendar
+
+`src/booking.rs` is now the one booking path for the receptionist, booking in the text thread,
+the Offer times step and the YES reply. It reads open times from CoreSwift, drops times sooner
+than `RESPONDR_BOOKING_MIN_NOTICE_MINS` (60) or further than `RESPONDR_BOOKING_DAYS_AHEAD` (14)
+or outside the client's `knowledge.booking_hours`, checks the time is still open right before
+booking, and sends the booking link when CoreSwift can't be read. CoreSwift's own calendar
+hours and buffers are trusted as the source. **The slots path is still a guess**
+(`/api/v1/{tenant}/calendar/slots`): confirm it and the response shape (`id`, `starts_at`,
+`label`) against the live CoreSwift API and set `CORESWIFT_PATH_SLOTS`.
+
+### Also to confirm before switching campaigns on
+
+- Telnyx `gather_using_speak` and `call.gather.ended` fields (`digits`, `status`), `record_start`
+  options (`play_beep`, `max_length`, `timeout_secs`), and `recording_urls.mp3` on the live log.
+- The YES and NO actions (defaults marked on each template; David to confirm).
+- Strategy labels on the templates (Speed to Lead, Yes Ladder, Always Answered, Give Give Ask,
+  Win Back) against Agent Hub's label list, so both libraries filter the same way.
+- The second migration on a copy of the database, with the first.

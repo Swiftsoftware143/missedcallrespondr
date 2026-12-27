@@ -23,6 +23,9 @@ export const ADMIN_PILLARS = [
   ] },
   { id: 'pil-engagement', label: 'Campaigns & Engagement', items: [
     { id: 'campaigns', label: 'Campaigns', icon: '📣' },
+    // Campaign templates (kanban t_5f549b34): master library + all-clients analytics, from the
+    // voice+texting crate. OFF per-tenant (campaign_templates / analytics switches).
+    { id: 'campaign-templates', label: 'Campaign Templates', icon: '🧩', adminOnly: true },
     { id: 'rules', label: 'Response Rules', icon: '⚙️' },
     { id: 'templates', label: 'Templates', icon: '📋' },
     { id: 'onboarding', label: 'Onboarding', icon: '📝' },
