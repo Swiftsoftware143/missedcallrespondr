@@ -605,13 +605,29 @@ per-tenant `respondr_tenant_features` row.
   means every admin call is refused). Keep it behind the app's own admin access in production.
 - `voice_text::build` refuses to mount when `TELNYX_API_KEY`, `CORESWIFT_API_KEY` are missing and
   logs the reason once at boot.
+- `RESPONDR_VOICE_TEXT_EVENTS=1` (second switch, separate from the mount) feeds verified Telnyx
+  deliveries from the app's own receiver `POST /api/v1/telnyx/webhook` into the crate's event entry
+  points (`events::on_call_event` / `events::on_inbound_sms`). Unset, the app's own telephony
+  handling is the ONLY handler of a delivery, exactly as before. Both switches plus the crate's own
+  per-app + per-workspace capability switches are needed before anything acts on an event; the
+  app's own receivers are never short-circuited.
 - The crate's store (`PgStore`, `crates/respondr-voice-text/src/store/postgres.rs`) runs on the
   SERVICE pool (`app.service = on`). The 13 `respondr_*` tables that carry `tenant_id` are under
-  the standard `tenant_isolation` policy with a TEXT tenant id; `respondr_tenants`,
-  `respondr_tenants` is the one table in `tenant_isolation_exempt`, with its reason.
-- Known open item: `respondr_hub_links.shared_secret` is a real credential and is NOT yet sealed —
-  the table carries a `key_version` sibling and the G1 finding is recorded in
-  `scripts/arch/audit-baseline.tsv` (follow-up card).
+  the standard `tenant_isolation` policy with a TEXT tenant id; `respondr_tenants` is the one table
+  in `tenant_isolation_exempt`, with its reason.
+- `respondr_hub_links.shared_secret` is sealed at rest: the app's own doors (console
+  `PUT /api/v1/voice-text/hub-link` and the MCP tool `missedcall_vt_set_hub_link`) write the
+  `enc:v1:` ciphertext of the app's provider-key crypto (`PROVIDER_KEY_ENC_SECRET`), and
+  `voice_text::SealingHub` opens it just before the Agent Hub hand-off. A link saved through the
+  crate's own operator admin route (`PUT /respondr/admin/clients/:id/hub-link`, `RESPONDR_ADMIN_KEY`)
+  is still stored as given — re-save it through the console to seal it.
+- MCP door (`POST /mcp`): 104 tools — the 79 existing ones plus the voice/texting set: the gate
+  answer `missedcall_vt_features`, one read tool per capability
+  (`missedcall_vt_voice_receptionist` … `missedcall_vt_leak_check`) and nine writes
+  (`missedcall_vt_set_feature`, `_queue_callback`, `_queue_voicemail_drop`, `_set_hub_link`,
+  `_unlink_hub`, `_save_tendlc_intake`, `_set_tendlc_status`, `_record_consent`,
+  `_set_kill_switch`). They answer the same payloads as the console panels and never return the
+  hub secret or the 10DLC tax id.
 
 ### ONE Lead Bank provenance
 

@@ -114,7 +114,11 @@ async fn on_of(svc: &Services, f: Feature, tenant: &str) -> bool {
 
 /// The crate's client account for this workspace. Built from the app's own `tenants` row the first
 /// time; an existing `respondr_tenants` row is returned untouched.
-async fn crate_tenant(pool: &PgPool, svc: &Services, tenant_id: &str) -> ApiResult<Tenant> {
+pub(crate) async fn crate_tenant(
+    pool: &PgPool,
+    svc: &Services,
+    tenant_id: &str,
+) -> ApiResult<Tenant> {
     if let Some(t) = svc.store.get_tenant(tenant_id).await.map_err(ve)? {
         return Ok(t);
     }
@@ -410,18 +414,28 @@ pub async fn hub_link_put(
     let tenant = tid(&c);
     let s = svc()?;
     let _t = crate_tenant(&state.pool, &s, &tenant).await?;
-    let l = hub_link::link(
-        &s,
-        &tenant,
-        &b.hub_base_url,
-        &b.deployment_key,
-        &b.shared_secret,
-    )
-    .await
-    .map_err(|e| match e {
-        respondr_voice_text::Error::Invalid(m) => AppError::BadRequest(m),
-        other => ve(other),
-    })?;
+    // Seal the shared secret at rest (the same `enc:v1:` provider-key crypto the app uses for BYOK
+    // credentials). `SealingHub` in `voice_text.rs` opens it just before the Agent Hub hand-off.
+    let secret = if crate::security::provider_key_crypto::is_encrypted(&b.shared_secret) {
+        b.shared_secret.clone()
+    } else {
+        crate::security::provider_key_crypto::encrypt_for_storage(
+            &state.pool,
+            &b.shared_secret,
+        )
+        .await
+        .map_err(|e| {
+            AppError::Conflict(format!(
+                "cannot seal the shared secret at rest ({e:?}) — PROVIDER_KEY_ENC_SECRET must be configured"
+            ))
+        })?
+    };
+    let l = hub_link::link(&s, &tenant, &b.hub_base_url, &b.deployment_key, &secret)
+        .await
+        .map_err(|e| match e {
+            respondr_voice_text::Error::Invalid(m) => AppError::BadRequest(m),
+            other => ve(other),
+        })?;
     Ok(Json(json!({"link": redacted_link(&l)})))
 }
 

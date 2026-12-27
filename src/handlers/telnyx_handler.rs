@@ -834,6 +834,12 @@ async fn process_webhook_event(state: &AppState, body: &Value) -> ApiResult<Json
     // accepted; the raw string stays in force for the message arm and the log line above.
     let event_key = event_type.replace('.', "_");
 
+    // Voice + texting drop-in modules (kanban t_79a51143): feed the VERIFIED delivery to the
+    // crate's event entry points. No-op unless RESPONDR_VOICE_TEXT and RESPONDR_VOICE_TEXT_EVENTS
+    // are both on; the crate's own per-app + per-workspace switches then decide whether anything
+    // acts on it. The app's own handling below is unchanged.
+    crate::voice_text::forward_event(&event_type, body);
+
     // -- 2. MESSAGE events (kanban t_2ed95642). The outbound send path stores the PROVIDER'S OWN
     //        message id (`messages.provider_message_id`), and the delivery events Telnyx sends
     //        afterwards are matched by it, so a row moves queued -> sent -> delivered (or failed)

@@ -101,7 +101,7 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
         }
     };
 
-    let store: Arc<dyn Store> = Arc::new(PgStore::new(service_pool));
+    let store: Arc<dyn Store> = Arc::new(PgStore::new(service_pool.clone()));
     let svc = ServicesBuilder {
         store,
         telnyx: Arc::new(respondr_voice_text::telnyx::HttpTelnyx {
@@ -118,7 +118,10 @@ pub fn build(service_pool: PgPool) -> Option<Services> {
         }),
         brain: Arc::new(RuleBrain),
         plans: Arc::new(NoPlans),
-        hub: Arc::new(respondr_voice_text::hub::HttpHub { http }),
+        hub: Arc::new(SealingHub {
+            inner: respondr_voice_text::hub::HttpHub { http },
+            pool: service_pool,
+        }),
         clock: Arc::new(respondr_voice_text::clock::SystemClock),
         switches: respondr_voice_text::Switches::from_env(),
         cfg: respondr_voice_text::Config::from_env(),
@@ -175,3 +178,98 @@ pub const CAPABILITIES: [(&str, &str); 15] = [
     ("pause_by_text", "Pause by Text"),
     ("leak_check", "Leak Check"),
 ];
+
+// ── Agent Hub shared secret sealing ─────────────────────────────────────────────────────────────
+
+/// The Agent Hub client the crate calls. The `shared_secret` written through the app's own door
+/// (`voice_text_api::hub_link_put`) is SEALED AT REST with the app's provider-key crypto
+/// (`enc:v1:` ciphertext, the same master key as BYOK provider keys), so a database dump never
+/// hands over a per-workspace Agent Hub secret. This wrapper opens it just before the hand-off
+/// call; a legacy plaintext row (or one written by the crate's own operator admin route) is passed
+/// through unchanged, so nothing breaks while a workspace has not re-saved its link.
+pub struct SealingHub {
+    pub inner: respondr_voice_text::hub::HttpHub,
+    pub pool: PgPool,
+}
+
+#[async_trait::async_trait]
+impl respondr_voice_text::hub::HubClient for SealingHub {
+    async fn missed_call(
+        &self,
+        base_url: &str,
+        deployment_key: &str,
+        secret: &str,
+        from: &str,
+        to: &str,
+    ) -> anyhow::Result<()> {
+        let opened = if crate::security::provider_key_crypto::is_encrypted(secret) {
+            let plain =
+                crate::security::provider_key_crypto::decrypt_from_storage(&self.pool, secret)
+                    .await
+                    .map_err(|e| anyhow::anyhow!("hub shared secret could not be opened: {e:?}"))?;
+            Some(plain)
+        } else {
+            None
+        };
+        let secret = opened.as_deref().unwrap_or(secret);
+        self.inner
+            .missed_call(base_url, deployment_key, secret, from, to)
+            .await
+    }
+}
+
+// ── Telnyx / inbound-text event hookup ──────────────────────────────────────────────────────────
+
+/// Second switch: feed verified Telnyx deliveries (`data.event_type` / `data.payload`) into the
+/// crate's event entry points (`events::on_call_event` / `events::on_inbound_sms`). Unset = off, so
+/// the app's own telephony handling is the ONLY handler of a delivery, exactly as before. Both
+/// switches are needed: this one AND `RESPONDR_VOICE_TEXT` (the mount) AND the crate's own per-app +
+/// per-workspace capability switches.
+pub const ENV_EVENTS: &str = "RESPONDR_VOICE_TEXT_EVENTS";
+
+/// True when verified Telnyx deliveries may be handed to the crate.
+pub fn events_enabled() -> bool {
+    matches!(
+        std::env::var(ENV_EVENTS).as_deref().map(str::trim),
+        Ok("1") | Ok("true") | Ok("on")
+    )
+}
+
+/// Hand one verified Telnyx delivery to the crate. The caller keeps its own handling either way:
+/// the crate answers `Handled::Yes` only for the events its switched-on capabilities act on
+/// (receptionist greeting, recording saved, consent keyword, lead-finder qualification, …), and
+/// nothing here short-circuits the app's existing receivers. Returns whether the delivery was fed.
+pub fn forward_event(event_type: &str, body: &serde_json::Value) -> bool {
+    if !(enabled() && events_enabled()) {
+        return false;
+    }
+    let Some(svc) = current() else {
+        return false;
+    };
+    let event = event_type.to_string();
+    let p = body
+        .pointer("/data/payload")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    tokio::spawn(async move {
+        use respondr_voice_text::events::Handled;
+        let r = if event == "message.received" {
+            let to = p["to"][0]["phone_number"].as_str().unwrap_or("");
+            let from = p["from"]["phone_number"].as_str().unwrap_or("");
+            let text = p["text"].as_str().unwrap_or("");
+            respondr_voice_text::events::on_inbound_sms(&svc, to, from, text).await
+        } else {
+            respondr_voice_text::events::on_call_event(&svc, &event, &p).await
+        };
+        match r {
+            Ok(Handled::Yes) => {
+                tracing::info!(event = %event, "voice/texting modules handled the Telnyx delivery")
+            }
+            Ok(Handled::No) => {}
+            Err(e) => {
+                tracing::warn!(error = %e, event = %event, "voice/texting modules failed on the Telnyx delivery")
+            }
+        }
+    });
+    true
+}

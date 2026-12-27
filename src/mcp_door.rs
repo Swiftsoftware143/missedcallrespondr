@@ -968,7 +968,7 @@ pub fn registry(pool: PgPool) -> Registry {
     };
     let str_prop = |description: &str| json!({ "type": "string", "description": description });
 
-    Registry::new()
+    let mut reg = Registry::new()
         .with_fn(
             spec(
                 "list_numbers",
@@ -4801,7 +4801,11 @@ pub fn registry(pool: PgPool) -> Registry {
                     })
                 }
             },
-        )
+        );
+    // The fifteen voice + texting drop-in modules (kanban t_79a51143): one read tool per
+    // capability, the gate answer, and the capability writes.
+    crate::mcp_voice_text::register(&mut reg, pool);
+    reg
 }
 
 /// Build the door. A registry or config problem is a STARTUP failure, never a degraded door.
@@ -4846,7 +4850,7 @@ mod tests {
         registry(pool)
     }
 
-    const READS: [&str; 27] = [
+    const READS: [&str; 43] = [
         "missedcall_list_numbers",
         "missedcall_list_calls",
         "missedcall_list_messages",
@@ -4879,9 +4883,27 @@ mod tests {
         // The Legal Library's read half (fleet standard 2026-12-15, kanban t_229ffb56).
         "missedcall_list_legal_library",
         "missedcall_get_legal_document",
+        // The voice + texting drop-in modules (kanban t_79a51143): the gate answer and one read
+        // tool per capability.
+        "missedcall_vt_features",
+        "missedcall_vt_voice_receptionist",
+        "missedcall_vt_outbound_caller",
+        "missedcall_vt_call_recording",
+        "missedcall_vt_voicemail_drops",
+        "missedcall_vt_thread_booking",
+        "missedcall_vt_two_minute_alarm",
+        "missedcall_vt_lead_finder",
+        "missedcall_vt_hub_link",
+        "missedcall_vt_tendlc_intake",
+        "missedcall_vt_tendlc_gate",
+        "missedcall_vt_quiet_hours",
+        "missedcall_vt_consent_records",
+        "missedcall_vt_kill_switch",
+        "missedcall_vt_pause_by_text",
+        "missedcall_vt_leak_check",
     ];
 
-    const WRITES: [&str; 52] = [
+    const WRITES: [&str; 61] = [
         "missedcall_create_contact",
         "missedcall_update_contact",
         "missedcall_archive_contact",
@@ -4938,6 +4960,16 @@ mod tests {
         // The Legal Library's write half (fleet standard 2026-12-15, kanban t_229ffb56).
         "missedcall_set_legal_document",
         "missedcall_set_campaign_legal_override",
+        // The voice + texting drop-in modules (kanban t_79a51143).
+        "missedcall_vt_set_feature",
+        "missedcall_vt_queue_callback",
+        "missedcall_vt_queue_voicemail_drop",
+        "missedcall_vt_set_hub_link",
+        "missedcall_vt_unlink_hub",
+        "missedcall_vt_save_tendlc_intake",
+        "missedcall_vt_set_tendlc_status",
+        "missedcall_vt_record_consent",
+        "missedcall_vt_set_kill_switch",
     ];
 
     /// Every statement that addresses an existing row must carry the tenant filter as a LITERAL. A
@@ -5130,6 +5162,31 @@ mod tests {
                 "missedcall_update_ticket",
                 "missedcall_voice_ai_get",
                 "missedcall_voice_ai_set",
+                "missedcall_vt_call_recording",
+                "missedcall_vt_consent_records",
+                "missedcall_vt_features",
+                "missedcall_vt_hub_link",
+                "missedcall_vt_kill_switch",
+                "missedcall_vt_lead_finder",
+                "missedcall_vt_leak_check",
+                "missedcall_vt_outbound_caller",
+                "missedcall_vt_pause_by_text",
+                "missedcall_vt_queue_callback",
+                "missedcall_vt_queue_voicemail_drop",
+                "missedcall_vt_quiet_hours",
+                "missedcall_vt_record_consent",
+                "missedcall_vt_save_tendlc_intake",
+                "missedcall_vt_set_feature",
+                "missedcall_vt_set_hub_link",
+                "missedcall_vt_set_kill_switch",
+                "missedcall_vt_set_tendlc_status",
+                "missedcall_vt_tendlc_gate",
+                "missedcall_vt_tendlc_intake",
+                "missedcall_vt_thread_booking",
+                "missedcall_vt_two_minute_alarm",
+                "missedcall_vt_unlink_hub",
+                "missedcall_vt_voice_receptionist",
+                "missedcall_vt_voicemail_drops",
             ]
         );
         for name in &names {
@@ -5227,8 +5284,8 @@ mod tests {
         );
         assert_eq!(
             names_of(Role::Workspace).len(),
-            79,
-            "a workspace key sees all 79 tools"
+            104,
+            "a workspace key sees all 104 tools"
         );
     }
 
