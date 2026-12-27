@@ -380,7 +380,15 @@ async fn main() -> anyhow::Result<()> {
     // Voice + texting drop-in modules (kanban t_79a51143): OFF unless RESPONDR_VOICE_TEXT=1.
     // Built before the router so a broken wiring is a startup failure, and started beside the other
     // boot workers because the crate worker must outlive every request. No-op when the switch is off.
-    let voice_text_svc = crate::voice_text::build(service_pool.clone());
+    // The fleet Telnyx key is resolved from the DB seam (`telnyx_config`, sealed at rest) only
+    // when the switch is on — kanban t_14f21d76 (no server-wide API-key env var, fleet decision
+    // t_cae39905 is ONE shared Telnyx account).
+    let voice_text_key = if crate::voice_text::enabled() {
+        crate::voice_text::resolve_telnyx_key(&service_pool).await
+    } else {
+        None
+    };
+    let voice_text_svc = crate::voice_text::build(service_pool.clone(), voice_text_key);
     crate::voice_text::install(voice_text_svc.clone());
     crate::voice_text::spawn_worker(&voice_text_svc);
 
@@ -496,9 +504,17 @@ fn check_routes_mode() {
         r2: crate::r2_storage::R2::from_env(),
     };
 
+    // The route-graph probe opens NO database (see the header note): the graph is built with a
+    // placeholder fleet key when the switch is on, so a mounted crate router still appears here
+    // without a query (kanban t_14f21d76).
+    let voice_text_key = if crate::voice_text::enabled() {
+        Some("check-routes-placeholder".to_string())
+    } else {
+        None
+    };
     let _graph = crate::voice_text::mount(
         routes::create_router(app_state, mcp_door),
-        &crate::voice_text::build(service_pool.clone()),
+        &crate::voice_text::build(service_pool.clone(), voice_text_key),
     );
 
     println!("ROUTES-OK");

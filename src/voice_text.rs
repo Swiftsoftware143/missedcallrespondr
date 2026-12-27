@@ -50,23 +50,54 @@ pub fn current() -> Option<Services> {
     SERVICES.get().cloned().flatten()
 }
 
-/// Build the crate services over the app's SERVICE pool. `None` (with one log line saying why)
-/// whenever the wiring is off or the crate's upstream credentials are not in the environment —
-/// a half-configured voice module must not be mounted at all.
+/// The fleet Telnyx API key, read from the app's ONE credential seam — the `telnyx_config` row,
+/// sealed at rest with the provider-key crypto and opened by `get_telnyx_config` (kanban
+/// t_14f21d76). The same reader the app's own outbound SMS path uses (`handlers/telephony.rs`
+/// `resolve_sms`), so there is one Telnyx credential in this app and one place it is stored.
 ///
-/// Credentials read (all opt-in, none required while the crate is off):
-///   `TELNYX_API_KEY`, `CORESWIFT_API_KEY`, `CORESWIFT_BASE_URL` (falls back to this app's own
-///   `CORESWIFT_URL`), `RESPONDR_ADMIN_KEY` (24+ chars; unset = every crate admin route 404s the
-///   caller as unauthorized), `TELNYX_PUBLIC_KEY` (crate webhook signature check).
-pub fn build(service_pool: PgPool) -> Option<Services> {
+/// NEVER a process-wide environment variable: the fleet decision (kanban t_cae39905, David
+/// 2026-12-23) is ONE Telnyx account shared by the whole portfolio, and its key lives in the
+/// database — not in a server-wide env var that any deploy or dump could expose. `None` when no
+/// key is stored (or the row cannot be read), which leaves the crate unmounted (fail closed).
+pub async fn resolve_telnyx_key(pool: &PgPool) -> Option<String> {
+    match crate::handlers::telnyx_handler::get_telnyx_config(pool).await {
+        Ok(Some(cfg)) => {
+            let key = cfg.api_key.trim().to_string();
+            if key.is_empty() {
+                None
+            } else {
+                Some(key)
+            }
+        }
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!("voice/texting: telnyx_config could not be read ({e:?})");
+            None
+        }
+    }
+}
+
+/// Build the crate services over the app's SERVICE pool. `None` (with one log line saying why)
+/// whenever the wiring is off or no fleet Telnyx key is stored (`telnyx_config`) — a
+/// half-configured voice module must not be mounted at all.
+///
+/// `telnyx_key` comes from [`resolve_telnyx_key`] (the sealed fleet row); the caller resolves it
+/// asynchronously so the route-graph probe (`check_routes_mode`, which opens NO database) can
+/// still construct the full graph without a query.
+///
+/// Other credentials read (all opt-in, none required while the crate is off):
+///   `RESPONDR_ADMIN_KEY` (24+ chars; unset = every crate admin route 404s the caller as
+///   unauthorized), `TELNYX_PUBLIC_KEY` (crate webhook signature check), `TELNYX_API_BASE`.
+pub fn build(service_pool: PgPool, telnyx_key: Option<String>) -> Option<Services> {
     if !enabled() {
         return None;
     }
-    let telnyx_key = match std::env::var("TELNYX_API_KEY") {
-        Ok(v) if !v.trim().is_empty() => v,
+    let telnyx_key = match telnyx_key {
+        Some(v) if !v.trim().is_empty() => v.trim().to_string(),
         _ => {
             tracing::warn!(
-                "{ENV_ENABLE}=1 but TELNYX_API_KEY is not set — voice/texting modules NOT mounted"
+                "{ENV_ENABLE}=1 but no Telnyx API key is stored in telnyx_config (fleet account) \
+                 — voice/texting modules NOT mounted"
             );
             return None;
         }
