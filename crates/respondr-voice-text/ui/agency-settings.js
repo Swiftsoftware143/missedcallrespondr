@@ -8,6 +8,9 @@
 // Sections: Branding, Domain, Clients, Client logins, Team, Reports, Alerts, Credits, Activity.
 // Buttons a person's role can't use are hidden (read-only sees everything, changes nothing).
 
+// Semi white label (David, Dec 27): every agency's client pages carry this one line; only the platform admin can hide it.
+const POWERED_BY = "Powered by MissedCall Respondr";
+
 export function agencyApi(base, f = fetch) {
   const call = async (method, path, body) => {
     const r = await f(base + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
@@ -133,13 +136,15 @@ export function mountAgencySettings(root, api) {
         h("div", { style: "background:#fff;margin:16px;border-radius:8px;padding:14px;color:#1b1f24" }, h("strong", {}, "Sign in to your dashboard"), h("p", { style: "color:#545b66;margin:6px 0 10px;font-size:13px" }, x.login_message || "See your calls, texts and bookings at any time."),
           h("span", { style: `display:inline-block;background:${x.primary_color};color:#fff;border-radius:6px;padding:7px 12px;font-size:13px` }, "Email me a sign-in link"),
           h("div", { style: "margin-top:12px;height:4px;border-radius:2px;background:linear-gradient(90deg," + x.primary_color + " 50%," + x.accent_color + " 50%)" })),
-        x.support_email || x.support_phone ? h("div", { style: "text-align:center;color:#545b66;font-size:12px" }, "Questions? " + [x.support_email, x.support_phone].filter(Boolean).join(" · ")) : null));
+        x.support_email || x.support_phone ? h("div", { style: "text-align:center;color:#545b66;font-size:12px" }, "Questions? " + [x.support_email, x.support_phone].filter(Boolean).join(" · ")) : null,
+        s.powered_by !== false ? h("div", { style: "text-align:center;color:#545b66;font-size:11px;margin-top:4px" }, POWERED_BY) : null));
     }
     async function save() {
       const r = await api.saveSettings(read());
       say(r.warnings.length ? "Saved. Check the readability notes below." : "Saved.");
     }
-    const wrap = h("div", { class: "rui-split" }, form, h("div", {}, h("h3", {}, "What your clients see"), preview));
+    const note = s.powered_by !== false ? h("p", { class: "rui-muted" }, `Client pages, sign-in emails and reports end with a small "${POWERED_BY}" line.`) : null;
+    const wrap = h("div", { class: "rui-split" }, form, h("div", {}, h("h3", {}, "What your clients see"), preview, note));
     draw();
     if (warnings.length) say("Saved colors have readability notes below.");
     return wrap;

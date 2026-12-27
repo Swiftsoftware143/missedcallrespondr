@@ -40,6 +40,7 @@ input[type=email], select, input[type=date] {{ font-size: 15px; padding: 9px 10p
 .login {{ max-width: 420px; margin: 60px auto; }}
 .login input[type=email] {{ width: 100%; margin: 10px 0 14px; }}
 .foot {{ text-align: center; color: var(--ink2); font-size: 13px; padding: 20px; }}
+.foot.powered {{ font-size: 12px; padding-top: 0; }}
 </style></head>"#,
         title = esc(title),
         icon = icon,
@@ -64,10 +65,15 @@ fn support(s: &PortalSettings) -> String {
     if let Some(p) = &s.support_phone {
         parts.push(esc(p));
     }
-    if parts.is_empty() {
+    let q = if parts.is_empty() {
         String::new()
     } else {
         format!("<div class=\"foot\">Questions? {}</div>", parts.join(" · "))
+    };
+    if s.powered_by {
+        format!("{q}<div class=\"foot powered\">{}</div>", super::POWERED_BY)
+    } else {
+        q
     }
 }
 

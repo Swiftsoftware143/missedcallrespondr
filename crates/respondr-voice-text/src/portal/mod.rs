@@ -119,6 +119,9 @@ pub struct LimitOverride {
     pub reason: String,
     pub set_by: String,
     pub at: DateTime<Utc>,
+    /// Admin only: drop the "Powered by" line for this agency (e.g. SwiftImpact itself).
+    #[serde(default)]
+    pub hide_powered_by: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -338,6 +341,14 @@ pub struct PortalSettings {
     #[serde(default)]
     pub notify: NotifySettings,
     pub updated_at: DateTime<Utc>,
+    /// Whether client-facing pages and emails show [`POWERED_BY`]. Set from the admin override
+    /// every time settings load; an agency can't change it (never read from input).
+    #[serde(skip_deserializing, default = "yes")]
+    pub powered_by: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_bg() -> String {
@@ -535,6 +546,11 @@ pub struct PortalServices {
     pub cfg: PortalConfig,
 }
 
+/// David's choice on Dec 27 ("Yes there should be a powered by"): semi white label. Client
+/// pages, sign-in and report emails and the PDF carry the agency's brand plus this one line.
+/// Agencies can't remove it; only the platform admin's override can (`hide_powered_by`).
+pub const POWERED_BY: &str = "Powered by MissedCall Respondr";
+
 /// Only Agency plan accounts reach any of this.
 pub const NOT_ON_PLAN: &str =
     "custom domains, Agency settings and the client portal are part of the Agency plan";
@@ -657,6 +673,7 @@ impl PortalServices {
         agency_id: &str,
         max_clients: u32,
         max_domains: u32,
+        hide_powered_by: bool,
         reason: &str,
     ) -> Result<LimitOverride> {
         if !actor.admin {
@@ -674,13 +691,22 @@ impl PortalServices {
             reason: reason.trim().chars().take(200).collect(),
             set_by: actor.email.clone(),
             at: self.now(),
+            hide_powered_by,
         };
         self.store.save_override(&o).await?;
         self.audit(
             agency_id,
             actor,
             "limits_override",
-            format!("{max_clients} clients, {max_domains} domains: {}", o.reason),
+            format!(
+                "{max_clients} clients, {max_domains} domains{}: {}",
+                if hide_powered_by {
+                    ", powered-by line hidden"
+                } else {
+                    ""
+                },
+                o.reason
+            ),
         )
         .await?;
         Ok(o)
@@ -689,6 +715,16 @@ impl PortalServices {
     // ---- branding and settings
 
     pub async fn settings(&self, agency_id: &str) -> Result<PortalSettings> {
+        let mut s = self.settings_raw(agency_id).await?;
+        s.powered_by = !self
+            .store
+            .get_override(agency_id)
+            .await?
+            .is_some_and(|o| o.hide_powered_by);
+        Ok(s)
+    }
+
+    async fn settings_raw(&self, agency_id: &str) -> Result<PortalSettings> {
         if let Some(s) = self.store.get_settings(agency_id).await? {
             return Ok(s);
         }
@@ -726,6 +762,7 @@ impl PortalServices {
             monthly_report_day: 1,
             notify: NotifySettings::default(),
             updated_at: self.now(),
+            powered_by: true,
         })
     }
 
@@ -791,6 +828,11 @@ impl PortalServices {
         s.updated_at = self.now();
         let warnings = color_warnings(&s);
         self.store.save_settings(&s).await?;
+        s.powered_by = !self
+            .store
+            .get_override(&s.agency_id)
+            .await?
+            .is_some_and(|o| o.hide_powered_by);
         self.audit(
             &s.agency_id,
             actor,
@@ -1286,7 +1328,7 @@ impl PortalServices {
                 s.display_name,
                 support_line(&s),
                 s.display_name
-            );
+            ) + &powered_line(&s);
             if let Err(e) = self
                 .mailer
                 .send(PortalEmail {
@@ -1399,7 +1441,7 @@ impl PortalServices {
             self.cfg.link_minutes,
             support_line(&s),
             s.display_name
-        );
+        ) + &powered_line(&s);
         self.mailer
             .send(PortalEmail {
                 to: u.email.clone(),
@@ -1484,6 +1526,15 @@ impl PortalServices {
             .await?
             .map(|t| t.agency_id.as_deref() == Some(u.agency_id.as_str()))
             .unwrap_or(false))
+    }
+}
+
+/// The "Powered by" line at the end of a client email, when the agency shows it.
+pub(crate) fn powered_line(s: &PortalSettings) -> String {
+    if s.powered_by {
+        format!("\n\n{POWERED_BY}")
+    } else {
+        String::new()
     }
 }
 

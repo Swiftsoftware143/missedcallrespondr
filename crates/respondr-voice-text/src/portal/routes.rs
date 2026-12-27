@@ -531,6 +531,8 @@ async fn credits(
 struct LimitsBody {
     max_clients: u32,
     max_domains: u32,
+    #[serde(default)]
+    hide_powered_by: bool,
     reason: String,
 }
 async fn set_limits(
@@ -551,6 +553,7 @@ async fn set_limits(
             &aid,
             b.max_clients,
             b.max_domains,
+            b.hide_powered_by,
             &b.reason,
         )
         .await?)

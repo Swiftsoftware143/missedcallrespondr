@@ -221,13 +221,14 @@ impl P {
     }
 }
 
+/// Semi white label (David, Dec 27): the product name may appear only in the "Powered by" line.
 fn no_product_name(s: &str) {
-    let l = s.to_lowercase();
+    let l = s.replace(POWERED_BY, "").to_lowercase();
     assert!(
         !l.contains("respondr")
             && !l.contains("missedcall")
             && !l.contains("missed call responder"),
-        "product name leaked: {s}"
+        "product name outside the powered-by line: {s}"
     );
 }
 
@@ -332,7 +333,7 @@ async fn client_limit_and_admin_override_are_logged() {
         "{e}"
     );
     assert!(
-        p.ps.set_override(&p.owner, &p.aid, 500, 5, "comped")
+        p.ps.set_override(&p.owner, &p.aid, 500, 5, false, "comped")
             .await
             .is_err(),
         "agencies can't raise their own limits"
@@ -342,6 +343,7 @@ async fn client_limit_and_admin_override_are_logged() {
         &p.aid,
         500,
         5,
+        false,
         "SwiftImpact, our own agency",
     )
     .await
@@ -836,4 +838,56 @@ async fn agency_api_auth() {
         j.contains("\"on_agency_plan\":false"),
         "status still answers so the screen can hide the tab"
     );
+}
+
+#[tokio::test]
+async fn powered_by_line_shows_and_only_the_admin_can_hide_it() {
+    let p = setup().await;
+    p.verified_domain().await;
+    p.client_with_login().await;
+    let invite = p.last_mail();
+    assert!(invite.text.ends_with(POWERED_BY), "{}", invite.text);
+    let s = p.ps.settings(&p.aid).await.unwrap();
+    assert!(s.powered_by);
+    assert!(
+        page::login(&s, None).contains(POWERED_BY)
+            && page::dashboard(&s, "Acme", "Jane").contains(POWERED_BY)
+    );
+    let now = p.ps.now();
+    let d = reports::client_dashboard(&p.ps.cs, &s, &p.k.tenant, now - Duration::days(30), now)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&reports::to_pdf(&s, &p.k.tenant, &d)).contains(POWERED_BY));
+    // An agency can't switch it off by saving settings.
+    let mut body = serde_json::to_value(&s).unwrap();
+    body["powered_by"] = serde_json::json!(false);
+    let edited: PortalSettings = serde_json::from_value(body).unwrap();
+    let (saved, _) = p.ps.save_settings(&p.owner, edited).await.unwrap();
+    assert!(saved.powered_by && p.ps.settings(&p.aid).await.unwrap().powered_by);
+    // The platform admin's override can, and it's logged.
+    assert!(p
+        .ps
+        .set_override(&p.owner, &p.aid, 25, 1, true, "own agency")
+        .await
+        .is_err());
+    p.ps.set_override(
+        &Actor::admin(),
+        &p.aid,
+        25,
+        1,
+        true,
+        "SwiftImpact, our own agency",
+    )
+    .await
+    .unwrap();
+    let s = p.ps.settings(&p.aid).await.unwrap();
+    assert!(!s.powered_by && !page::login(&s, None).contains(POWERED_BY));
+    p.ps.request_link(&p.aid, HOST, "jane@acmeplumbing.example.com")
+        .await
+        .unwrap();
+    assert!(!p.last_mail().text.contains(POWERED_BY));
+    let log = p.ps.activity(&p.owner, &p.aid, 50).await.unwrap();
+    assert!(log
+        .iter()
+        .any(|a| a.action == "limits_override" && a.detail.contains("powered-by line hidden")));
 }

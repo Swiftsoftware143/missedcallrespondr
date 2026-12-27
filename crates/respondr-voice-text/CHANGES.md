@@ -81,7 +81,7 @@ new `campaigns/digest.rs`. All templates updated; no more "to confirm" lines.
 
 | Item | Notes |
 |---|---|
-| Client dashboard on the agency's domain | Analytics only, the agency's brand, no product name anywhere clients can see (pages, emails, PDF, CSV, cookies). Range picker, tiles with change vs the period before, day chart with table view, campaigns, missed calls by hour. |
+| Client dashboard on the agency's domain | Analytics only, the agency's brand. Semi white label as David chose: one "Powered by MissedCall Respondr" line on the login page, dashboard footer, client emails and PDF, and the product name nowhere else. Only the platform admin can hide the line for an agency. Range picker, tiles with change vs the period before, day chart with table view, campaigns, missed calls by hour. |
 | Downloads | PDF and CSV by date range (up to 400 days), and a monthly emailed report on the agency's chosen day. |
 | Custom domain | Only Agency plan accounts. Self-serve DNS steps (TXT + CNAME), Check now, automatic HTTPS (on-demand TLS ask endpoint). Domain count by tier. |
 | Agency settings tab | Branding (name, logo, favicon, three colors, live preview, contrast check), Domain, Clients (add, pause, remove, monthly credit cap, usage, per-client PDF/CSV), Client logins, Team (owner, manager, read-only), Reports (which metrics clients see, report day), Alerts, Credits (balance, packs), Activity log. |
@@ -93,7 +93,7 @@ Screens: `ui/agency-settings.js`, `ui/portal-app.js`, `ui/agency-preview.html`.
 
 ## Tested
 
-103 offline unit tests after the third update (17 new: the NO reply, daily summary, reopen on text-back, STOP after NO, and 14 for the portal: plan gate, domains, limits and override, roles, branding checks, sign-in links, metrics shown, downloads, monthly report, credit cap, pause, pages end to end, no product name). Before that, 86 (53 before, 33 new: every built-in template validates, his flow end to
+104 offline unit tests after the third update (18 new, including the powered-by line: the NO reply, daily summary, reopen on text-back, STOP after NO, and 14 for the portal: plan gate, domains, limits and override, roles, branding checks, sign-in links, metrics shown, downloads, monthly report, credit cap, pause, pages end to end, no product name). Before that, 86 (53 before, 33 new: every built-in template validates, his flow end to
 end for press 1, no key, YES with booking, NO, unclear replies, STOP, hang-ups, switching by
 day and manual toggle, split tests, kill switch, no credits, switches off, add-on steps
 skipped, consent on follow-ups, the API with sign-in checks, downloads, receptionist minutes).

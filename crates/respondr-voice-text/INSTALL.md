@@ -17,7 +17,7 @@ respondr-voice-text = { path = "../respondr-voice-text" }
 # Postgres host, or you have your own DB layer: default-features = false, features = ["http-clients"]
 ```
 
-Run `cargo test` in the crate first (103 offline tests, no network, no real numbers).
+Run `cargo test` in the crate first (104 offline tests, no network, no real numbers).
 `RESPONDR_TEST_STORE=sqlite cargo test` runs the same tests on SQLite with the real migration.
 
 ## 2. Database
@@ -253,7 +253,11 @@ app = app.merge(portal::routes::router(ps.clone()));
   http://127.0.0.1:<port>/portal-tls/allowed }`, which answers 200 only for verified domains of
   agencies still on the plan. Caddy then gets the certificate itself.
 - The portal pages (`/portal`, sign in by emailed one-time link, the dashboard, PDF/CSV
-  downloads) use the agency's name, logo, favicon and colors and show no product name anywhere.
+  downloads) use the agency's name, logo, favicon and colors. **Semi white label (David, Dec 27):**
+  the login page, dashboard footer, sign-in/invite/report emails and the PDF end with one line,
+  "Powered by MissedCall Respondr" (`portal::POWERED_BY`). The product name appears nowhere
+  else on client-facing surfaces. Agencies can't remove it; the platform admin can for one
+  agency with `hide_powered_by: true` on `PUT /respondr/admin/agencies/{aid}/limits` (logged).
 
 ### Jobs to run once a day (in the existing worker)
 

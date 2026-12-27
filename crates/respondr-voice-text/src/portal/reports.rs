@@ -363,6 +363,10 @@ pub fn to_pdf(s: &PortalSettings, tenant: &Tenant, d: &ClientDashboard) -> Vec<u
         lines.push(Line::Gap);
         lines.push(Line::Row("Questions about this report".into(), e.clone()));
     }
+    if s.powered_by {
+        lines.push(Line::Gap);
+        lines.push(Line::Row(super::POWERED_BY.into(), String::new()));
+    }
 
     let (pr, pg, pb) = rgb(&s.primary_color);
     let title = pdf_text(&format!("{}: {}", s.display_name, d.business_name));
@@ -567,7 +571,7 @@ pub async fn send_monthly(ps: &PortalServices) -> Result<usize> {
             if u.name.is_empty() { "there" } else { &u.name },
             headline(&s, &full),
             s.display_name
-        );
+        ) + &super::powered_line(&s);
         let email = PortalEmail {
             to: u.email.clone(),
             from_name: s.from_name(),
