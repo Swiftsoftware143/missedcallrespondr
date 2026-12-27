@@ -286,6 +286,11 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/onboarding",
             crate::handlers::onboarding_handler::router(),
         )
+        // Voice + texting drop-in modules (kanban t_79a51143): the tenant-session door to the 15
+        // capabilities of `crates/respondr-voice-text` (the crate's own `/respondr/admin/*` routes
+        // are the operator door). Nested for the same reason as the SMS door above — the census in
+        // `auth::route_policy.rs` pins this file's `.route(` literals; the module declares its own.
+        .nest("/api/v1/voice-text", crate::voice_text_api::router())
         .route("/api/v1/auth/me", get(auth_handlers::me))
         .route("/api/v1/me/usage", get(auth_handlers::get_usage))
         // The TENANT-facing plan catalogue (kanban t_a57ae7db). The console could see its own

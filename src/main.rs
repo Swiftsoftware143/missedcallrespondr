@@ -53,6 +53,7 @@ mod sms_wallet;
 mod state;
 mod validation;
 mod voice_text;
+mod voice_text_api;
 mod workspaces;
 
 /// The ONE app-specific datum for `src/integration_schema.rs` (fleet-canonical generic module).
@@ -373,6 +374,7 @@ async fn main() -> anyhow::Result<()> {
     // Built before the router so a broken wiring is a startup failure, and started beside the other
     // boot workers because the crate worker must outlive every request. No-op when the switch is off.
     let voice_text_svc = crate::voice_text::build(service_pool.clone());
+    crate::voice_text::install(voice_text_svc.clone());
     crate::voice_text::spawn_worker(&voice_text_svc);
 
     // PATH C (kanban t_e57bb1c3): settles a ring-first call whose webhook never arrived, so a caller

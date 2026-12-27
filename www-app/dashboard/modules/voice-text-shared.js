@@ -1,0 +1,106 @@
+// voice-text-shared.js — the shared scaffolding for the fifteen voice + texting console panels
+// (kanban t_79a51143, David 2026-12-27).
+//
+// Every capability has its OWN module file beside this one (voice-text-<name>.js), its OWN view id,
+// its OWN nav entry and its OWN endpoint under /api/v1/voice-text/<endpoint> — never one catch-all
+// screen. This file only carries the pieces all fifteen share: the field formatting, the capability
+// switch (PUT /api/v1/voice-text/features/:key, owner/admin only) and the optional one-action form.
+//
+// Nav entries are added by the shell ONLY when GET /api/v1/voice-text/features says the capability
+// is on for this workspace (app-wide env switch AND its respondr_tenant_features row). Everything
+// ships OFF, so an account that has not switched a capability on sees the shipped menu unchanged.
+
+import { html, API, viewState, renderApp } from './core.js';
+
+const fmt = (v) => {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+};
+
+/** The fifteen capabilities: their own view id, panel title, icon and menu section. */
+export const VT_NAV = [
+  { key: 'voice_receptionist', id: 'vtReceptionist', label: 'Voice Receptionist', icon: '🗣️', section: 'sec-workspace' },
+  { key: 'outbound_caller', id: 'vtOutboundCaller', label: 'Outbound Caller', icon: '📞', section: 'sec-overview' },
+  { key: 'call_recording', id: 'vtCallRecording', label: 'Call Recording', icon: '⏺️', section: 'sec-library' },
+  { key: 'voicemail_drop', id: 'vtVoicemailDrops', label: 'Voicemail Drops', icon: '📩', section: 'sec-workspace' },
+  { key: 'thread_booking', id: 'vtThreadBooking', label: 'Thread Booking', icon: '🗓️', section: 'sec-workspace' },
+  { key: 'two_minute_alarm', id: 'vtTwoMinuteAlarm', label: 'Two-Minute Alarm', icon: '⏱️', section: 'sec-overview' },
+  { key: 'lead_finder', id: 'vtLeadFinder', label: 'Lead Finder', icon: '🔎', section: 'sec-overview' },
+  { key: 'hub_link', id: 'vtHubLink', label: 'Agent Hub Link', icon: '🔗', section: 'sec-workspace' },
+  { key: 'tendlc_intake', id: 'vtTendlcIntake', label: '10DLC Intake', icon: '📋', section: 'sec-workspace' },
+  { key: 'tendlc_gate', id: 'vtTendlcGate', label: '10DLC Gate', icon: '🚦', section: 'sec-workspace' },
+  { key: 'quiet_hours', id: 'vtQuietHours', label: 'Quiet Hours', icon: '🌙', section: 'sec-workspace' },
+  { key: 'consent_records', id: 'vtConsent', label: 'Consent Records', icon: '✅', section: 'sec-workspace' },
+  { key: 'kill_switch', id: 'vtKillSwitch', label: 'Kill Switch', icon: '🛑', section: 'sec-workspace' },
+  { key: 'pause_by_text', id: 'vtPauseByText', label: 'Pause by Text', icon: '⏸️', section: 'sec-workspace' },
+  { key: 'leak_check', id: 'vtLeakCheck', label: 'Leak Check', icon: '💧', section: 'sec-workspace' }
+];
+
+/**
+ * One capability panel. `def` = { key, endpoint, title, blurb, fields: [[dataKey, label]],
+ * switchKey?, action?: { label, button, method, path, fields: [{name, label, placeholder}], ok } }.
+ */
+export function vtPanel(def) {
+  const Comp = () => {
+    const st = viewState('vt_' + def.key, { data: null, loaded: false, error: null, msg: null, busy: false, form: {} });
+    const load = async () => {
+      st.error = null;
+      try { st.data = await API.get('/voice-text/' + def.endpoint); }
+      catch (e) { st.error = e.message; st.data = null; }
+      st.busy = false; st.loaded = true; renderApp();
+    };
+    if (!st.loaded) { st.loaded = true; load(); }
+    const data = st.data || {};
+    const on = !!data.on;
+    const acts = def.actions || (def.action ? [def.action] : []);
+    const flip = async () => {
+      st.busy = true; st.msg = null; renderApp();
+      try {
+        const r = await API.put('/voice-text/features/' + (def.switchKey || def.key), { on: !on });
+        st.msg = r.on ? 'Switched ON for this workspace.' : 'Switched OFF for this workspace.';
+        st.loaded = false; await load();
+      } catch (e) { st.busy = false; st.msg = 'Could not change the switch: ' + e.message; renderApp(); }
+    };
+    const run = async (a) => {
+      if (!a) return;
+      st.busy = true; st.msg = null; renderApp();
+      try {
+        const body = {};
+        (a.fields || []).forEach(f => { const v = (st.form[f.name] || '').trim(); if (v) body[f.name] = v; });
+        if (a.method === 'DELETE') await API.del('/voice-text/' + a.path);
+        else if (a.method === 'PUT') await API.put('/voice-text/' + a.path, body);
+        else await API.post('/voice-text/' + a.path, body);
+        st.msg = a.ok || 'Saved.';
+        if (a.clear !== false) st.form = {};
+        st.loaded = false; await load();
+      } catch (e) { st.busy = false; st.msg = 'Could not save: ' + e.message; renderApp(); }
+    };
+    return html`<div>
+      <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
+        <h2 class="text-xl font-bold">${def.title}</h2>
+        <div class="flex items-center gap-2">
+          <span class="badge" id="vt-state-${def.key}">${on ? 'ON' : 'OFF'}</span>
+          <button type="button" class="btn btn-sm btn-outline" id="vt-toggle-${def.key}" disabled=${st.busy} onClick=${flip}>${on ? 'Switch off' : 'Switch on'}</button>
+          <button type="button" class="btn btn-sm btn-outline" id="vt-refresh-${def.key}" onClick=${() => { st.loaded = false; st.loaded = true; load(); }}>Refresh</button>
+        </div>
+      </div>
+      <p class="text-sm text-gray-500 mb-4">${def.blurb}</p>
+      ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}
+      ${st.msg && html`<div class="card" id="vt-msg-${def.key}"><p class="text-sm">${st.msg}</p></div>`}
+      <div class="card" id="vt-panel-${def.key}">
+        ${!st.data ? html`<p class="text-sm text-gray-500">Loading…</p>` : html`
+          <table class="w-full text-sm"><tbody>
+            ${def.fields.map(([k, label]) => html`<tr><td class="text-gray-500" style="width:40%">${label}</td><td>${fmt(data[k])}</td></tr>`)}
+          </tbody></table>`}
+      </div>
+      ${acts.map(a => html`<div class="card" id="vt-action-${def.key}-${a.method}">
+        <div class="text-sm font-medium mb-2">${a.label}</div>
+        ${(a.fields || []).map(f => html`<input class="input mb-2" id="vt-${def.key}-${f.name}" placeholder=${f.placeholder || f.label} value=${st.form[f.name] || ''} onInput=${e => { st.form[f.name] = e.target.value; }} />`)}
+        <button type="button" class="btn btn-sm" id="vt-run-${def.key}-${a.method}" disabled=${st.busy} onClick=${() => run(a)}>${a.button || a.label}</button>
+      </div>`)}
+    </div>`;
+  };
+  return Comp;
+}

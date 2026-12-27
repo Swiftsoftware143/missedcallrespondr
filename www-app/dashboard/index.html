@@ -394,6 +394,25 @@ import { Onboarding } from './modules/onboarding.min.js';
 import { Mcp } from './modules/mcp.min.js';
 // In-app support chat (kanban t_c7070c66): the CoreSwift desk widget, signed-in only.
 import { mcSupportChatLoad, mcSupportChatUnload } from './modules/support-chat.min.js';
+// Voice + texting drop-in modules (kanban t_79a51143): one panel per capability, each with its own
+// endpoint and its own view id. The nav entry for each appears ONLY when GET /voice-text/features
+// says the capability is on for this workspace (app-wide env switch AND its tenant switch).
+import { VT_NAV } from './modules/voice-text-shared.min.js';
+import { VoiceReceptionist } from './modules/voice-text-receptionist.min.js';
+import { OutboundCaller } from './modules/voice-text-outbound-caller.min.js';
+import { CallRecording } from './modules/voice-text-call-recording.min.js';
+import { VoicemailDrops } from './modules/voice-text-voicemail-drops.min.js';
+import { ThreadBooking } from './modules/voice-text-thread-booking.min.js';
+import { TwoMinuteAlarm } from './modules/voice-text-two-minute-alarm.min.js';
+import { LeadFinder } from './modules/voice-text-lead-finder.min.js';
+import { HubLink } from './modules/voice-text-hub-link.min.js';
+import { TendlcIntake } from './modules/voice-text-tendlc-intake.min.js';
+import { TendlcGate } from './modules/voice-text-tendlc-gate.min.js';
+import { QuietHours } from './modules/voice-text-quiet-hours.min.js';
+import { ConsentRecords } from './modules/voice-text-consent-records.min.js';
+import { KillSwitch } from './modules/voice-text-kill-switch.min.js';
+import { PauseByText } from './modules/voice-text-pause-by-text.min.js';
+import { LeakCheck } from './modules/voice-text-leak-check.min.js';
 
 function endImpersonation() {
   const tok = sessionStorage.getItem('mc_impersonation_token');
@@ -703,6 +722,14 @@ const App = () => {
   // server flags `agency` (tenants.is_agency — SwiftImpact Solutions). It is never public: there is
   // no link to it from any marketing page, and every route behind it refuses any other account.
   if (API.user && API.user.agency) userMenu.push({ id: 'sec-agency', label: 'Agency', items: [ { id: 'agency', label: 'Agency clients', icon: '🏢' } ] });
+  // Voice + texting drop-in modules (kanban t_79a51143): ONE nav entry per capability, added only
+  // when GET /voice-text/features says the capability is on for this workspace. Everything ships
+  // off, so an account that has switched nothing on sees the shipped menu unchanged.
+  if (S.vtOn === undefined && !S.vtAsked) {
+    S.vtAsked = true;
+    API.get('/voice-text/features').then(r => { const m = {}; ((r && r.capabilities) || []).forEach(c8 => { if (c8.on) m[c8.key] = true; }); S.vtOn = m; renderApp(); }).catch(() => { S.vtOn = {}; renderApp(); });
+  }
+  if (S.vtOn) VT_NAV.forEach(n => { if (!S.vtOn[n.key]) return; const sec = userMenu.find(s => s.id === n.section); if (sec && !sec.items.some(i => i.id === n.id)) sec.items.push({ id: n.id, label: n.label, icon: n.icon }); });
   // The 6 admin pillars. Entries open the operator console (admin.missedcallrespondr.com) at that
   // screen — the admin console reads ?view=<id> on boot and scrolls it into the sidebar's accordion.
   const adminPillars = [
@@ -761,7 +788,8 @@ const App = () => {
       { id: 'media', label: 'Media', icon: '🖼️', local: true }
     ] }
   ];
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: Agency };
+  const vtViews = { vtReceptionist: VoiceReceptionist, vtOutboundCaller: OutboundCaller, vtCallRecording: CallRecording, vtVoicemailDrops: VoicemailDrops, vtThreadBooking: ThreadBooking, vtTwoMinuteAlarm: TwoMinuteAlarm, vtLeadFinder: LeadFinder, vtHubLink: HubLink, vtTendlcIntake: TendlcIntake, vtTendlcGate: TendlcGate, vtQuietHours: QuietHours, vtConsent: ConsentRecords, vtKillSwitch: KillSwitch, vtPauseByText: PauseByText, vtLeakCheck: LeakCheck };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: Agency, ...vtViews };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   // THE CLIENT ANALYTICS LOGIN (Muse bus 9571, migration 000122): a client's access_email login is

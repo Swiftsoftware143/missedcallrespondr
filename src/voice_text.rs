@@ -37,6 +37,19 @@ pub fn enabled() -> bool {
     )
 }
 
+/// The services this process wired, read by the tenant-session API (`voice_text_api.rs`).
+static SERVICES: std::sync::OnceLock<Option<Services>> = std::sync::OnceLock::new();
+
+/// Publish the wired services for the tenant-session API. Called once at boot.
+pub fn install(svc: Option<Services>) {
+    let _ = SERVICES.set(svc);
+}
+
+/// The services this process wired, if any (`None` while the wiring is off).
+pub fn current() -> Option<Services> {
+    SERVICES.get().cloned().flatten()
+}
+
 /// Build the crate services over the app's SERVICE pool. `None` (with one log line saying why)
 /// whenever the wiring is off or the crate's upstream credentials are not in the environment —
 /// a half-configured voice module must not be mounted at all.
