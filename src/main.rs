@@ -7,6 +7,8 @@ mod activity;
 mod affiliate_provision;
 // Agency plan limits, the client cap and the super-admin override (kanban t_c311b10d).
 mod agency_plans;
+// The Agency client portal wiring + the credit charging job (kanban t_f35a94f4, Duet 01MAWPQ4).
+mod agency_portal;
 mod auth;
 mod billing_instructions;
 mod body_deadline;
@@ -397,7 +399,18 @@ async fn main() -> anyhow::Result<()> {
         routes::create_router(app_state.clone(), mcp_door),
         &voice_text_svc,
     );
-    let app = crate::voice_text_campaigns::mount(app, app_state, &voice_text_campaigns);
+    let app = crate::voice_text_campaigns::mount(app, app_state.clone(), &voice_text_campaigns);
+    // The Agency plan's client portal (kanban t_f35a94f4): the crate router mounted on the host
+    // (client portal on the agency's own domain + the Agency settings API). No-op unless
+    // RESPONDR_VOICE_TEXT and the crate switch `agency_portal` are on.
+    let app =
+        crate::agency_portal::mount(app, app_state, &voice_text_campaigns, service_pool.clone());
+    // The credit charging job: 1,100 credits once per new client + 750/month per active client off
+    // the agency's balance, and the $10/mo extra-domain add-on as a draft invoice line.
+    if crate::voice_text_campaigns::enabled() {
+        crate::agency_portal::spawn_agency_charger(service_pool.clone());
+        crate::agency_portal::spawn_monthly_reports();
+    }
     let addr: SocketAddr = format!("{}:{}", cfg.server_host, cfg.server_port).parse()?;
     tracing::info!("MissedCall Respondr starting on {}", addr);
 

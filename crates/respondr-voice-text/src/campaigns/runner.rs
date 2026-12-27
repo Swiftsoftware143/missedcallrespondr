@@ -234,6 +234,10 @@ fn send_kind(run: &Run, now: DateTime<Utc>) -> SendKind {
 async fn text(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, body: &str) -> Result<bool> {
     let now = cs.svc.clock.now();
     let kind = send_kind(run, now);
+    // Agency branding (semi white label — Duet 01MAWPQ4 note 185, kanban t_f35a94f4): the text
+    // carries the client's own name with the agency behind it. No agency → the text is unchanged.
+    let signed = agency_signed(cs, tenant, body).await;
+    let body = signed.as_str();
     if kind == SendKind::Unprompted && cs.store.is_closed(&tenant.id, &run.phone).await? {
         event(
             cs,
@@ -310,6 +314,28 @@ async fn text(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, body: &str)
         }
         Err(e) => Err(e),
     }
+}
+
+/// The client's name with the agency behind it (semi white label). The agency's short sender name
+/// (or display name) comes from its `respondr_brands` row; a tenant with no agency is untouched,
+/// and a text that already names the agency is left alone.
+pub(crate) async fn agency_signed(cs: &CampaignServices, tenant: &Tenant, body: &str) -> String {
+    let Some(aid) = tenant.agency_id.as_deref() else {
+        return body.to_string();
+    };
+    let Ok(Some(b)) = cs.svc.store.get_brand(aid).await else {
+        return body.to_string();
+    };
+    let agency = if b.sender_name.trim().is_empty() {
+        b.display_name
+    } else {
+        b.sender_name
+    };
+    let agency = agency.trim();
+    if agency.is_empty() || body.to_lowercase().contains(&agency.to_lowercase()) {
+        return body.to_string();
+    }
+    format!("{body}\n{} - via {}", tenant.business_name, agency)
 }
 
 async fn staff(cs: &CampaignServices, tenant: &Tenant, run: &Run, msg: &str) -> Result<()> {

@@ -513,11 +513,15 @@ impl UsageMeter for SmsWalletMeter {
         let Ok(tid) = Uuid::parse_str(tenant_id) else {
             return Ok(None);
         };
+        // `plans` keeps the monthly grant in its `features` JSON (000121/000126); the balance is
+        // `tenant_plans.credit_balance`. The old column names here (`p.included_credits`,
+        // `p.credit_balance`) do not exist, so every portal dashboard answered 500 (t_f35a94f4).
         let row: Option<(String, i64, i64)> = sqlx::query_as(
-            "SELECT COALESCE(p.name, 'No plan'), COALESCE(p.included_credits, 0)::bigint,
-                    COALESCE(p.credit_balance, 0)::bigint
-               FROM tenant_plans tp
-               LEFT JOIN plans p ON p.id = tp.plan_id
+            "SELECT COALESCE(p.name, 'No plan'), \
+                    COALESCE(NULLIF(p.features->>'included_credits', '')::bigint, 0), \
+                    COALESCE(tp.credit_balance, 0)::bigint \
+               FROM tenant_plans tp \
+               LEFT JOIN plans p ON p.id = tp.plan_id \
               WHERE tp.tenant_id = $1 AND tp.status = 'active' LIMIT 1",
         )
         .bind(tid)

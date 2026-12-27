@@ -903,3 +903,49 @@ async fn receptionist_from_a_flow_and_its_minutes() {
     assert_eq!(m.units, 3);
     let _ = Trigger::Script;
 }
+
+/// Per-client branding in texts (kanban t_f35a94f4, Duet 01MAWPQ4 note 185, semi white label):
+/// a client of an agency signs its text with its own name and the agency behind it; a tenant with
+/// no agency, or an agency with no brand, is unchanged.
+#[tokio::test]
+async fn agency_brand_signs_client_texts() {
+    use crate::types::Brand;
+    let c = ckit().await;
+    let s = &c.cs.svc.store;
+    let mut t = s.get_tenant("t1").await.unwrap().unwrap();
+    assert_eq!(
+        runner::agency_signed(&c.cs, &t, "Hi there").await,
+        "Hi there"
+    );
+
+    t.agency_id = Some("ag1".into());
+    s.save_tenant(&t).await.unwrap();
+    // No brand yet: still untouched.
+    assert_eq!(
+        runner::agency_signed(&c.cs, &t, "Hi there").await,
+        "Hi there"
+    );
+
+    s.save_brand(&Brand {
+        owner_id: "ag1".into(),
+        display_name: "Agency One Group".into(),
+        sender_name: "Agency One".into(),
+        support_phone: None,
+        support_url: None,
+        logo_url: None,
+        domain: None,
+        hide_product_name: false,
+    })
+    .await
+    .unwrap();
+    let out = runner::agency_signed(&c.cs, &t, "Hi there").await;
+    assert!(out.starts_with("Hi there"), "{out}");
+    assert!(out.ends_with(&format!("- via Agency One")), "{out}");
+    assert!(
+        out.contains(&t.business_name),
+        "the client's own name comes first: {out}"
+    );
+    // A text that already names the agency is not signed twice.
+    let already = "Hi there, this is Agency One calling";
+    assert_eq!(runner::agency_signed(&c.cs, &t, already).await, already);
+}

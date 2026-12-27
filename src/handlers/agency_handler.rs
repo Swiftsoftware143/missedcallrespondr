@@ -1009,6 +1009,150 @@ pub fn router() -> Router<AppState> {
         // The agency credit balance, plan grant, packs, per-client usage and change history.
         .route("/credits", GET(get_credits))
         .route("/client/analytics", GET(client_analytics))
+        // The agency's own domains (kanban t_f35a94f4): list them with their DNS state and the
+        // $10/mo extra-domain add-on recorded as a DRAFT invoice line (no processor object).
+        .route("/domains", GET(list_domains))
+        .route(
+            "/domains/extra-domain",
+            axum::routing::post(buy_extra_domain),
+        )
+}
+
+// ── Domains + the extra-domain add-on (kanban t_f35a94f4, Duet 01MAWPQ4 note 175) ──────────────
+
+/// `GET /api/v1/agency/domains` — the agency's domains as the portal store holds them
+/// (`respondr_portal_domains`, 000129) plus the extra-domain draft charges for this period.
+pub async fn list_domains(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let lim = crate::agency_plans::effective_limits(&state.pool, claims.aid).await?;
+    let rows = sqlx::query(
+        "SELECT host, data FROM respondr_portal_domains WHERE agency_id = $1 ORDER BY host",
+    )
+    .bind(claims.aid.to_string())
+    .fetch_all(&state.pool)
+    .await?;
+    let domains: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let d: Value = r.try_get::<Value, _>("data").unwrap_or_else(|_| json!({}));
+            json!({
+                "host": r.try_get::<String, _>("host").unwrap_or_default(),
+                "status": d.get("status").cloned().unwrap_or(Value::Null),
+                "points_here": d.get("points_here").cloned().unwrap_or(json!(false)),
+                "checked_at": d.get("checked_at").cloned().unwrap_or(Value::Null),
+                "verified_at": d.get("verified_at").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    let period = current_period(&state.pool).await?;
+    let charges = sqlx::query(
+        "SELECT period, addon_slug, quantity, price_cents, status \
+           FROM agency_addon_charges WHERE tenant_id = $1 ORDER BY period DESC LIMIT 12",
+    )
+    .bind(claims.aid)
+    .fetch_all(&state.pool)
+    .await?;
+    use sqlx::Row;
+    let extra_charges: Vec<Value> = charges
+        .iter()
+        .map(|r| {
+            json!({
+                "period": r.try_get::<String, _>("period").unwrap_or_default(),
+                "addon_slug": r.try_get::<String, _>("addon_slug").unwrap_or_default(),
+                "quantity": r.try_get::<i32, _>("quantity").unwrap_or(0),
+                "price_cents": r.try_get::<i32, _>("price_cents").unwrap_or(0),
+                "status": r.try_get::<String, _>("status").unwrap_or_default(),
+            })
+        })
+        .collect();
+    let included = lim.max_domains.unwrap_or(0);
+    let extra_now = charges
+        .iter()
+        .find(|r| r.try_get::<String, _>("period").ok().as_deref() == Some(period.as_str()))
+        .and_then(|r| r.try_get::<i32, _>("quantity").ok())
+        .unwrap_or(0);
+    Ok(Json(json!({
+        "success": true,
+        "period": period,
+        "domains": domains,
+        "included_domains": included,
+        "extra_domains_this_period": extra_now,
+        "allowed_domains": included + i64::from(extra_now),
+        "extra_domain_addon": {
+            "price_cents_per_month": 1000,
+            "status": "draft",
+            "processor_object": Value::Null,
+            "note": "Draft invoice line only — no processor object, no card charge.",
+        },
+        "extra_domain_charges": extra_charges,
+    })))
+}
+
+/// `POST /api/v1/agency/domains/extra-domain` — record ONE more extra domain for this month:
+/// a DRAFT invoice line ($10/mo) in the app's own billing layer. No processor object, no card.
+/// The agency's allowed domain count rises by one (see `HostBilling::plan` in agency_portal.rs).
+pub async fn buy_extra_domain(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    require_agency(&state, &claims).await?;
+    let period = current_period(&state.pool).await?;
+    let price: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(price_monthly_cents, 1000) FROM plan_addons \
+          WHERE slug = 'agency-extra-domain' LIMIT 1",
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .unwrap_or(1000);
+    let row = sqlx::query(
+        "INSERT INTO agency_addon_charges (tenant_id, addon_slug, quantity, price_cents, period, status) \
+         VALUES ($1, 'agency-extra-domain', 1, $2, $3, 'draft') \
+         ON CONFLICT (tenant_id, addon_slug, period) DO UPDATE \
+             SET quantity = agency_addon_charges.quantity + 1, price_cents = excluded.price_cents, \
+                 updated_at = NOW() \
+         RETURNING quantity, price_cents, period, status",
+    )
+    .bind(claims.aid)
+    .bind(price)
+    .bind(&period)
+    .fetch_one(&state.pool)
+    .await?;
+    use sqlx::Row;
+    let quantity: i32 = row.try_get("quantity").unwrap_or(1);
+    crate::db::service_scope(crate::agency_plans::write_audit(
+        &state.pool,
+        Some(claims.aid),
+        Some(claims.sub),
+        Some(&claims.email),
+        Some(&claims.role),
+        "agency_extra_domain_added",
+        "tenant",
+        Some(&claims.aid.to_string()),
+        None,
+        Some(&json!({"quantity": quantity, "price_cents": price, "period": period, "status": "draft"})),
+        Some("extra-domain add-on draft line"),
+    ))
+    .await
+    .ok();
+    Ok(Json(json!({
+        "success": true,
+        "addon_slug": "agency-extra-domain",
+        "quantity": quantity,
+        "price_cents": price,
+        "period": period,
+        "status": "draft",
+    })))
+}
+
+async fn current_period(pool: &sqlx::PgPool) -> Result<String, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT to_char(date_trunc('month', now() AT TIME ZONE 'UTC'), 'YYYY-MM')",
+    )
+    .fetch_one(pool)
+    .await?)
 }
 
 // ── Agency plan limits, settings tab, credit cap and credits (kanban t_c311b10d, migration 000128) ──
