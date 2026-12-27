@@ -1206,6 +1206,38 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             get(crate::handlers::billing_settings_handler::get_billing_settings)
                 .put(crate::handlers::billing_settings_handler::update_billing_settings),
         )
+        // DRAFT credit pricing v2 (kanban t_26081670, Duet 01MAWH2Y8JNDKW0JDGBYDET6C7): per-action
+        // credit costs, packs, overage, caps, add-ons and the test-account simulator. Under
+        // `/api/v1/admin/`, so the platform-admin gate closes every one of them to a workspace
+        // session. Nothing here writes a live price: the draft document lives in
+        // `admin_settings.credit_pricing` ("draft": true) and the meter only acts on a workspace
+        // flagged `credit_policy_v2` (a test account).
+        .route(
+            "/api/v1/admin/credit-pricing",
+            get(crate::handlers::credit_pricing_handler::get_credit_pricing)
+                .put(crate::handlers::credit_pricing_handler::put_credit_pricing),
+        )
+        .route(
+            "/api/v1/admin/credit-pricing/simulate",
+            post(crate::handlers::credit_pricing_handler::simulate_usage),
+        )
+        .route(
+            "/api/v1/admin/credit-pricing/tenants/:id",
+            put(crate::handlers::credit_pricing_handler::put_tenant_policy),
+        )
+        .route(
+            "/api/v1/admin/add-ons",
+            get(crate::handlers::credit_pricing_handler::list_add_ons)
+                .post(crate::handlers::credit_pricing_handler::create_add_on),
+        )
+        .route(
+            "/api/v1/admin/add-ons/:id",
+            put(crate::handlers::credit_pricing_handler::update_add_on),
+        )
+        .route(
+            "/api/v1/admin/add-ons/:id/assign",
+            post(crate::handlers::credit_pricing_handler::assign_add_on),
+        )
         // Payment Providers (admin)
         .route(
             "/api/v1/payment-providers",

@@ -18,6 +18,7 @@ pub mod contact_custom_field_handler;
 pub mod contact_handler;
 pub mod coreswift_external;
 pub mod coreswift_integration_handler;
+pub mod credit_pricing_handler;
 pub mod dashboard_handler;
 pub mod deals_handler;
 pub mod email_settings_handler;
