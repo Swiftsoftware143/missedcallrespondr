@@ -1210,6 +1210,11 @@ pub fn spawn_queue_worker(pool: PgPool) {
 /// script can drive it once instead of waiting for the clock.
 #[allow(clippy::type_complexity)]
 pub async fn release_due(pool: &PgPool) -> Result<usize, sqlx::Error> {
+    // THE USE GATE (Duet 01MAY9WHXG): while sending is switched off a held text stays held — it is
+    // not attempted, not failed and not retried every 30 seconds.
+    if !crate::use_gate::enabled() {
+        return Ok(0);
+    }
     let due: Vec<(
         Uuid,
         Uuid,

@@ -19,6 +19,10 @@ pub async fn schedule(
     phone: &str,
     reason: &str,
 ) -> Result<DeferredJob> {
+    // Use gate off: nothing is queued, so nothing piles up for a later dispatch (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Err(Error::Blocked(crate::gate::BlockReason::UseOff));
+    }
     svc.require(Feature::OutboundCaller, tenant_id).await?;
     let phone =
         crate::phone::normalize(phone).ok_or_else(|| Error::Invalid("bad phone number".into()))?;

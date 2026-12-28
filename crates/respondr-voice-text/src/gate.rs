@@ -2,6 +2,11 @@
 //! [`Dialer`]; both run [`Gate::check`] first and refuse or hold the message when a rule says so.
 //!
 //! Rules, in order:
+//! 0. **The use gate** (`RESPONDR_USE_ENABLED`, [`ENV_USE`]): features stay visible and settable,
+//!    but nothing sends or dials until it is on. Off by default (Duet 01MAY9WHXG, David 2026-12-28:
+//!    "the features need to be turned on but the use of them don't have to be turned on until I'm
+//!    ready"). It is checked FIRST — ahead of the staff-alert pass-through and every other rule —
+//!    so no switched-on capability and no `enabled = 1` account row can send on its own.
 //! 1. Client kill switch on: nothing goes out for that client (staff alerts still go, from the alert number).
 //! 2. Opted out (STOP), for that channel, anywhere in the client's account: refused.
 //! 3. Texts: the client's 10DLC campaign must be approved.
@@ -20,9 +25,16 @@ use chrono::{DateTime, Duration, NaiveTime, TimeZone, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// The use gate's env switch. Unset / `0` / `false` / `off` = features are available and settable
+/// but NOTHING runs or sends; `1` / `true` / `on` = use is live. Read once into
+/// [`crate::config::Config::use_enabled`].
+pub const ENV_USE: &str = "RESPONDR_USE_ENABLED";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockReason {
+    /// The use gate is off: nothing runs or sends until the owner says he is ready.
+    UseOff,
     KillSwitch,
     OptedOut,
     NotRegistered,
@@ -36,6 +48,9 @@ pub enum BlockReason {
 impl std::fmt::Display for BlockReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
+            BlockReason::UseOff => {
+                "use of the features is switched off until the owner turns it on (RESPONDR_USE_ENABLED)"
+            }
             BlockReason::KillSwitch => "the client's kill switch is on",
             BlockReason::OptedOut => "this person opted out",
             BlockReason::NotRegistered => "the client's 10DLC campaign isn't approved",
@@ -90,6 +105,12 @@ impl Gate {
         rules: Rules,
     ) -> Result<Decision> {
         let now = svc.clock.now();
+        // THE USE GATE (Duet 01MAY9WHXG): checked FIRST, ahead of the staff-alert pass-through and
+        // every per-capability / per-account check below, so a feature switched on (by default, by
+        // env, or by an `enabled = 1` row) can never by itself send a text or place a call.
+        if !svc.cfg.use_enabled {
+            return Ok(Decision::Block(BlockReason::UseOff));
+        }
         if crate::phone::normalize(phone).as_deref() != Some(phone) {
             return Ok(Decision::Block(BlockReason::BadNumber));
         }
@@ -211,6 +232,11 @@ pub async fn legacy_guard(
 ) -> Result<Decision> {
     let tenant = svc.tenant(tenant_id).await?;
     let rules = legacy_rules(svc, tenant_id).await?;
+    // The use gate comes before the "no compliance feature is on, so allow" pass-through: a
+    // capability switched on (or an `enabled = 1` row) is not permission to use it.
+    if !svc.cfg.use_enabled {
+        return Ok(Decision::Block(BlockReason::UseOff));
+    }
     if !(rules.kill_switch || rules.tendlc || rules.consent || rules.quiet_hours) {
         return Ok(Decision::Allow);
     }
@@ -461,5 +487,53 @@ mod tests {
                     .with_timezone(&Utc)
             )
         );
+    }
+
+    /// Duet 01MAY9WHXG: features stay ON; use stays OFF until the owner says he is ready. A
+    /// switched-on capability, a granted consent and an `enabled = 1` account row together still
+    /// send nothing while the use gate is off.
+    #[tokio::test]
+    async fn use_gate_off_blocks_every_send_even_with_features_on() {
+        use crate::testkit::*;
+        use crate::types::*;
+        let mut k = kit().await; // all features on, consent granted, 10DLC approved, use gate ON
+        k.grant(CALLER, Channel::Sms, "web form").await;
+        k.grant(CALLER, Channel::Voice, "web form").await;
+        k.svc.cfg.use_enabled = false;
+
+        // Every kind of text is refused with the use gate's own reason — staff alerts included —
+        // and nothing reaches the provider.
+        for kind in [
+            SendKind::TextBack,
+            SendKind::Unprompted,
+            SendKind::StaffAlert,
+        ] {
+            let r = Messenger::new(&k.svc)
+                .send(&k.tenant, CALLER, "hello", kind)
+                .await;
+            assert!(
+                matches!(r, Err(Error::Blocked(BlockReason::UseOff))),
+                "{kind:?} was not blocked by the use gate"
+            );
+        }
+        assert!(k.telnyx.texts_to(CALLER).is_empty());
+        // The legacy guard answers the same way (it must not allow on "no compliance feature on").
+        let d = legacy_guard(&k.svc, &k.tenant.id, CALLER, SendKind::TextBack)
+            .await
+            .unwrap();
+        assert_eq!(d, Decision::Block(BlockReason::UseOff));
+        // The gate answer for a call is the same, and no outbound call is placed.
+        let d = Gate::check(
+            &k.svc,
+            &k.tenant,
+            CALLER,
+            Channel::Voice,
+            SendKind::Unprompted,
+            Rules::all(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(d, Decision::Block(BlockReason::UseOff));
+        assert!(k.telnyx.dials.lock().unwrap().is_empty());
     }
 }

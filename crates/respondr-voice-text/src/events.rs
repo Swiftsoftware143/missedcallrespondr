@@ -18,6 +18,11 @@ pub enum Handled {
 /// Feed every Telnyx Call Control webhook here (`data.event_type`, `data.payload`) before the
 /// host's own handling. `No` means the host should handle it as before.
 pub async fn on_call_event(svc: &Services, event_type: &str, p: &Value) -> Result<Handled> {
+    // Use gate off: an inbound Telnyx event is recorded by the host as before, but no module
+    // answers the call, greets, records, or pages anyone (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(Handled::No);
+    }
     let id = p["call_control_id"].as_str().unwrap_or("");
     if event_type == "call.initiated" && p["direction"].as_str() == Some("incoming") {
         let to = crate::phone::normalize(p["to"].as_str().unwrap_or("")).unwrap_or_default();
@@ -75,6 +80,10 @@ pub async fn on_call_event(svc: &Services, event_type: &str, p: &Value) -> Resul
 /// handled; the rest only when its switch is on. `No` means the host's conversation flow (or
 /// Agent Hub's inbound SMS agent) should take it.
 pub async fn on_inbound_sms(svc: &Services, to: &str, from: &str, text: &str) -> Result<Handled> {
+    // Use gate off: no keyword reply, no lead questions, no booking offer (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(Handled::No);
+    }
     let to = crate::phone::normalize(to).unwrap_or_default();
     let Some(from) = crate::phone::normalize(from) else {
         return Ok(Handled::No);
@@ -124,6 +133,16 @@ pub async fn on_missed_call(
     tenant_id: &str,
     caller: &str,
 ) -> Result<MissedCallPlan> {
+    // Use gate off: the plan says "no text back, no callback" — nothing starts on a missed call
+    // until the owner turns use on (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(MissedCallPlan {
+            text_back: false,
+            reason: "use of the features is switched off (RESPONDR_USE_ENABLED)",
+            line: None,
+            callback_scheduled: false,
+        });
+    }
     let caller = crate::phone::normalize(caller).unwrap_or_else(|| caller.to_string());
     let t = svc.tenant(tenant_id).await?;
     let mut plan = MissedCallPlan {

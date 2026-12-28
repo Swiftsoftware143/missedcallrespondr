@@ -92,6 +92,12 @@ pub async fn start(
     trigger: Trigger,
     call_control_id: Option<String>,
 ) -> Result<Run> {
+    // Use gate off: a campaign can be built, saved, switched live and scheduled on a number (all
+    // setup), but no run starts — no flow answers a call, sends a text or dials until the owner
+    // turns use on (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Err(Error::Blocked(crate::gate::BlockReason::UseOff));
+    }
     let now = cs.svc.clock.now();
     let flow = &pick.campaign.flow;
     let start = flow
@@ -175,6 +181,10 @@ pub async fn advance(
     run: &mut Run,
     port: &str,
 ) -> Result<()> {
+    // Use gate off: a run already in flight does not take another step (no text, no call).
+    if !cs.svc.cfg.use_enabled {
+        return Err(Error::Blocked(crate::gate::BlockReason::UseOff));
+    }
     run.waiting = None;
     run.vars.remove("_await");
     let mut port = port.to_string();
@@ -685,6 +695,10 @@ pub async fn on_call_event(
     event_type: &str,
     p: &Value,
 ) -> Result<()> {
+    // Use gate off: a live run takes no further action on its call's events (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(());
+    }
     let tenant = cs.svc.tenant(&run.tenant_id).await?;
     let Some(c) = cs.store.get_campaign(&run.campaign_id).await? else {
         return finish(cs, run).await;
@@ -823,6 +837,10 @@ pub async fn on_reply(
     run: &mut Run,
     text: &str,
 ) -> Result<bool> {
+    // Use gate off: an inbound reply takes no step and sends nothing back (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(false);
+    }
     if STOP_WORDS.contains(&keyword(text).as_str()) {
         return Ok(false); // handled by consent before this is ever called
     }
@@ -879,6 +897,10 @@ pub async fn on_reply(
 
 /// Timers and reply waits that ran out. Call from the host's scheduler (or [`spawn`]).
 pub async fn tick(cs: &CampaignServices) -> Result<usize> {
+    // Use gate off: timers and reply waits do not move and nothing is dispatched (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(0);
+    }
     let now = cs.svc.clock.now();
     let mut n = 0;
     for mut run in cs.store.due_runs(now, 100).await? {

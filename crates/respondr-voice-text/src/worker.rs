@@ -18,6 +18,12 @@ pub struct Tick {
 
 pub async fn run_once(svc: &Services) -> Result<Tick> {
     let mut tick = Tick::default();
+    // Use gate off: held sends, callbacks, voicemail drops and the two-minute alarm all stay put —
+    // the worker does not even read its jobs, so nothing fires and nothing is marked done
+    // (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(tick);
+    }
     let now = svc.clock.now();
     for j in svc.store.due_jobs(now, 50).await? {
         let Some(t) = svc.store.get_tenant(&j.tenant_id).await? else {

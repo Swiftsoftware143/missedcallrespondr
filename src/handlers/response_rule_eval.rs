@@ -250,6 +250,16 @@ pub async fn run_for_inbound_call(
     caller: &str,
     called: &str,
 ) {
+    // THE USE GATE (Duet 01MAY9WHXG): a rule is still saved, listed and previewable, but while the
+    // gate is off it does not fire — no text back, no follow-up row, nothing started.
+    if !crate::use_gate::enabled() {
+        tracing::info!(
+            tenant = %tenant_id,
+            call = %call_id,
+            "response rule not run: sending and campaigns are switched off (RESPONDR_USE_ENABLED)"
+        );
+        return;
+    }
     let rules: Vec<ResponseRule> = match sqlx::query_as::<_, ResponseRule>(
         "SELECT * FROM response_rules
          WHERE tenant_id = $1 AND is_active = true

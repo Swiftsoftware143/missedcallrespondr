@@ -264,6 +264,12 @@ pub fn forward_event(event_type: &str, body: &serde_json::Value) -> bool {
     if !(enabled() && events_enabled()) {
         return false;
     }
+    // THE USE GATE (Duet 01MAY9WHXG): the event feed still exists, but while use is off a Telnyx
+    // delivery is never handed to the crate — the app's own receiver records it as before and no
+    // receptionist, consent reply, lead question or campaign acts on it.
+    if !crate::use_gate::enabled() {
+        return false;
+    }
     let Some(svc) = current() else {
         return false;
     };

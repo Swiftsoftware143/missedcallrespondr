@@ -84,7 +84,13 @@ pub fn router() -> Router<AppState> {
 // ── helpers ─────────────────────────────────────────────────────────────────────────────────────
 
 fn ve(e: respondr_voice_text::Error) -> AppError {
-    AppError::Internal(format!("voice/texting store: {e}"))
+    // A capability that refused on a rule (the use gate, kill switch, consent, 10DLC, daily limit)
+    // is a CONFLICT with the sentence the rule itself carries — never a 500. The use gate lands
+    // here while `RESPONDR_USE_ENABLED` is off.
+    match e {
+        respondr_voice_text::Error::Blocked(r) => AppError::Conflict(format!("{r}")),
+        other => AppError::Internal(format!("voice/texting store: {other}")),
+    }
 }
 
 /// The wired services, or a 409 that names the switch (never a 500: the module is simply off).
@@ -184,6 +190,9 @@ pub async fn features(Extension(c): Extension<Claims>) -> ApiResult<Json<Value>>
     }
     Ok(Json(json!({
         "wiring": wired.is_some(),
+        // USE vs AVAILABILITY (Duet 01MAY9WHXG): every capability above can be on and set up while
+        // this is false; nothing runs or sends until the owner turns use on.
+        "use_enabled": crate::use_gate::enabled(),
         "capabilities": caps,
     })))
 }

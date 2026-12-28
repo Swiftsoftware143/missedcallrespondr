@@ -198,6 +198,13 @@ pub struct Config {
     pub booking_min_notice_mins: i64,
     /// Furthest out a booking can be offered, in days.
     pub booking_days_ahead: i64,
+    /// THE USE GATE (Duet 01MAY9WHXG, David 2026-12-28: "the features need to be turned on but the
+    /// use of them don't have to be turned on until I'm ready ... no texts or calls go out").
+    /// Availability and use are two separate switches: every feature stays visible and settable
+    /// (the `Switches` + `respondr_tenant_features` row above), and this one decides whether any of
+    /// them may actually RUN — send a text, place a call, answer an inbound call, run a campaign,
+    /// act on a Telnyx event. OFF by default: nothing runs or sends until `RESPONDR_USE_ENABLED=1`.
+    pub use_enabled: bool,
 }
 
 impl Default for Config {
@@ -217,6 +224,7 @@ impl Default for Config {
             default_va_phone: None,
             booking_min_notice_mins: 60,
             booking_days_ahead: 14,
+            use_enabled: false,
         }
     }
 }
@@ -255,6 +263,10 @@ impl Config {
         }
         if let Ok(v) = std::env::var("RESPONDR_TEXT_BACK_REQUIRES_CONSENT") {
             c.text_back_requires_consent = matches!(v.trim(), "1" | "true" | "on");
+        }
+        // The use gate (see `Config::use_enabled`): unset, "0", "false" or "off" keep it off.
+        if let Ok(v) = std::env::var(crate::gate::ENV_USE) {
+            c.use_enabled = matches!(v.trim(), "1" | "true" | "on");
         }
         c.alert_from_number = std::env::var("RESPONDR_ALERT_FROM_NUMBER")
             .ok()

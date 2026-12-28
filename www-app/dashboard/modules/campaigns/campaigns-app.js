@@ -31,6 +31,9 @@ export function makeApi(base, tenantId, headers = {}) {
     newSplit: (body) => j("POST", `${t}/split-tests`, body),
     stopSplit: (id) => j("PUT", `${t}/split-tests/${id}/stop`),
     analytics: (days) => j("GET", `${t}/analytics?days=${days}`),
+    // USE vs AVAILABILITY (Duet 01MAY9WHXG): every screen here works while use is off — building,
+    // saving and scheduling — but nothing runs until RESPONDR_USE_ENABLED=1.
+    useState: () => j("GET", "/api/v1/voice-text/features"),
   };
 }
 
@@ -56,7 +59,21 @@ export async function mountCampaigns(root, api, ctx) {
   let editing = null;
   const nav = h("div", { class: "tabs" });
   const page = h("div", { class: "page" });
-  root.replaceChildren(nav, page);
+  // The use gate's note (Duet 01MAY9WHXG): campaigns can be built, saved and scheduled either way;
+  // this says plainly that running them is off until the owner turns sending on.
+  const useNote = h("div", {
+    id: "vt-use-off-campaigns",
+    style: "border-left:4px solid #d97706;padding:8px 12px;margin-bottom:8px;display:none",
+  });
+  root.replaceChildren(nav, useNote, page);
+  if (api.useState) {
+    api.useState().then((f) => {
+      if (f && f.use_enabled === false) {
+        useNote.textContent = "Campaigns can be built, saved and scheduled here. Running them is switched off until the owner turns sending on (RESPONDR_USE_ENABLED).";
+        useNote.style.display = "block";
+      }
+    }).catch(() => {});
+  }
   const go = async (tab, arg) => {
     current = tab;
     if (arg !== undefined) editing = arg;

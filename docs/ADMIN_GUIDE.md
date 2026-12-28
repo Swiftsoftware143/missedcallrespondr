@@ -609,6 +609,35 @@ client.
 | Pause by Text | `pause_by_text` | STOP / START / PAUSE keywords pause or resume the caller's own texts |
 | Leak Check | `leak_check` | Chases an incomplete capture flow that never finished |
 
+### Availability vs use — the use gate (`RESPONDR_USE_ENABLED`)
+
+David 2026-12-28 (Duet 01MAY9WHXG, correcting 01MAY9P0W58AXFS99VSQD0MX43): "the features need to be
+turned on but the use of them don't have to be turned on until I'm ready." Two switches, not one:
+
+- **Available** — every capability is ON for every account (the section above), so the screens,
+  menus, settings, builders and templates show and can be set up.
+- **Used** — `RESPONDR_USE_ENABLED` in `/etc/swift/env/missedcall.env`. **Unset, `0`, `false` or
+  `off` = use is off, and that is the default.** While it is off NOTHING runs or sends: no campaign
+  starts or runs, no outbound text or call is dispatched (the console's Send Message form, response
+  rules, the held-text queue, carrier keyword / booking replies, the crate's send + dial gate and
+  its 15-second worker), no inbound call or text is auto-answered by the receptionist or a campaign
+  flow, no Agent Hub hand-off leaves, and `RESPONDR_VOICE_TEXT_EVENTS` is not fed to the crate —
+  the app's own receiver records the delivery exactly as before. A capability switched on, and an
+  `enabled = 1` row in `respondr_tenant_features`, are **not** permission to use it.
+- What stays the same behind the gate: consent, 10DLC and connected-number checks still run on
+  every send and dial once `RESPONDR_USE_ENABLED=1`.
+- What is NOT paused by it (it is the base product's telephone line, not one of the twenty
+  capabilities): the inbound-call path itself — a ringing call on a connected number is still
+  recorded, and answered / forwarded to the account's own forward number as it was before.
+- Where it shows up: `GET /api/v1/voice-text/features` carries `use_enabled` beside `wiring`; the
+  MCP tool `missedcall_vt_features` answers the same field; a refused send or dial answers **409**
+  with the sentence `Sending and campaigns are switched off until the owner turns them on
+  (RESPONDR_USE_ENABLED). Everything can still be set up.`
+- To switch use on: set `RESPONDR_USE_ENABLED=1` in `/etc/swift/env/missedcall.env`, recreate the
+  container (`deploy-missedcallrespondr.sh` or a compose recreate), then confirm
+  `use_enabled: true` in that endpoint. The crate reads the same variable
+  (`Config::use_enabled`); the host reads it in `src/use_gate.rs`.
+
 ### How the wiring is switched on
 
 - `RESPONDR_VOICE_TEXT=1` mounts the crate router and spawns its 15-second worker. Unset, the app

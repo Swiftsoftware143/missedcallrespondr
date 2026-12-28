@@ -268,6 +268,9 @@ pub async fn kit_with(switches: Switches) -> Kit {
         switches,
         cfg: Config {
             alert_from_number: Some("+18135550111".into()),
+            // Tests exercise the LIVE behaviour of every capability, so the use gate is on in the
+            // test kit; the gate's own tests turn it off (`k.svc.cfg.use_enabled = false`).
+            use_enabled: true,
             ..Config::default()
         },
         admin_key: Some("test-admin-key-0123456789abcdef".into()),

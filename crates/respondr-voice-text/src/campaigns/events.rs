@@ -21,6 +21,11 @@ pub async fn on_call_event(
     event_type: &str,
     p: &serde_json::Value,
 ) -> Result<Handled> {
+    // Use gate off: no campaign answers an inbound call or advances a live run — the host's own
+    // telephony handling is all that runs (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(Handled::No);
+    }
     let id = p["call_control_id"].as_str().unwrap_or("");
     if event_type == "call.initiated" && p["direction"].as_str() == Some("incoming") {
         let to = crate::phone::normalize(p["to"].as_str().unwrap_or("")).unwrap_or_default();
@@ -147,6 +152,19 @@ pub async fn on_missed_call(
     tenant_id: &str,
     caller: &str,
 ) -> Result<MissedCallResult> {
+    // Use gate off: no campaign takes the missed call and the plan says "no text back"
+    // (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(MissedCallResult {
+            plan: MissedCallPlan {
+                text_back: false,
+                reason: "use of the features is switched off (RESPONDR_USE_ENABLED)",
+                line: None,
+                callback_scheduled: false,
+            },
+            campaign_run: None,
+        });
+    }
     let caller = crate::phone::normalize(caller).unwrap_or_else(|| caller.to_string());
     let plan = crate::events::on_missed_call(&cs.svc, tenant_id, &caller).await?;
     let t = cs.svc.tenant(tenant_id).await?;
@@ -189,6 +207,11 @@ pub async fn on_inbound_sms(
     from: &str,
     text: &str,
 ) -> Result<Handled> {
+    // Use gate off: no keyword confirmation, no booking offer, no inbound-text campaign
+    // (Duet 01MAY9WHXG).
+    if !cs.svc.cfg.use_enabled {
+        return Ok(Handled::No);
+    }
     let to = crate::phone::normalize(to).unwrap_or_default();
     let Some(from) = crate::phone::normalize(from) else {
         return Ok(Handled::No);

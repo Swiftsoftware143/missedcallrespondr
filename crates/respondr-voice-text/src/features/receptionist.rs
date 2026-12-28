@@ -19,6 +19,11 @@ use serde_json::{json, Value};
 
 /// Whether the receptionist should pick up this incoming call now.
 pub async fn should_answer(svc: &Services, tenant: &Tenant) -> Result<bool> {
+    // Use gate off: the receptionist (a switched-on capability) does not answer any call
+    // (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(false);
+    }
     if !svc.on(Feature::VoiceReceptionist, &tenant.id).await? {
         return Ok(false);
     }

@@ -14,6 +14,10 @@ pub async fn record_missed(
     tenant_id: &str,
     caller: &str,
 ) -> Result<Option<MissedCall>> {
+    // Use gate off: no alarm row is recorded, so no page can fire later for calls of this time.
+    if !svc.cfg.use_enabled {
+        return Ok(None);
+    }
     if !svc.on(Feature::TwoMinuteAlarm, tenant_id).await? {
         return Ok(None);
     }
@@ -38,6 +42,10 @@ pub async fn mark_texted(svc: &Services, tenant_id: &str, caller: &str) -> Resul
 
 /// Run every 15 to 30 seconds (the worker does). Returns how many pages went out.
 pub async fn tick(svc: &Services) -> Result<usize> {
+    // Use gate off: no alarm page goes out (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Ok(0);
+    }
     let now = svc.clock.now();
     let mut sent = 0;
     for m in svc

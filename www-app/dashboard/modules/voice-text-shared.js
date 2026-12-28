@@ -56,11 +56,16 @@ export const VT_NAV = [
  */
 export function vtPanel(def) {
   const Comp = () => {
-    const st = viewState('vt_' + def.key, { data: null, loaded: false, error: null, msg: null, busy: false, form: {} });
+    const st = viewState('vt_' + def.key, { data: null, loaded: false, error: null, msg: null, busy: false, form: {}, use: undefined });
     const load = async () => {
       st.error = null;
       try { st.data = await API.get('/voice-text/' + def.endpoint); }
       catch (e) { st.error = e.message; st.data = null; }
+      // USE vs AVAILABILITY (Duet 01MAY9WHXG): the capability stays on and settable; use stays off
+      // until the owner turns sending on. Read the gate's answer once so the panel can say so.
+      if (st.use === undefined) {
+        try { const f = await API.get('/voice-text/features'); st.use = !!(f && f.use_enabled); } catch (e) {}
+      }
       st.busy = false; st.loaded = true; renderApp();
     };
     if (!st.loaded) { st.loaded = true; load(); }
@@ -99,6 +104,7 @@ export function vtPanel(def) {
         </div>
       </div>
       <p class="text-sm text-gray-500 mb-4">${def.blurb}</p>
+      ${st.use === false && html`<div class="card" id="vt-use-off-${def.key}" style="border-left:4px solid #d97706"><p class="text-sm">This feature is available and can be set up. Sending and campaigns are switched off until the owner turns them on (RESPONDR_USE_ENABLED).</p></div>`}
       ${st.error && html`<div class="card" style="border-left:4px solid #dc2626"><p class="text-sm text-red-700">${st.error}</p></div>`}
       ${st.msg && html`<div class="card" id="vt-msg-${def.key}"><p class="text-sm">${st.msg}</p></div>`}
       <div class="card" id="vt-panel-${def.key}">

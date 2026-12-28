@@ -46,6 +46,10 @@ pub async fn unlink(svc: &Services, tenant_id: &str) -> Result<()> {
 /// On a missed call. `Ok(true)` means Agent Hub took it and Respondr must not text back.
 /// If the hand-off fails, returns `Ok(false)` so Respondr's own text-back still goes out.
 pub async fn hand_off(svc: &Services, tenant_id: &str, caller: &str, called: &str) -> Result<bool> {
+    // Use gate off: no hand-off leaves for Agent Hub (no outbound call to it).
+    if !svc.cfg.use_enabled {
+        return Ok(false);
+    }
     if !svc.on(Feature::HubLink, tenant_id).await? {
         return Ok(false);
     }

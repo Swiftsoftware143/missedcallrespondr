@@ -283,6 +283,14 @@ pub(crate) async fn deliver_with_route(
 ) -> Result<ProviderOutcome, AppError> {
     use crate::handlers::telephony::SmsRoute;
 
+    // THE USE GATE (Duet 01MAY9WHXG): this is the ONE door every metered text leaves by — the
+    // manual Send Message form, a response rule's text back, the SMS queue and the carrier keyword
+    // / booking replies. While it is off NOTHING is charged and NO provider is contacted. Consent,
+    // 10DLC and connected-number checks still run behind this gate once it is on.
+    if !crate::use_gate::enabled() {
+        return Err(AppError::Conflict(crate::use_gate::OFF_MESSAGE.to_string()));
+    }
+
     let mut charged = false;
     if crate::sms_wallet::text_is_billable(compliance_reply)
         && crate::sms_wallet::is_metered(pool, tenant_id).await

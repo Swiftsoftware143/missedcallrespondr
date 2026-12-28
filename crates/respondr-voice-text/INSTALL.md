@@ -6,6 +6,11 @@ every client account with no env edit; an operator turns one off with a leading 
 `RESPONDR_FEATURES` or `RESPONDR_FEATURE_<NAME>=0`, and a client turns one off for itself with a
 `respondr_tenant_features` row of `enabled = 0`.
 
+**Available is not the same as used** (Duet 01MAY9WHXG, David 2026-12-28): a capability being on
+only makes it visible and settable. Nothing actually runs or sends — no text, no call, no campaign
+run, no receptionist answer, no event acted on — until `RESPONDR_USE_ENABLED=1` (the use gate,
+`Config::use_enabled`, **off by default**).
+
 Order of work: this starts **after** the Agent Hub build (work-log entry
 01MAW4Y1XM00FS93JSATYDG3KF). **Deploy waits for David's go**, after a database backup and the
 migration tested on a copy. The live voice and SMS features in Agent Hub stay where they are.
@@ -70,7 +75,10 @@ Settings: `RESPONDR_DATABASE_URL`, `RESPONDR_ALERT_FROM_NUMBER` (number the VA/o
 from, so a client's kill switch doesn't silence the alarm), `RESPONDR_VA_PHONE` (fallback VA),
 `RESPONDR_QUIET_START_HOUR` (8), `RESPONDR_QUIET_END_HOUR` (21),
 `RESPONDR_MAX_TEXTS_PER_DAY` (3), `RESPONDR_MAX_CALLS_PER_DAY` (3), `RESPONDR_CALLBACK_DELAY_SECS`
-(60), `RESPONDR_ALARM_AFTER_SECS` (120), `RESPONDR_TEXT_BACK_REQUIRES_CONSENT` (off).
+(60), `RESPONDR_ALARM_AFTER_SECS` (120), `RESPONDR_TEXT_BACK_REQUIRES_CONSENT` (off),
+`RESPONDR_USE_ENABLED` (**off** — the use gate: capabilities stay available and settable, but while
+this is not `1` the gate refuses every send and dial, the worker and campaign runner do nothing
+and the event entry points are no-ops; Duet 01MAY9WHXG).
 
 CoreSwift paths were **not confirmed**; defaults are guesses. Set them to the real API:
 `CORESWIFT_PATH_SLOTS`, `CORESWIFT_PATH_BOOK`, `CORESWIFT_PATH_BOOKING_LINK`,

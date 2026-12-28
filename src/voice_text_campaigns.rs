@@ -843,6 +843,10 @@ pub async fn on_missed_call(tenant_id: &str, caller: &str) -> Option<Option<Stri
     if !enabled() {
         return None;
     }
+    // THE USE GATE (Duet 01MAY9WHXG): no campaign takes a missed call while use is off.
+    if !crate::use_gate::enabled() {
+        return None;
+    }
     match campaigns::events::on_missed_call(&cs, tenant_id, caller).await {
         Ok(out) => Some(out.campaign_run),
         Err(e) => {

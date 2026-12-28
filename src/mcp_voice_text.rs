@@ -395,7 +395,11 @@ pub fn register(reg: &mut Registry, pool: PgPool) {
                         "on": app_switch && tenant_switch,
                     }));
                 }
-                Ok(json!({ "wiring": wired.is_some(), "capabilities": caps }))
+                Ok(json!({
+                    "wiring": wired.is_some(),
+                    "use_enabled": crate::use_gate::enabled(),
+                    "capabilities": caps,
+                }))
             })
         },
     ));

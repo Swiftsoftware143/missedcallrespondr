@@ -16,6 +16,10 @@ pub async fn drop_voicemail(
     phone: &str,
     audio_url: &str,
 ) -> Result<Sent> {
+    // Use gate off: no voicemail drop is dialled (Duet 01MAY9WHXG).
+    if !svc.cfg.use_enabled {
+        return Err(Error::Blocked(crate::gate::BlockReason::UseOff));
+    }
     svc.require(Feature::VoicemailDrop, &tenant.id).await?;
     if !audio_url.starts_with("https://") {
         return Err(Error::Invalid("audio_url must be an https link".into()));

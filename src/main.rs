@@ -57,6 +57,7 @@ mod security;
 mod sms;
 mod sms_wallet;
 mod state;
+mod use_gate;
 mod validation;
 mod voice_text;
 mod voice_text_api;
