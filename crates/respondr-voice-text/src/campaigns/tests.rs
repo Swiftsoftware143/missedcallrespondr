@@ -949,3 +949,50 @@ async fn agency_brand_signs_client_texts() {
     let already = "Hi there, this is Agency One calling";
     assert_eq!(runner::agency_signed(&c.cs, &t, already).await, already);
 }
+
+#[tokio::test]
+async fn analytics_is_always_on_with_every_switch_off() {
+    // David, Dec 28: dashboards start on at login and can't be switched off.
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let c = ckit_with(Switches::none(), 10_000).await;
+    let app = routes::router(c.cs.clone());
+    let get = |u: &str, auth: Option<&str>| {
+        let mut b = Request::builder().method("GET").uri(u);
+        if let Some(a) = auth {
+            b = b.header("authorization", a);
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    let key = "Bearer test-admin-key-0123456789abcdef";
+    assert_eq!(
+        app.clone()
+            .oneshot(get("/respondr/app/tenants/t1/analytics?days=7", Some(key)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        app.clone()
+            .oneshot(get("/respondr/admin/analytics", Some(key)))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    // Still needs a sign-in.
+    assert_eq!(
+        app.clone()
+            .oneshot(get("/respondr/app/tenants/t1/analytics", None))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(
+        Feature::parse("analytics").is_none(),
+        "there is no analytics switch to turn off"
+    );
+}

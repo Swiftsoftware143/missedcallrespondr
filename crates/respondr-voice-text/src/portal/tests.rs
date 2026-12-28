@@ -891,3 +891,12 @@ async fn powered_by_line_shows_and_only_the_admin_can_hide_it() {
         .iter()
         .any(|a| a.action == "limits_override" && a.detail.contains("powered-by line hidden")));
 }
+
+#[tokio::test]
+async fn client_dashboard_cant_be_emptied() {
+    let p = setup().await;
+    let mut s = p.ps.settings(&p.aid).await.unwrap();
+    s.visible_metrics.clear();
+    let e = p.ps.save_settings(&p.owner, s).await.unwrap_err();
+    assert!(matches!(e, Error::Invalid(m) if m.contains("always on")));
+}

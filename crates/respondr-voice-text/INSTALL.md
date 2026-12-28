@@ -17,7 +17,7 @@ respondr-voice-text = { path = "../respondr-voice-text" }
 # Postgres host, or you have your own DB layer: default-features = false, features = ["http-clients"]
 ```
 
-Run `cargo test` in the crate first (104 offline tests, no network, no real numbers).
+Run `cargo test` in the crate first (106 offline tests, no network, no real numbers).
 `RESPONDR_TEST_STORE=sqlite cargo test` runs the same tests on SQLite with the real migration.
 
 ## 2. Database
@@ -176,7 +176,7 @@ local web server (`python3 -m http.server` in the crate folder, then `/ui/previe
 | `campaign_flows` | campaigns run: answering calls with a menu, flow texts, YES/NO | `consent_records`, `quiet_hours`, `kill_switch` on; a real `UsageMeter` |
 | `campaign_switching` | schedules and the manual toggle; the Day and time step | `campaign_flows` |
 | `split_testing` | split tests between campaigns and the Split test step | `campaign_flows` |
-| `analytics` | dashboard routes (client and admin) | — |
+| (no switch) | analytics dashboards (client and admin) are always on and are the first screen after sign-in (David, Dec 28). `analytics` is no longer a switch name: drop it from `RESPONDR_FEATURES` and `respondr_tenant_features`; an old row is ignored. | — |
 
 A step that needs an add-on that is off for the client (Voice receptionist step, Offer times,
 Split test, Day and time) is skipped at run time, and the campaign can't go live with it.
@@ -283,3 +283,17 @@ billing reports; `buy_url` can stay empty.
 - Agent Hub's own analytics-only client logins weren't available to compare, so the two may
   differ in look and sign-in flow. Line them up before both go live.
 - Migration 0003 on a copy of the database, with 0001 and 0002.
+
+## 9. Analytics is always on (Dec 28)
+
+David's rule: every analytics dashboard starts on when people sign in, with no way to switch it
+off. In this crate:
+
+- The `analytics` switch is gone. The client and admin analytics routes only check sign-in.
+- `ui/campaigns-app.js` opens on Analytics for clients, and the admin menu opens on All clients
+  analytics. Make the host's post-login redirect land there too (for example
+  `/respondr/app/tenants/{id}` opens the Analytics tab).
+- Agency client portal: after sign-in, `/portal` is the dashboard. Agencies choose which numbers
+  clients see but can't empty the dashboard (saving with none picked is refused).
+- Every other switch is unchanged and still off by default. The portal itself still needs the
+  `agency_portal` switch and an Agency plan.

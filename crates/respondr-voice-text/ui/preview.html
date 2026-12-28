@@ -2430,7 +2430,7 @@ const adminApi = {
   analytics: async (days) => sampleDashboard(days, true),
 };
 const app = document.getElementById("app");
-const show = (v) => (v === "admin" ? mountAdmin(app, adminApi) : mountCampaigns(app, api, { tenantId: "t1", number: NUMBER, start: new URLSearchParams(location.search).get("tab") || "builder" }));
+const show = (v) => (v === "admin" ? mountAdmin(app, adminApi) : mountCampaigns(app, api, { tenantId: "t1", number: NUMBER, start: new URLSearchParams(location.search).get("tab") || "analytics" }));
 document.querySelectorAll("input[name=v]").forEach((r) => r.addEventListener("change", (e) => show(e.target.value)));
 show("client");
 </script>

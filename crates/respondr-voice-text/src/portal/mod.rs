@@ -825,6 +825,11 @@ impl PortalServices {
         s.visible_metrics
             .retain(|m| METRICS.iter().any(|(k, _)| k == m));
         s.visible_metrics.dedup();
+        if s.visible_metrics.is_empty() {
+            return Err(Error::Invalid(
+                "pick at least one number for clients to see; the dashboard is always on".into(),
+            ));
+        }
         s.updated_at = self.now();
         let warnings = color_warnings(&s);
         self.store.save_settings(&s).await?;

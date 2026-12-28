@@ -177,8 +177,8 @@ pub fn spawn_worker(svc: &Option<Services>) {
     }
 }
 
-/// The fifteen capabilities, as the console and the guides name them.
-pub const CAPABILITIES: [(&str, &str); 20] = [
+/// The capabilities, as the console and the guides name them.
+pub const CAPABILITIES: [(&str, &str); 19] = [
     ("voice_receptionist", "Voice Receptionist"),
     ("outbound_caller", "Outbound Caller"),
     ("call_recording", "Call Recording"),
@@ -198,7 +198,6 @@ pub const CAPABILITIES: [(&str, &str); 20] = [
     ("campaign_flows", "Campaign Flows"),
     ("campaign_switching", "Campaign Switching"),
     ("split_testing", "Split Testing"),
-    ("analytics", "Campaign Analytics"),
 ];
 
 // ── Agent Hub shared secret sealing ─────────────────────────────────────────────────────────────

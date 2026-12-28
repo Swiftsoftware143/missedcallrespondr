@@ -357,12 +357,15 @@ impl Range {
     }
 }
 
+/// Analytics is always on (no feature switch): only the sign-in check applies.
 async fn admin_analytics(
     State(cs): State<CampaignServices>,
     h: HeaderMap,
     Query(r): Query<Range>,
 ) -> ApiResult {
-    admin(&cs, &h, Feature::Analytics)?;
+    if !is_admin(&cs, &h) {
+        return Err(bad(StatusCode::UNAUTHORIZED, "unauthorized"));
+    }
     let (from, to) = r.get(cs.svc.clock.now());
     ok(analytics::dashboard(&cs, None, from, to).await?)
 }
@@ -851,7 +854,11 @@ async fn tenant_analytics(
     Path(id): Path<String>,
     Query(r): Query<Range>,
 ) -> ApiResult {
-    let t = app(&cs, &h, &ext, &id, Feature::Analytics).await?;
+    let allowed = is_admin(&cs, &h) || ext.get::<AppTenant>().map(|t| t.0 == id).unwrap_or(false);
+    if !allowed {
+        return Err(bad(StatusCode::UNAUTHORIZED, "unauthorized"));
+    }
+    let t = cs.svc.tenant(&id).await?;
     let (from, to) = r.get(cs.svc.clock.now());
     ok(analytics::dashboard(&cs, Some(&t), from, to).await?)
 }

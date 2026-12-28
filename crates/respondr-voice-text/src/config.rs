@@ -6,6 +6,9 @@ use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// The analytics dashboards have no switch (David, Dec 28: "it's supposed to start on when people
+// log in, that's not even an option to cut it off" and "All analytic dashboard should be like
+// that"). They are always on and are the first screen after sign-in.
 pub enum Feature {
     VoiceReceptionist,
     OutboundCaller,
@@ -30,15 +33,13 @@ pub enum Feature {
     CampaignSwitching,
     /// Split tests between campaigns (or inside a flow) on the same number.
     SplitTesting,
-    /// The analytics dashboard (client and admin views).
-    Analytics,
     /// Agency client portal: analytics-only client logins on the agency's own domain, with
     /// downloads and monthly reports. Agencies on the Agency plan only.
     AgencyPortal,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 21] = [
+    pub const ALL: [Feature; 20] = [
         Feature::VoiceReceptionist,
         Feature::OutboundCaller,
         Feature::CallRecording,
@@ -58,7 +59,6 @@ impl Feature {
         Feature::CampaignFlows,
         Feature::CampaignSwitching,
         Feature::SplitTesting,
-        Feature::Analytics,
         Feature::AgencyPortal,
     ];
 
@@ -83,7 +83,6 @@ impl Feature {
             Feature::CampaignFlows => "campaign_flows",
             Feature::CampaignSwitching => "campaign_switching",
             Feature::SplitTesting => "split_testing",
-            Feature::Analytics => "analytics",
             Feature::AgencyPortal => "agency_portal",
         }
     }

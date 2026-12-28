@@ -9,7 +9,7 @@
 //! | Which campaign runs on a number: schedule, manual toggle | [`schedule`] | `campaign_switching` |
 //! | Split tests between campaigns, results and winner | [`split`] | `split_testing` |
 //! | Usage and credits per action | [`usage`] | (always on with flows) |
-//! | Analytics dashboard data | [`analytics`] | `analytics` |
+//! | Analytics dashboard data | [`analytics`] | always on, no switch (the first screen after sign-in) |
 //! | HTTP API for the admin and app screens | [`routes`] | per route |
 //! | Entry points for Respondr's call/text/missed-call paths | [`events`] | `campaign_flows` |
 //!

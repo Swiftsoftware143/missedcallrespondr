@@ -91,6 +91,13 @@ new `campaigns/digest.rs`. All templates updated; no more "to confirm" lines.
 8 new tables in migration `20261227000003_respondr_portal.sql` (SQLite and Postgres).
 Screens: `ui/agency-settings.js`, `ui/portal-app.js`, `ui/agency-preview.html`.
 
+## Dec 28: analytics always on
+
+From David: "it's supposed to start on when people log in that's not even an option to cut it
+off" and "All analytic dashboard should be like that". The `analytics` switch is removed, the
+client and admin screens open on Analytics, and the agency client portal's dashboard can't be
+emptied by unticking every number. Other switches are unchanged. 106 tests.
+
 ## Tested
 
 104 offline unit tests after the third update (18 new, including the powered-by line: the NO reply, daily summary, reopen on text-back, STOP after NO, and 14 for the portal: plan gate, domains, limits and override, roles, branding checks, sign-in links, metrics shown, downloads, monthly report, credit cap, pause, pages end to end, no product name). Before that, 86 (53 before, 33 new: every built-in template validates, his flow end to
