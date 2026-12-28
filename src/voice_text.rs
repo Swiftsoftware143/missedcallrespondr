@@ -1,10 +1,10 @@
 //! Voice + texting drop-in modules — the Rust crate `respondr-voice-text` wired into THIS app
 //! (kanban t_79a51143, David 2026-12-27).
 //!
-//! The crate ships fifteen self-contained capabilities, each behind a switch that is OFF by
-//! default twice over: the app-wide switch (`RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>`) AND a
-//! per-tenant `respondr_tenant_features` row. Nothing in this module changes the app's existing
-//! behaviour while `RESPONDR_VOICE_TEXT` is unset:
+//! The crate ships fifteen self-contained capabilities, each behind a switch that is ON by default
+//! twice over — app-wide (`RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>`) and per tenant
+//! (a `respondr_tenant_features` row of `enabled = 0` is the only opt-out; no row means on).
+//! Nothing in this module changes the app's existing behaviour while `RESPONDR_VOICE_TEXT` is unset:
 //!
 //!   * no crate router is mounted,
 //!   * no worker task is spawned.
@@ -153,8 +153,8 @@ pub fn build(service_pool: PgPool, telnyx_key: Option<String>) -> Option<Service
         .map(|f| f.as_str())
         .collect();
     tracing::info!(
-        "voice/texting crate mounted: app-wide switches on = {:?} (every capability also needs its \
-         per-tenant respondr_tenant_features row); admin routes need RESPONDR_ADMIN_KEY",
+        "voice/texting crate mounted: app-wide switches on = {:?} (every capability is on by default \
+         per tenant too — an enabled = 0 row is the only opt-out); admin routes need RESPONDR_ADMIN_KEY",
         on
     );
     Some(svc)

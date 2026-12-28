@@ -1,7 +1,9 @@
 //! # MissedCall Respondr: voice and texting update
 //!
 //! Sixteen modules from the parked MissedCall Respondr list (Agent Hub session audit, Dec 27 2026),
-//! each behind a feature switch that is **off by default**.
+//! each behind a feature switch that is **on by default** — a new module compiles in switched on
+//! (David's standing rule, Duet 01MAY9P0W58AXFS99VSQD0MX43). Explicit `-slug` in `RESPONDR_FEATURES`,
+//! `RESPONDR_FEATURE_<NAME>=0` or a `respondr_tenant_features` row with `enabled = 0` turns one off.
 //!
 //! Every text and every call these modules make goes through [`gate::Gate`], which checks, in code,
 //! before anything leaves: the client's kill switch, opt-outs (STOP, honored across the whole

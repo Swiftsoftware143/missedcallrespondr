@@ -1,8 +1,10 @@
 # Installing the MissedCall Respondr voice and texting update
 
 Crate: `respondr-voice-text` (Rust 2024, Axum 0.8, sqlx 0.9 SQLite, reqwest 0.13, Tokio).
-Everything is **off by default**. Installing it changes nothing until a feature is switched on
-twice: app-wide in env, and for the client in `respondr_tenant_features`.
+Everything is **on by default**. A capability this build carries is switched on app-wide and for
+every client account with no env edit; an operator turns one off with a leading `-slug` in
+`RESPONDR_FEATURES` or `RESPONDR_FEATURE_<NAME>=0`, and a client turns one off for itself with a
+`respondr_tenant_features` row of `enabled = 0`.
 
 Order of work: this starts **after** the Agent Hub build (work-log entry
 01MAW4Y1XM00FS93JSATYDG3KF). **Deploy waits for David's go**, after a database backup and the

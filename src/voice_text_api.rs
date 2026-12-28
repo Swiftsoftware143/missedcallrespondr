@@ -22,9 +22,11 @@
 //!   `GET  /api/v1/voice-text/pause-by-text`
 //!   `GET  /api/v1/voice-text/leak-check`
 //!
-//! Every capability is still OFF twice over (app env switch + `respondr_tenant_features` row), and
-//! while `RESPONDR_VOICE_TEXT` is unset the module answers `wiring:false` and every capability
-//! endpoint refuses with 409 — the console shows no nav entry for a capability that cannot answer.
+//! Every capability is ON twice over (app switch + `respondr_tenant_features` default-on); an
+//! operator names one off with `-slug` in `RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>=0`, a
+//! client with a row of `enabled = 0`. While `RESPONDR_VOICE_TEXT` is unset the module answers
+//! `wiring:false` and every capability endpoint refuses with 409 — the console shows no nav entry
+//! for a capability that cannot answer.
 //!
 //! The crate's client-account row (`respondr_tenants`) is created from THIS app's `tenants` row the
 //! first time a capability needs one (its id IS `tenants.id` in text form); an existing row is never

@@ -1,5 +1,9 @@
-//! Feature switches and settings. Everything is off until switched on twice: once for the whole
-//! app (env) and once for the client account (`tenant_features` table).
+//! Feature switches and settings. Every capability compiled into this crate is **on by default**
+//! — app-wide and for every client account — so a new feature needs no switch flipped to ship on
+//! (David's standing rule, Duet 01MAY9P0W58AXFS99VSQD0MX43). Turning one off is explicit: the
+//! whole app by naming it with a leading `-` in `RESPONDR_FEATURES` or `RESPONDR_FEATURE_<NAME>=0`
+//! (or not mounting the crate at all: `RESPONDR_VOICE_TEXT`), one client account by a
+//! `respondr_tenant_features` row with `enabled = 0`.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -95,8 +99,13 @@ impl Feature {
     }
 }
 
-/// App-wide switches. Read from `RESPONDR_FEATURES` (comma list) and/or one
-/// `RESPONDR_FEATURE_<NAME>=1` per feature. Nothing in the list means everything is off.
+/// App-wide switches. EVERY feature is on by default — a new `Feature` variant compiles in
+/// switched on, with no env edit (David: "whenever I want something add it to the code … because
+/// I want them now"). Overrides, both optional:
+/// - `RESPONDR_FEATURES` — comma list; a bare slug turns that feature ON, a slug with a leading
+///   `-` or `!` turns it OFF (`-kill_switch`).
+/// - `RESPONDR_FEATURE_<NAME>=0|false|off` turns one feature off; `=1|true|on` turns it on.
+/// Turning the whole crate off is the mount switch (`RESPONDR_VOICE_TEXT`), not this list.
 #[derive(Debug, Clone, Default)]
 pub struct Switches {
     on: HashSet<Feature>,
@@ -122,11 +131,21 @@ impl Switches {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
-        let mut s = Self::default();
+        // Default ON: every feature in this build is on unless it is named off below.
+        let mut s = Self::all();
         if let Some(list) = get("RESPONDR_FEATURES") {
-            for name in list.split(',') {
-                if let Some(f) = Feature::parse(name) {
-                    s.on.insert(f);
+            for raw in list.split(',') {
+                let name = raw.trim();
+                let (off, slug) = match name.strip_prefix('-').or_else(|| name.strip_prefix('!')) {
+                    Some(rest) => (true, rest.trim()),
+                    None => (false, name),
+                };
+                if let Some(f) = Feature::parse(slug) {
+                    if off {
+                        s.on.remove(&f);
+                    } else {
+                        s.on.insert(f);
+                    }
                 }
             }
         }
@@ -251,22 +270,25 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
-    fn everything_off_by_default() {
+    fn everything_on_by_default() {
+        // David's standing rule: a new feature ships on, no switch to flip.
         let s = Switches::from_lookup(|_| None);
-        assert!(Feature::ALL.iter().all(|f| !s.is_on(*f)));
+        assert!(Feature::ALL.iter().all(|f| s.is_on(*f)));
     }
     #[test]
     fn env_list_and_single_switches() {
         let s = Switches::from_lookup(|k| match k {
-            "RESPONDR_FEATURES" => Some("voice_receptionist, kill_switch,nonsense".into()),
-            "RESPONDR_FEATURE_KILL_SWITCH" => Some("0".into()),
-            "RESPONDR_FEATURE_LEAK_CHECK" => Some("1".into()),
+            "RESPONDR_FEATURES" => Some("voice_receptionist, -kill_switch,nonsense".into()),
+            "RESPONDR_FEATURE_LEAK_CHECK" => Some("0".into()),
+            "RESPONDR_FEATURE_OUTBOUND_CALLER" => Some("1".into()),
             _ => None,
         });
         assert!(s.is_on(Feature::VoiceReceptionist));
         assert!(!s.is_on(Feature::KillSwitch));
-        assert!(s.is_on(Feature::LeakCheck));
-        assert!(!s.is_on(Feature::OutboundCaller));
+        assert!(!s.is_on(Feature::LeakCheck));
+        assert!(s.is_on(Feature::OutboundCaller));
+        // Unmentioned features stay on: the list is an override, not an allowlist.
+        assert!(s.is_on(Feature::CallRecording));
     }
     #[test]
     fn names_round_trip() {

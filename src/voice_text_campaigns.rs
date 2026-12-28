@@ -12,11 +12,11 @@
 //! (`src/booking.rs`: `GET /api/public/booking/c/{slug}/availability`, `POST /api/external/bookings`)
 //! instead of the crate's guessed `/api/v1/{tenant}/calendar/slots` defaults.
 //!
-//! Everything is OFF twice over: the app-wide env switch (`RESPONDR_VOICE_TEXT` +
-//! `RESPONDR_VOICE_TEXT_CAMPAIGNS`) and the five per-tenant crate switches
-//! (`campaign_templates`, `campaign_flows`, `campaign_switching`, `split_testing`, `analytics`).
-//! While they are off, no router is merged, no campaign worker runs, and every event falls through
-//! to the existing modules untouched.
+//! Everything is ON by default: the app mounts the wiring (`RESPONDR_VOICE_TEXT` +
+//! `RESPONDR_VOICE_TEXT_CAMPAIGNS`) and every crate switch (the four campaign slugs + analytics)
+//! defaults on, app-wide and per tenant. An operator turns one off with `-slug` in
+//! `RESPONDR_FEATURES` or `RESPONDR_FEATURE_<NAME>=0`; a client with an `enabled = 0` row.
+//! Switching a slug off removes nothing from the router — the handler answers FeatureOff.
 
 use std::sync::{Arc, OnceLock};
 
@@ -761,7 +761,7 @@ pub fn build(service_pool: PgPool) -> Option<CampaignServices> {
     let meter: Arc<dyn UsageMeter> = Arc::new(SmsWalletMeter { pool: service_pool });
     let cs = CampaignServices::new(svc, store, meter);
     tracing::info!(
-        "campaigns wired: store = respondr_campaign_* (Postgres), meter = sms_wallet; every switch is still OFF per tenant"
+        "campaigns wired: store = respondr_campaign_* (Postgres), meter = sms_wallet; every switch is ON by default (off only where named)"
     );
     Some(cs)
 }

@@ -195,7 +195,8 @@ impl Store for SqliteStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(e)?;
-        Ok(v.unwrap_or(0) != 0)
+        // Default ON: no row means switched on; only an explicit `enabled = 0` row turns it off.
+        Ok(v.unwrap_or(1) != 0)
     }
     async fn set_tenant_feature(&self, t: &str, f: Feature, on: bool) -> Result<()> {
         sqlx::query("INSERT INTO respondr_tenant_features (tenant_id, feature, enabled) VALUES (?, ?, ?) ON CONFLICT(tenant_id, feature) DO UPDATE SET enabled = excluded.enabled")

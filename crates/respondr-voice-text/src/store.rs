@@ -192,7 +192,8 @@ impl Store for MemoryStore {
             .iter()
             .find(|(id, ff, _)| id == t && *ff == f)
             .map(|x| x.2)
-            .unwrap_or(false))
+            // Default ON: no row means switched on; only an explicit `false` row turns it off.
+            .unwrap_or(true))
     }
     async fn set_tenant_feature(&self, t: &str, f: Feature, on: bool) -> Result<()> {
         upsert(

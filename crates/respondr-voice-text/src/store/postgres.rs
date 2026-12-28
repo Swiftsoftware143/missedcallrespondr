@@ -188,7 +188,10 @@ impl Store for PgStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(Self::e)?;
-        Ok(v.unwrap_or(0) != 0)
+        // Default ON: a client account (or a feature added after the account) with no row is
+        // switched on; only an explicit `enabled = 0` row turns a capability off for that client
+        // (David's standing rule, Duet 01MAY9P0W58AXFS99VSQD0MX43).
+        Ok(v.unwrap_or(1) != 0)
     }
     async fn set_tenant_feature(&self, t: &str, f: Feature, on: bool) -> Result<()> {
         sqlx::query("INSERT INTO respondr_tenant_features (tenant_id, feature, enabled) VALUES ($1, $2, $3) ON CONFLICT(tenant_id, feature) DO UPDATE SET enabled = excluded.enabled")

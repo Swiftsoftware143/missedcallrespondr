@@ -6,14 +6,15 @@ MissedCall Respondr (MCR) handles call tracking, SMS messaging, the response rul
 missed call, and the call-back follow-ups those rules queue. All transactional emails use the
 database-backed template system.
 
-Voicemail drops and call recording now exist as opt-in capabilities of the voice+texting crate (see
+Voicemail drops and call recording exist as capabilities of the voice+texting crate (see
 [Voice + texting drop-in modules](#voice--texting-drop-in-modules-the-15-parked-capabilities)):
 `voicemail_drop` leaves a pre-recorded voicemail after the beep and `call_recording` records and
-transcribes a call after an announcement is spoken. Both are OFF by default twice over (app-wide env
-switch AND per-tenant switch), so nothing is recorded, stored, transcribed or played back for a
-workspace that has not switched them on. Do not claim the product has no voicemail in a guide or on a
-console screen: say it is off by default. (The app's old per-call `voicemail_handler` /
-`voicemails` table really is retired — see the Voicemail row of [Module Handlers](#module-handlers).)
+transcribes a call after an announcement is spoken. Both are ON by default for every workspace, and
+every capability a new build adds ships switched on with no env edit (David's standing rule, Duet
+01MAY9P0W58AXFS99VSQD0MX43). An owner switches one off with the Switch off button on its screen (a
+`respondr_tenant_features` row with `enabled = 0`). Do not claim the product has no voicemail in a
+guide or on a console screen. (The app's old per-call `voicemail_handler` / `voicemails` table really
+is retired — see the Voicemail row of [Module Handlers](#module-handlers).)
 
 ## Quick Reference
 
@@ -583,9 +584,12 @@ inbound call", while no inbound-call path read the table — no rule had ever fi
 
 David 2026-12-27 (kanban t_79a51143). Sixteen self-contained capabilities live in the path crate
 `crates/respondr-voice-text` and store in the `respondr_*` tables created by
-`migrations/000124_respondr_voice_text.sql`. Every one is OFF by default twice over: the app-wide
-switch in `RESPONDR_FEATURES` / `RESPONDR_FEATURE_<NAME>` (crate `Switches::from_env`) AND a
-per-tenant `respondr_tenant_features` row.
+`migrations/000124_respondr_voice_text.sql`. Every one is ON by default twice over — a capability a
+new build adds ships switched on for every workspace with no env edit (David's standing rule, Duet
+01MAY9P0W58AXFS99VSQD0MX43): the app-wide switch (crate `Switches::from_env`) is on unless the
+feature is named off (`-slug` in `RESPONDR_FEATURES` or `RESPONDR_FEATURE_<NAME>=0`), and an account
+with no `respondr_tenant_features` row is on; only a row with `enabled = 0` turns it off for that
+client.
 
 | Capability | Switch key | What it does |
 |---|---|---|
@@ -613,14 +617,15 @@ per-tenant `respondr_tenant_features` row.
   `/api/v1` auth boundary: `POST /respondr/telnyx/webhook` checks the Telnyx signature, and
   `/respondr/admin/*` requires `Authorization: Bearer $RESPONDR_ADMIN_KEY` (24+ characters; unset
   means every admin call is refused). Keep it behind the app's own admin access in production.
-- `voice_text::build` refuses to mount when `TELNYX_API_KEY`, `CORESWIFT_API_KEY` are missing and
-  logs the reason once at boot.
+- `voice_text::build` refuses to mount when the fleet Telnyx key cannot be read from `telnyx_config`
+  and logs the reason once at boot.
 - `RESPONDR_VOICE_TEXT_EVENTS=1` (second switch, separate from the mount) feeds verified Telnyx
   deliveries from the app's own receiver `POST /api/v1/telnyx/webhook` into the crate's event entry
-  points (`events::on_call_event` / `events::on_inbound_sms`). Unset, the app's own telephony
-  handling is the ONLY handler of a delivery, exactly as before. Both switches plus the crate's own
-  per-app + per-workspace capability switches are needed before anything acts on an event; the
-  app's own receivers are never short-circuited.
+  points (`events::on_call_event` / `events::on_inbound_sms`). Set in `/etc/swift/env/missedcall.env`
+  since 2026-12-28 so the receptionist, consent-keyword, lead-finder and recording entry points act
+  on real deliveries. Unset, the app's own telephony handling is the ONLY handler of a delivery,
+  exactly as before. The crate's per-app + per-workspace switches are still checked before anything
+  acts on an event; the app's own receivers are never short-circuited.
 - The crate's store (`PgStore`, `crates/respondr-voice-text/src/store/postgres.rs`) runs on the
   SERVICE pool (`app.service = on`). The 13 `respondr_*` tables that carry `tenant_id` are under
   the standard `tenant_isolation` policy with a TEXT tenant id; `respondr_tenants` is the one table

@@ -6,7 +6,8 @@
 //! 10DLC intake, record a carrier verdict, record a consent, set the kill switch).
 //!
 //! Tenancy: the workspace is taken from the credential (`ctx.scope.ids().first()`), never from an
-//! argument. Every capability is still OFF twice over (app env switch + `respondr_tenant_features`),
+//! argument. Every capability is ON by default twice over (app switch + `respondr_tenant_features`
+//! default-on; only an `enabled = 0` row opts a workspace out),
 //! and while `RESPONDR_VOICE_TEXT` is unset every tool answers `Invalid("... switched off ...")` —
 //! the same sentence the API's 409 carries. No tool returns the hub `shared_secret` or the 10DLC
 //! business tax id (masked to "on file", the same as the console panel). No tool buys a number,
