@@ -162,8 +162,8 @@ impl Default for Caps {
         Self {
             alert_percentages: vec![80, 100],
             zero_credit_stop: true,
-            textback_buffer_credits: 100,
-            daily_ceiling_default: 1500,
+            textback_buffer_credits: 50,
+            daily_ceiling_default: 750,
             ai_call_max_minutes: 10,
         }
     }
@@ -1054,6 +1054,17 @@ mod tests {
     }
 
     #[test]
+    fn approved_caps_are_50_and_750() {
+        let c = Caps::default();
+        assert_eq!(c.textback_buffer_credits, 50);
+        assert_eq!(c.daily_ceiling_default, 750);
+        assert_eq!(c.alert_percentages, vec![80, 100]);
+        assert!(c.zero_credit_stop);
+        assert_eq!(c.ai_call_max_minutes, 10);
+        assert_eq!(CreditPricing::default().caps, c);
+    }
+
+    #[test]
     fn payment_decision_order() {
         // balance pays while it holds the cost
         assert_eq!(
@@ -1062,13 +1073,13 @@ mod tests {
         );
         // spent balance, non text-back action: stops
         assert_eq!(decide_payment(2, 3, false, false, false, 100), None);
-        // text-back may run on the 100-credit buffer
+        // text-back may run on the 50-credit buffer
         assert_eq!(
-            decide_payment(2, 3, true, false, false, 100),
+            decide_payment(2, 3, true, false, false, 50),
             Some("buffer_used")
         );
         // ...but not past it
-        assert_eq!(decide_payment(-98, 3, true, false, false, 100), None);
+        assert_eq!(decide_payment(-48, 3, true, false, false, 50), None);
         // overage only when the plan is marked for it, and never on Free
         assert_eq!(
             decide_payment(0, 3, false, false, true, 100),
