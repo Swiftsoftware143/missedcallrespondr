@@ -13,14 +13,67 @@ import { html, API, S, viewState, renderApp } from './core.js';
 
 const EMPTY_FORM = { business: '', website: '', contact: '', phone: '', email: '', access_email: '', status: 'active', notes: '', workspace_tenant_id: '' };
 const EMPTY_SETTINGS = { logo_url: '', primary_color: '#2563eb', accent_color: '#0ea5e9', custom_domain: '', support_email: '', report_schedule: 'monthly', report_fields: ['missed_calls', 'replies', 'bookings', 'message_answers'] };
+const EMPTY_MEMBER = { email: '', name: '', role: 'manager' };
+const EMPTY_DOMAIN = { host: '' };
+const EMPTY_LOGIN = { tenant_id: '', email: '', name: '', monthly_report: true };
 
-const Agency = () => {
+// The Agency screens' tabs. Each one has its own view id so the sidebar's Agency section can open it
+// directly (www-app/dashboard/index.html) and the tab bar and the nav agree on what is open.
+const AGENCY_TABS = [
+  { id: 'clients', label: 'Clients', view: 'agency' },
+  { id: 'team', label: 'Team members', view: 'agency-team' },
+  { id: 'domains', label: 'Domains', view: 'agency-domains' },
+  { id: 'logins', label: 'Client logins', view: 'agency-logins' },
+  { id: 'settings', label: 'Agency settings', view: 'agency-settings' },
+  { id: 'credits', label: 'Credits', view: 'agency-credits' },
+];
+const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', read_only: 'Read-only' };
+const ROLE_RANK = { read_only: 1, manager: 2, owner: 3 };
+
+// The agency portal routes (crates/respondr-voice-text, mounted at /respondr/agency/<id>/... — the
+// same door the admin console's campaign screens use for /respondr/admin/...). They are NOT under
+// /api/v1, so they are called with fetch + the session token; the server scopes every call to the
+// signed-in agency and resolves the person's role from the agency's own team list.
+const portalCall = async (path, method, body) => {
+  const token = sessionStorage.getItem('mc_token');
+  const r = await fetch(window.location.origin + path, {
+    method: method || 'GET',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let d = null;
+  try { d = await r.json(); } catch (e) { d = null; }
+  if (!r.ok) {
+    const err = new Error((d && (d.error || d.message)) || ('Request failed (' + r.status + ')'));
+    err.status = r.status; err.body = d; throw err;
+  }
+  if (d === null) {
+    const err = new Error('The agency portal modules are not reachable from this console yet.');
+    err.status = 404; throw err;
+  }
+  return d;
+};
+
+const Agency = (props) => {
   const st = viewState('agency', {
     loaded: false, clients: [], limits: null, capOffer: null, credits: null,
     settings: EMPTY_SETTINGS, settingsLoaded: false, tab: 'clients', capEdit: {},
     error: null, busy: null, notice: null, claimLink: null, editing: null,
     form: Object.assign({}, EMPTY_FORM),
+    // The agency portal half (team members, domains, client logins): the signed-in person's role on
+    // the agency comes from the portal's own status route, never from a client-side guess.
+    aid: '', role: null, status: null, portalOff: false, portalError: null,
+    teamOwner: null, team: [], teamLoaded: false, teamError: null, teamBusy: null,
+    memberForm: Object.assign({}, EMPTY_MEMBER),
+    domains: [], domExtra: null, domainsLoaded: false, domainsError: null, domExtraError: null,
+    domainBusy: null, domainForm: Object.assign({}, EMPTY_DOMAIN),
+    logins: [], portalClients: [], loginsLoaded: false, loginsError: null, loginBusy: null,
+    loginForm: Object.assign({}, EMPTY_LOGIN),
   });
+  // The nav entry decides which tab opens; the tab bar moves the view id so both stay in step.
+  const wantTab = (props && props.tab) || 'clients';
+  if (st.tab !== wantTab) st.tab = wantTab;
+
   const load = async () => {
     st.error = null;
     try {
@@ -43,9 +96,84 @@ const Agency = () => {
       });
       st.settingsLoaded = true;
     } catch (e) { st.settingsLoaded = true; }
+    await loadPortal();
     st.loaded = true; renderApp();
   };
+
+  // ── the agency portal half (team members, domains, client logins) ─────────────────────────────
+  const agencyId = async () => {
+    let u = API.user || {};
+    // `/auth/me` names the account (tenant) id `account_id`; the login answer may carry tenant_id.
+    if (!u.account_id && !u.tenant_id) { try { await API.refreshMe(); } catch (e) { /* keep the empty id */ } u = API.user || {}; }
+    return u.account_id || u.tenant_id || '';
+  };
+  const portalBase = () => '/respondr/agency/' + encodeURIComponent(st.aid);
+
+  const loadPortal = async () => {
+    st.portalOff = false; st.portalError = null;
+    st.aid = await agencyId();
+    if (!st.aid) { st.portalOff = true; st.portalError = 'Could not read this account id from the signed-in session.'; return; }
+    try {
+      const s = await portalCall(portalBase() + '/status');
+      st.status = s || null;
+      st.role = (s && s.role) || null;
+    } catch (e) {
+      st.status = null; st.role = null; st.portalOff = true; st.portalError = e.message;
+    }
+  };
+
+  const loadTeam = async () => {
+    try {
+      const d = await portalCall(portalBase() + '/team');
+      st.teamOwner = (d && d.owner) || null;
+      st.team = (d && d.members) || [];
+      st.teamError = null;
+    } catch (e) { st.teamError = e.message; st.team = []; }
+    st.teamLoaded = true;
+  };
+
+  const loadDomains = async () => {
+    try {
+      const d = await portalCall(portalBase() + '/domains');
+      st.domains = Array.isArray(d) ? d : ((d && d.domains) || []);
+      st.domainsError = null;
+    } catch (e) { st.domainsError = e.message; st.domains = []; }
+    // The host's own /agency/domains carries the extra-domain add-on (draft $10/mo line + allowance).
+    try { st.domExtra = await API.get('/agency/domains'); st.domExtraError = null; }
+    catch (e) { st.domExtra = null; st.domExtraError = e.message; }
+    st.domainsLoaded = true;
+  };
+
+  const loadLogins = async () => {
+    try {
+      const d = await portalCall(portalBase() + '/logins');
+      st.logins = Array.isArray(d) ? d : ((d && d.logins) || []);
+      st.loginsError = null;
+    } catch (e) { st.loginsError = e.message; st.logins = []; }
+    try {
+      const c = await portalCall(portalBase() + '/clients');
+      st.portalClients = Array.isArray(c) ? c : ((c && c.clients) || []);
+    } catch (e) { st.portalClients = []; }
+    st.loginsLoaded = true;
+  };
+
+  const canManage = () => (ROLE_RANK[st.role] || 0) >= 2;
+  const isOwner = () => st.role === 'owner';
+
+  const openTab = (id) => {
+    st.tab = id;
+    const t = AGENCY_TABS.filter(x => x.id === id)[0];
+    if (t) S.view = t.view;
+    renderApp();
+  };
+
   if (!st.loaded) { st.loaded = true; load(); }
+  // Open a tab's data the first time that tab is shown (the nav entries and the tab bar both land here).
+  if (st.loaded && !st.portalOff && st.status && st.status.on_agency_plan) {
+    if (st.tab === 'team' && !st.teamLoaded) { st.teamLoaded = true; loadTeam().then(() => renderApp()); }
+    if (st.tab === 'domains' && !st.domainsLoaded) { st.domainsLoaded = true; loadDomains().then(() => renderApp()); }
+    if (st.tab === 'logins' && !st.loginsLoaded) { st.loginsLoaded = true; loadLogins().then(() => renderApp()); }
+  }
 
   const setField = (k, v) => { st.form[k] = v; renderApp(); };
   const setSetting = (k, v) => { st.settings[k] = v; renderApp(); };
@@ -124,6 +252,120 @@ const Agency = () => {
     st.busy = null; await load();
   };
 
+  // ── agency portal actions: team, domains, client logins ──────────────────────────────────────
+  const inviteMember = async () => {
+    const email = String(st.memberForm.email || '').trim().toLowerCase();
+    if (!email) { st.teamError = 'Enter the email address to invite.'; renderApp(); return; }
+    st.teamBusy = 'invite'; st.teamError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/team/' + encodeURIComponent(email), 'PUT', { name: String(st.memberForm.name || '').trim(), role: st.memberForm.role || 'manager' });
+      st.notice = 'Invited ' + email + ' to the agency team as ' + (ROLE_LABEL[st.memberForm.role] || st.memberForm.role) + '.';
+      st.memberForm = Object.assign({}, EMPTY_MEMBER);
+      await loadTeam();
+    } catch (e) { st.teamError = e.message; }
+    st.teamBusy = null; renderApp();
+  };
+
+  const setMemberRole = async (m, role) => {
+    if (role === m.role) return;
+    st.teamBusy = 'role-' + m.email; st.teamError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/team/' + encodeURIComponent(m.email), 'PUT', { name: m.name || '', role: role });
+      st.notice = m.email + ' is now ' + (ROLE_LABEL[role] || role) + ' on the agency team.';
+      await loadTeam();
+    } catch (e) { st.teamError = e.message; }
+    st.teamBusy = null; renderApp();
+  };
+
+  const removeMember = async (m) => {
+    st.teamBusy = 'del-' + m.email; st.teamError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/team/' + encodeURIComponent(m.email), 'DELETE');
+      st.notice = 'Removed ' + m.email + ' from the agency team.';
+      await loadTeam();
+    } catch (e) { st.teamError = e.message; }
+    st.teamBusy = null; renderApp();
+  };
+
+  const addDomain = async () => {
+    const host = String(st.domainForm.host || '').trim().toLowerCase();
+    if (!host) { st.domainsError = 'Enter the domain or subdomain to add.'; renderApp(); return; }
+    st.domainBusy = 'add'; st.domainsError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/domains', 'POST', { host: host });
+      st.notice = 'Added ' + host + '. Create the DNS records shown for it, then press Check DNS now.';
+      st.domainForm = Object.assign({}, EMPTY_DOMAIN);
+      await loadDomains();
+    } catch (e) { st.domainsError = e.message; }
+    st.domainBusy = null; renderApp();
+  };
+
+  const checkDomain = async (d) => {
+    const host = d.domain && d.domain.host ? d.domain.host : (d.host || '');
+    st.domainBusy = 'check-' + host; st.domainsError = null; st.notice = null; renderApp();
+    try {
+      const r = await portalCall(portalBase() + '/domains/' + encodeURIComponent(host) + '/check', 'POST');
+      const ok = r && r.domain && r.domain.status === 'verified';
+      st.notice = host + (ok ? ': DNS verified — the client portal answers on this domain.' : ': still pending — the DNS record has not been found yet.');
+      await loadDomains();
+    } catch (e) { st.domainsError = e.message; }
+    st.domainBusy = null; renderApp();
+  };
+
+  const removeDomain = async (host) => {
+    st.domainBusy = 'del-' + host; st.domainsError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/domains/' + encodeURIComponent(host), 'DELETE');
+      st.notice = 'Removed ' + host + ' from the agency domains.';
+      await loadDomains();
+    } catch (e) { st.domainsError = e.message; }
+    st.domainBusy = null; renderApp();
+  };
+
+  const addExtraDomain = async () => {
+    st.domainBusy = 'extra'; st.domainsError = null; st.notice = null; renderApp();
+    try {
+      const r = await API.post('/agency/domains/extra-domain', {});
+      st.notice = 'Extra domain added to this period as a DRAFT invoice line ($' + ((r && r.price_cents ? r.price_cents : 1000) / 100).toFixed(0) + '/mo) — no card is charged.';
+      await loadDomains();
+    } catch (e) { st.domainsError = e.message; }
+    st.domainBusy = null; renderApp();
+  };
+
+  const createLogin = async () => {
+    const f = st.loginForm;
+    if (!f.tenant_id) { st.loginsError = 'Choose the client this login is for.'; renderApp(); return; }
+    if (!String(f.email || '').trim()) { st.loginsError = 'Enter the email address the client signs in with.'; renderApp(); return; }
+    st.loginBusy = 'new'; st.loginsError = null; st.notice = null; renderApp();
+    try {
+      const u = await portalCall(portalBase() + '/logins', 'POST', { tenant_id: f.tenant_id, email: String(f.email).trim(), name: String(f.name || '').trim(), monthly_report: !!f.monthly_report });
+      st.notice = 'Created the login for ' + ((u && u.email) || f.email) + '. The client signs in with a one-time link sent to that address.';
+      st.loginForm = Object.assign({}, EMPTY_LOGIN, { tenant_id: f.tenant_id });
+      await loadLogins();
+    } catch (e) { st.loginsError = e.message; }
+    st.loginBusy = null; renderApp();
+  };
+
+  const patchLogin = async (u, patch, what) => {
+    st.loginBusy = 'upd-' + u.id; st.loginsError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/logins/' + encodeURIComponent(u.id), 'PUT', patch);
+      st.notice = what + ' ' + u.email + '.';
+      await loadLogins();
+    } catch (e) { st.loginsError = e.message; }
+    st.loginBusy = null; renderApp();
+  };
+
+  const removeLogin = async (u) => {
+    st.loginBusy = 'del-' + u.id; st.loginsError = null; st.notice = null; renderApp();
+    try {
+      await portalCall(portalBase() + '/logins/' + encodeURIComponent(u.id), 'DELETE');
+      st.notice = 'Removed the login for ' + u.email + '.';
+      await loadLogins();
+    } catch (e) { st.loginsError = e.message; }
+    st.loginBusy = null; renderApp();
+  };
+
   const lim = st.limits || {};
   const atCap = !!(st.capOffer && st.capOffer.at_cap);
   const capCard = atCap ? html`<div class="card" id="agency-cap-prompt" data-agency-cap="prompt" style="border-left:4px solid #d97706">
@@ -159,8 +401,8 @@ const Agency = () => {
     <input class="input mt-1" data-agency-field=${k} type=${type || 'text'} placeholder=${placeholder || ''} value=${st.form[k] || ''} onInput=${e => setField(k, e.target.value)} /></label>`;
 
   const tabBar = html`<div class="flex gap-2 mb-4" style="flex-wrap:wrap" data-agency-tabs="1">
-    ${[['clients', 'Clients'], ['settings', 'Agency settings'], ['credits', 'Credits']].map(([id, label]) =>
-      html`<button type="button" class="btn btn-sm ${st.tab === id ? '' : 'btn-outline'}" data-agency-tab=${id} onClick=${() => { st.tab = id; renderApp(); }}>${label}</button>`)}
+    ${AGENCY_TABS.map(t =>
+      html`<button type="button" class="btn btn-sm ${st.tab === t.id ? '' : 'btn-outline'}" data-agency-tab=${t.id} onClick=${() => openTab(t.id)}>${t.label}</button>`)}
   </div>`;
 
   const head = html`<div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
@@ -169,7 +411,8 @@ const Agency = () => {
         <p class="text-sm text-gray-500">${lim.plan_name ? html`<strong>${lim.plan_name}</strong> · ` : null}${lim.max_client_accounts !== null && lim.max_client_accounts !== undefined
           ? html`<span data-agency-limits="clients">${lim.clients_used || st.clients.length} of ${lim.max_client_accounts} client accounts</span> · <span data-agency-limits="domains">${lim.max_domains} domain${lim.max_domains === 1 ? '' : 's'}</span> · <span data-agency-limits="credits">${lim.included_credits || 0} credits a month</span>`
           : html`<span class="text-xs">No Agency plan seated on this workspace yet.</span>`}
-          ${lim.override_active ? html` <span class="badge badge-yellow" data-agency-limits="override">override on</span>` : null}</p>
+          ${lim.override_active ? html` <span class="badge badge-yellow" data-agency-limits="override">override on</span>` : null}
+          ${st.role ? html` · <span class="badge badge-blue" data-agency-limits="role">your role: ${ROLE_LABEL[st.role] || st.role}</span>` : null}</p>
       </div>
       <button type="button" class="btn btn-sm btn-outline" data-agency-refresh onClick=${() => { st.loaded = false; load(); }}>Refresh</button>
     </div>`;
@@ -217,6 +460,10 @@ const Agency = () => {
   const settingsTab = html`<div class="card" data-agency-settings="screen">
     <h3 class="font-semibold mb-1">Agency settings</h3>
     <p class="text-sm text-gray-500 mb-3">Your logo, colours and own domain on your <strong>agency portal</strong> only. Respondr's own pages keep Respondr branding.</p>
+    <p class="text-xs text-gray-500 mb-3" data-agency-settings="hint">Team members, custom domains and client logins each have their own tab:
+      <button type="button" class="btn btn-sm btn-outline" data-agency-settings="to-team" onClick=${() => openTab('team')}>Team members</button>
+      <button type="button" class="btn btn-sm btn-outline" data-agency-settings="to-domains" onClick=${() => openTab('domains')}>Domains</button>
+      <button type="button" class="btn btn-sm btn-outline" data-agency-settings="to-logins" onClick=${() => openTab('logins')}>Client logins</button></p>
     <div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
       <label class="block"><span class="text-sm font-medium">Logo URL</span>
         <input class="input mt-1" data-agency-settings-field="logo_url" placeholder="https://..." value=${st.settings.logo_url || ''} onInput=${e => setSetting('logo_url', e.target.value)} /></label>
@@ -273,11 +520,184 @@ const Agency = () => {
     </div>
   </div>`;
 
+  // ── team members, domains and client logins: the three agency portal screens ─────────────────
+  const portalOffCard = (what) => html`<div class="card" data-agency-portal="off" style="border-left:4px solid #d97706">
+      <h3 class="font-semibold">${what} is not available yet</h3>
+      <p class="text-sm text-gray-600 mt-1">${st.portalError || 'The agency portal modules are switched off for this installation.'}</p>
+    </div>`;
+
+  const planOffCard = () => html`<div class="card" data-agency-portal="no-plan" style="border-left:4px solid #d97706">
+      <p class="text-sm text-gray-700">This workspace is not on an Agency plan yet, so the team, domain and client-login tools are switched off until a plan is seated.</p>
+    </div>`;
+
+  const teamTab = html`<div data-agency-team="screen">
+    ${st.portalOff ? portalOffCard('The agency team screen') : (st.status && !st.status.on_agency_plan ? planOffCard() : html`
+    <div class="card">
+      <h3 class="font-semibold mb-1">Team members</h3>
+      <p class="text-sm text-gray-500 mb-3">People who can sign in to this agency's console. Your role: <span class="badge badge-blue" data-agency-team="my-role">${ROLE_LABEL[st.role] || st.role || 'unknown'}</span>.
+        ${isOwner() ? ' As the owner you can invite people, set their role and remove them.' : ' Only the agency owner can invite people, change a role or remove someone.'}</p>
+      ${st.teamError && html`<p class="text-sm text-red-700" data-agency-team="error">${st.teamError}</p>`}
+      ${isOwner() ? html`<div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+        <label class="block"><span class="text-sm font-medium">Email</span>
+          <input class="input mt-1" type="email" data-agency-team-field="email" placeholder="name@youragency.com" value=${st.memberForm.email || ''} onInput=${e => { st.memberForm.email = e.target.value; }} /></label>
+        <label class="block"><span class="text-sm font-medium">Name (optional)</span>
+          <input class="input mt-1" data-agency-team-field="name" value=${st.memberForm.name || ''} onInput=${e => { st.memberForm.name = e.target.value; }} /></label>
+        <label class="block"><span class="text-sm font-medium">Role</span>
+          <select class="input mt-1" data-agency-team-field="role" value=${st.memberForm.role} onChange=${e => { st.memberForm.role = e.target.value; }}>
+            ${['manager', 'read_only', 'owner'].map(r => html`<option value=${r} selected=${r === st.memberForm.role}>${ROLE_LABEL[r]}</option>`)}
+          </select></label>
+      </div>
+      <div class="mt-3"><button type="button" class="btn" data-agency-team="invite" disabled=${st.teamBusy === 'invite'} onClick=${inviteMember}>${st.teamBusy === 'invite' ? 'Sending…' : 'Invite to the agency team'}</button></div>`
+        : html`<p class="text-xs text-gray-500" data-agency-team="locked">Inviting, changing a role and removing a team member are the agency owner's controls.</p>`}
+    </div>
+    <div class="card p-0 overflow-hidden">
+      <table class="table">
+        <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Added</th><th></th></tr></thead>
+        <tbody>
+          ${st.teamOwner && !(st.team || []).some(m => String(m.email || '').toLowerCase() === String(st.teamOwner).toLowerCase()) ? html`<tr data-agency-team-row=${st.teamOwner}>
+            <td><strong>${st.teamOwner}</strong></td><td>—</td>
+            <td><span class="badge badge-blue">Owner</span> <span class="text-xs text-gray-500">agency owner</span></td><td>—</td><td></td></tr>` : null}
+          ${(st.team || []).length === 0 && !st.teamOwner
+            ? html`<tr><td colspan="5" class="text-sm text-gray-400" data-agency-team="empty">No team members yet.</td></tr>`
+            : (st.team || []).map(m => {
+              const isAgencyOwner = !!st.teamOwner && String(m.email || '').toLowerCase() === String(st.teamOwner).toLowerCase();
+              return html`<tr data-agency-team-row=${m.email}>
+                <td><strong>${m.email}</strong>${isAgencyOwner ? html` <span class="text-xs text-gray-500">· agency owner</span>` : null}</td>
+                <td>${m.name || '—'}</td>
+                <td>${isOwner() && !isAgencyOwner
+                  ? html`<select class="input" style="width:auto;display:inline-block" data-agency-team-role=${m.email} value=${m.role} onChange=${e => setMemberRole(m, e.target.value)} disabled=${st.teamBusy === 'role-' + m.email}>
+                      ${['owner', 'manager', 'read_only'].map(r => html`<option value=${r} selected=${r === m.role}>${ROLE_LABEL[r]}</option>`)}
+                    </select>`
+                  : html`<span class="badge ${m.role === 'owner' ? 'badge-blue' : (m.role === 'read_only' ? '' : 'badge-yellow')}">${ROLE_LABEL[m.role] || m.role}</span>`}</td>
+                <td class="text-xs">${m.added_at || ''}</td>
+                <td style="white-space:nowrap">${isOwner() && !isAgencyOwner ? html`<button type="button" class="btn btn-sm btn-red" data-agency-team-del=${m.email} disabled=${st.teamBusy === 'del-' + m.email} onClick=${() => removeMember(m)}>Remove</button>` : null}</td>
+              </tr>`;
+            })}
+        </tbody>
+      </table>
+    </div>`)}
+  </div>`;
+
+  const domainCard = (d) => {
+    const dom = d.domain || {};
+    const records = d.records || [];
+    const host = dom.host || d.host || '';
+    const verified = dom.status === 'verified';
+    return html`<div class="card" data-agency-domain=${host}>
+      <div class="flex items-center justify-between" style="flex-wrap:wrap;gap:8px">
+        <div>
+          <strong>${host}</strong>
+          <span class="badge ${verified ? 'badge-blue' : 'badge-yellow'} ml-1" data-agency-domain-status=${host}>${verified ? 'verified' : 'pending DNS'}</span>
+          ${dom.points_here ? html`<span class="text-xs text-gray-500 ml-1" data-agency-domain-dns=${host}>CNAME points here</span>` : null}
+          ${dom.checked_at ? html`<div class="text-xs text-gray-500">Last checked ${dom.checked_at}</div>` : null}
+          ${dom.verified_at ? html`<div class="text-xs text-gray-500">Verified ${dom.verified_at}</div>` : null}
+          ${dom.last_error ? html`<div class="text-xs text-red-700">${dom.last_error}</div>` : null}
+        </div>
+        <div style="white-space:nowrap">
+          ${canManage() ? html`<button type="button" class="btn btn-sm btn-outline" data-agency-domain-check=${host} disabled=${st.domainBusy === 'check-' + host} onClick=${() => checkDomain(d)}>${st.domainBusy === 'check-' + host ? 'Checking…' : 'Check DNS now'}</button>
+            <button type="button" class="btn btn-sm btn-red" data-agency-domain-del=${host} disabled=${st.domainBusy === 'del-' + host} onClick=${() => removeDomain(host)}>Remove</button>` : null}
+        </div>
+      </div>
+      ${records.length ? html`<p class="text-xs text-gray-500 mt-3">Add these records at your DNS provider, then press Check DNS now:</p>
+        <table class="table" data-agency-domain-records=${host}>
+          <thead><tr><th>Type</th><th>Name</th><th>Value</th><th>Why</th></tr></thead>
+          <tbody>${records.map(r => html`<tr><td><code>${r.record_type}</code></td><td><code>${r.name}</code></td><td style="word-break:break-all"><code>${r.value}</code></td><td class="text-xs text-gray-500">${r.why || ''}</td></tr>`)}</tbody>
+        </table>` : html`<p class="text-xs text-gray-500 mt-2">No DNS records to show yet — press Check DNS now to refresh them.</p>`}
+    </div>`;
+  };
+
+  const domainsTab = html`<div data-agency-domains="screen">
+    ${st.portalOff ? portalOffCard('The agency domains screen') : (st.status && !st.status.on_agency_plan ? planOffCard() : html`
+    <div class="card">
+      <h3 class="font-semibold mb-1">Domains</h3>
+      <p class="text-sm text-gray-500 mb-3">The domains your client portal answers on. Add a domain, create the DNS records shown and press Check DNS now.
+        Your plan includes ${st.domExtra ? st.domExtra.included_domains : (st.status && st.status.limits ? st.status.limits.max_domains : 0)} domain(s)${st.domExtra && st.domExtra.extra_domains_this_period ? html` plus ${st.domExtra.extra_domains_this_period} extra-domain add-on(s) this period` : null}.
+        Your role: <span class="badge badge-blue" data-agency-domains="my-role">${ROLE_LABEL[st.role] || st.role || 'unknown'}</span>.</p>
+      ${st.domainsError && html`<p class="text-sm text-red-700" data-agency-domains="error">${st.domainsError}</p>`}
+      ${canManage() ? html`<div class="flex gap-2" style="flex-wrap:wrap;align-items:end">
+        <label class="block" style="flex:1;min-width:220px"><span class="text-sm font-medium">Domain or subdomain</span>
+          <input class="input mt-1" data-agency-domain-field="host" placeholder="portal.youragency.com" value=${st.domainForm.host || ''} onInput=${e => { st.domainForm.host = e.target.value; }} /></label>
+        <button type="button" class="btn" data-agency-domain="add" disabled=${st.domainBusy === 'add'} onClick=${addDomain}>${st.domainBusy === 'add' ? 'Adding…' : 'Add domain'}</button>
+      </div>` : html`<p class="text-xs text-gray-500" data-agency-domains="locked">Only a manager or the owner can add, check or remove a domain.</p>`}
+    </div>
+    ${(st.domains || []).length === 0
+      ? html`<div class="card"><p class="text-sm text-gray-400" data-agency-domains="empty">No domains added yet.</p></div>`
+      : (st.domains || []).map(domainCard)}
+    <div class="card" data-agency-domains="extra">
+      <h3 class="font-semibold mb-1">Extra domain — $10/month (draft)</h3>
+      <p class="text-sm text-gray-600">An extra domain costs <strong>$10/month</strong> each, recorded on this agency's bill as a <strong>DRAFT invoice line</strong>. No card is charged and no payment processor object is created.</p>
+      ${st.domExtra ? html`<p class="text-sm text-gray-600 mt-1" data-agency-domains="extra-summary">Included: ${st.domExtra.included_domains} · Extra this period: ${st.domExtra.extra_domains_this_period} · Allowed now: ${st.domExtra.allowed_domains} · Period ${st.domExtra.period}</p>` : null}
+      ${st.domExtra && st.domExtra.extra_domain_addon ? html`<p class="text-xs text-gray-500">${st.domExtra.extra_domain_addon.note}</p>` : null}
+      ${canManage() ? html`<div class="mt-2"><button type="button" class="btn btn-sm btn-outline" data-agency-domains="extra-add" disabled=${st.domainBusy === 'extra'} onClick=${addExtraDomain}>${st.domainBusy === 'extra' ? 'Adding…' : 'Add an extra domain ($10/mo draft)'}</button></div>` : null}
+      ${st.domExtra && (st.domExtra.extra_domain_charges || []).length > 0 ? html`<table class="table mt-3" data-agency-domains="extra-charges">
+        <thead><tr><th>Period</th><th>Add-on</th><th>Quantity</th><th>Price</th><th>Status</th></tr></thead>
+        <tbody>${st.domExtra.extra_domain_charges.map(c => html`<tr data-agency-extra-charge=${c.period}><td>${c.period}</td><td>${c.addon_slug}</td><td>${c.quantity}</td><td>$${(c.price_cents / 100).toFixed(0)}/mo</td><td><span class="badge badge-yellow">${c.status}</span></td></tr>`)}</tbody>
+      </table>` : null}
+    </div>`)}
+  </div>`;
+
+  const clientName = (tid) => {
+    const c = (st.portalClients || []).filter(x => String(x.tenant_id) === String(tid))[0];
+    return c ? c.business_name : tid;
+  };
+
+  const loginsTab = html`<div data-agency-logins="screen">
+    ${st.portalOff ? portalOffCard('The client logins screen') : (st.status && !st.status.on_agency_plan ? planOffCard() : html`
+    <div class="card">
+      <h3 class="font-semibold mb-1">Client logins</h3>
+      <p class="text-sm text-gray-500 mb-3">Analytics-only logins for your clients on your portal domain. They sign in with a one-time link emailed to the address below — no password is stored. Reset access re-enables a disabled login so the client can sign in again.
+        Your role: <span class="badge badge-blue" data-agency-logins="my-role">${ROLE_LABEL[st.role] || st.role || 'unknown'}</span>.</p>
+      ${st.loginsError && html`<p class="text-sm text-red-700" data-agency-logins="error">${st.loginsError}</p>`}
+      ${canManage() ? html`<div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+        <label class="block"><span class="text-sm font-medium">Client</span>
+          <select class="input mt-1" data-agency-login-field="tenant_id" value=${st.loginForm.tenant_id} onChange=${e => { st.loginForm.tenant_id = e.target.value; }}>
+            <option value="">— choose a client —</option>
+            ${(st.portalClients || []).map(c => html`<option value=${c.tenant_id} selected=${c.tenant_id === st.loginForm.tenant_id}>${c.business_name}</option>`)}
+          </select></label>
+        <label class="block"><span class="text-sm font-medium">Email</span>
+          <input class="input mt-1" type="email" data-agency-login-field="email" placeholder="owner@theirbusiness.com" value=${st.loginForm.email || ''} onInput=${e => { st.loginForm.email = e.target.value; }} /></label>
+        <label class="block"><span class="text-sm font-medium">Name (optional)</span>
+          <input class="input mt-1" data-agency-login-field="name" value=${st.loginForm.name || ''} onInput=${e => { st.loginForm.name = e.target.value; }} /></label>
+        <label class="block"><span class="text-sm font-medium">Monthly report</span>
+          <select class="input mt-1" data-agency-login-field="monthly_report" value=${st.loginForm.monthly_report ? 'on' : 'off'} onChange=${e => { st.loginForm.monthly_report = e.target.value === 'on'; }}>
+            <option value="on" selected=${!!st.loginForm.monthly_report}>Email the monthly report</option>
+            <option value="off" selected=${!st.loginForm.monthly_report}>No monthly report</option>
+          </select></label>
+      </div>
+      <div class="mt-3"><button type="button" class="btn" data-agency-login="create" disabled=${st.loginBusy === 'new'} onClick=${createLogin}>${st.loginBusy === 'new' ? 'Creating…' : 'Create client login'}</button></div>`
+        : html`<p class="text-xs text-gray-500" data-agency-logins="locked">Only a manager or the owner can create, reset or remove a client login.</p>`}
+    </div>
+    <div class="card p-0 overflow-hidden">
+      <table class="table">
+        <thead><tr><th>Client</th><th>Email</th><th>Name</th><th>Monthly report</th><th>Status</th><th>Last report</th><th></th></tr></thead>
+        <tbody>
+          ${(st.logins || []).length === 0
+            ? html`<tr><td colspan="7" class="text-sm text-gray-400" data-agency-logins="empty">No client logins yet.</td></tr>`
+            : (st.logins || []).map(u => html`<tr data-agency-login-row=${u.email}>
+                <td>${clientName(u.tenant_id)}</td>
+                <td><strong>${u.email}</strong></td>
+                <td>${u.name || '—'}</td>
+                <td><span class="badge ${u.monthly_report ? 'badge-blue' : ''}" data-agency-login-monthly=${u.email}>${u.monthly_report ? 'on' : 'off'}</span>
+                  ${canManage() ? html`<button type="button" class="btn btn-sm btn-outline ml-1" data-agency-login-monthly-toggle=${u.email} disabled=${st.loginBusy === 'upd-' + u.id} onClick=${() => patchLogin(u, { monthly_report: !u.monthly_report }, u.monthly_report ? 'Monthly report turned off for' : 'Monthly report turned on for')}>${u.monthly_report ? 'Turn off' : 'Turn on'}</button>` : null}</td>
+                <td><span class="badge ${u.disabled ? 'badge-yellow' : 'badge-blue'}" data-agency-login-status=${u.email}>${u.disabled ? 'disabled' : 'active'}</span></td>
+                <td class="text-xs">${u.last_report || '—'}</td>
+                <td style="white-space:nowrap">
+                  ${canManage() ? html`${u.disabled
+                      ? html`<button type="button" class="btn btn-sm" data-agency-login-reset=${u.email} disabled=${st.loginBusy === 'upd-' + u.id} onClick=${() => patchLogin(u, { disabled: false }, 'Access reset (re-enabled) for')}>Reset access</button>`
+                      : html`<button type="button" class="btn btn-sm btn-outline" data-agency-login-disable=${u.email} disabled=${st.loginBusy === 'upd-' + u.id} onClick=${() => patchLogin(u, { disabled: true }, 'Access disabled for')}>Disable</button>`}
+                    <button type="button" class="btn btn-sm btn-red" data-agency-login-del=${u.email} disabled=${st.loginBusy === 'del-' + u.id} onClick=${() => removeLogin(u)}>Remove</button>` : null}
+                </td>
+              </tr>`)}
+        </tbody>
+      </table>
+    </div>`)}
+  </div>`;
+
   return html`<div data-agency="screen">
     ${head}
     ${tabBar}
     ${messages}
-    ${st.tab === 'settings' ? settingsTab : (st.tab === 'credits' ? creditsTab : clientsTab)}
+    ${st.tab === 'team' ? teamTab : (st.tab === 'domains' ? domainsTab : (st.tab === 'logins' ? loginsTab : (st.tab === 'settings' ? settingsTab : (st.tab === 'credits' ? creditsTab : clientsTab))))}
   </div>`;
 };
 

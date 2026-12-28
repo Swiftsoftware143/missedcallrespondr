@@ -349,6 +349,14 @@ window.appGuidePages = {
   // VOICE AI + ROI (kanban t_8f1d000a): two new screens, so the guide's "?" must not vanish on them.
   voiceai:      { title: "Voice AI answering", desc: "When a caller rings a number in this workspace, a spoken voice answers, asks the questions you set, and books the appointment into your calendar from what the caller says. This app has not taken a live call yet — the provider account is not connected — so this screen only sets the voice's script, ready for when it is switched on.", actions: ["Tick Answer calls with this voice to switch it on", "Write or change the greeting the voice speaks", "Add the questions it asks, one per line", "Press Save settings to keep your changes"] },
   roi:          { title: "Missed-call ROI", desc: "What missed calls cost you, worked out from this workspace's own numbers: how many calls were missed in the window, the average job value from your won deals, and the value at risk each month (missed calls × average job value). Every number is read from your data, never a fixed figure.", actions: ["Pick a window (30, 90 or 365 days)", "Read the three numbers: missed calls, average job value, value at risk a month", "Add a won deal so the average job value becomes real"] },
+  // AGENCY SCREENS (kanban t_f8b6a8d0): the agency console's six views all carry an entry so the
+  // guide's "?" never vanishes on them; each names the controls the screen really has.
+  agency:          { title: "Agency clients", desc: "Your agency's own client roster: the businesses you manage, their contact details and the client login (analytics-only) each one gets. Your plan caps how many client accounts the roster can carry.", actions: ["Add a client", "Edit a client", "Remove a client"] },
+  "agency-team":   { title: "Agency team", desc: "The people who can sign in to this agency's console, with their role: owner, manager or read-only. Only the agency owner can invite someone by email, change a role or remove a team member; a read-only teammate sees the list and cannot change anything.", actions: ["Invite a team member by email", "Set a member's role", "Remove a team member"] },
+  "agency-domains": { title: "Agency domains", desc: "The domains your client portal answers on. Add a domain and the screen prints the DNS records (TXT verification and CNAME) to create at your DNS provider, then Check DNS now confirms them. Extra domains beyond your plan's allowance are $10 a month each, recorded as a DRAFT invoice line — no card is charged.", actions: ["Add a domain", "Show the DNS verification records", "Check DNS now", "Add an extra domain ($10/mo draft)"] },
+  "agency-logins": { title: "Client logins", desc: "Analytics-only logins for your clients on your portal domain. A client signs in with a one-time link emailed to their address — no password is kept. A login can be disabled, reset (re-enabled) or removed, and the monthly report can be turned on or off per login.", actions: ["Create a client login", "Reset a disabled login", "Remove a client login"] },
+  "agency-settings": { title: "Agency settings", desc: "Your logo, colours, own domain and support email on your agency portal only (Respondr's own pages keep Respondr branding). The live preview shows how the portal header looks; the team, domains and client-login tabs sit beside this one.", actions: ["Change the logo or colours", "Set your portal domain", "Save agency settings"] },
+  "agency-credits": { title: "Agency credits", desc: "One credit balance for the whole agency: your plan's monthly credits plus any packs. Each new client costs 1,100 credits once and each active client 750 credits a month; the per-client table and change history show where they went.", actions: ["Check the credit balance", "See each client's usage this period", "Read the change history"] },
   // PROFILES DELIBERATELY HAS NO ENTRY (kanban t_9cd2c8f2, same choice as the sibling consoles):
   // the widget AUTO-OPENS its panel over the screen it describes, and on the account screen that
   // panel sat on top of the Save button. With no key for it, `getCurrentEntry()` returns null on
@@ -389,6 +397,15 @@ import { ExportTemplates } from './modules/export-templates.min.js';
 import { Media } from './modules/media.min.js';
 import { Billing } from './modules/billing.min.js';
 import { Agency, ClientAnalytics } from './modules/agency.min.js';
+// The Agency screens' own view ids (kanban t_f8b6a8d0): the sidebar's Agency section opens the
+// team, domains, client-logins, settings and credits tabs directly; the tab bar names the same
+// screens and moves the view id so nav and tab always show the same screen.
+const AgencyClients = () => html`<${Agency} tab="clients" />`;
+const AgencyTeam = () => html`<${Agency} tab="team" />`;
+const AgencyDomains = () => html`<${Agency} tab="domains" />`;
+const AgencyLogins = () => html`<${Agency} tab="logins" />`;
+const AgencySettings = () => html`<${Agency} tab="settings" />`;
+const AgencyCredits = () => html`<${Agency} tab="credits" />`;
 import { Profile } from './modules/profile.min.js';
 import { Onboarding } from './modules/onboarding.min.js';
 import { Mcp } from './modules/mcp.min.js';
@@ -722,7 +739,14 @@ const App = () => {
   // THE AGENCY TAB (Muse bus 9563/9566/9567, migration 000122): rendered ONLY for the workspace the
   // server flags `agency` (tenants.is_agency — SwiftImpact Solutions). It is never public: there is
   // no link to it from any marketing page, and every route behind it refuses any other account.
-  if (API.user && API.user.agency) userMenu.push({ id: 'sec-agency', label: 'Agency', items: [ { id: 'agency', label: 'Agency clients', icon: '🏢' } ] });
+  if (API.user && API.user.agency) userMenu.push({ id: 'sec-agency', label: 'Agency', items: [
+    { id: 'agency', label: 'Agency clients', icon: '🏢' },
+    { id: 'agency-team', label: 'Agency team', icon: '👥' },
+    { id: 'agency-domains', label: 'Agency domains', icon: '🌐' },
+    { id: 'agency-logins', label: 'Client logins', icon: '🔑' },
+    { id: 'agency-settings', label: 'Agency settings', icon: '⚙️' },
+    { id: 'agency-credits', label: 'Agency credits', icon: '🪙' }
+  ] });
   // Voice + texting drop-in modules (kanban t_79a51143): ONE nav entry per capability, added only
   // when GET /voice-text/features says the capability is on for this workspace. Everything ships
   // off, so an account that has switched nothing on sees the shipped menu unchanged.
@@ -790,7 +814,7 @@ const App = () => {
     ] }
   ];
   const vtViews = { vtReceptionist: VoiceReceptionist, vtOutboundCaller: OutboundCaller, vtCallRecording: CallRecording, vtVoicemailDrops: VoicemailDrops, vtThreadBooking: ThreadBooking, vtTwoMinuteAlarm: TwoMinuteAlarm, vtLeadFinder: LeadFinder, vtHubLink: HubLink, vtTendlcIntake: TendlcIntake, vtTendlcGate: TendlcGate, vtQuietHours: QuietHours, vtConsent: ConsentRecords, vtKillSwitch: KillSwitch, vtPauseByText: PauseByText, vtLeakCheck: LeakCheck, vtCampaigns: Campaigns, vtCampaignFlows: CampaignsBuilder, vtCampaignSwitching: CampaignsSchedule, vtSplitTesting: CampaignsSchedule, vtCampaignAnalytics: CampaignsAnalytics };
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: Agency, ...vtViews };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: AgencyClients, "agency-team": AgencyTeam, "agency-domains": AgencyDomains, "agency-logins": AgencyLogins, "agency-settings": AgencySettings, "agency-credits": AgencyCredits, ...vtViews };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   // THE CLIENT ANALYTICS LOGIN (Muse bus 9571, migration 000122): a client's access_email login is
