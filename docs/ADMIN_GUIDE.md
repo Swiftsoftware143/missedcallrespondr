@@ -6,9 +6,14 @@ MissedCall Respondr (MCR) handles call tracking, SMS messaging, the response rul
 missed call, and the call-back follow-ups those rules queue. All transactional emails use the
 database-backed template system.
 
-There is NO voicemail capability, and as of kanban t_1d4fc956 there is no voicemail SURFACE either:
-see the Voicemail row of [Module Handlers](#module-handlers). Nothing in the product records, stores,
-transcribes or plays a voicemail, and no console screen and no guide may claim one.
+Voicemail drops and call recording now exist as opt-in capabilities of the voice+texting crate (see
+[Voice + texting drop-in modules](#voice--texting-drop-in-modules-the-15-parked-capabilities)):
+`voicemail_drop` leaves a pre-recorded voicemail after the beep and `call_recording` records and
+transcribes a call after an announcement is spoken. Both are OFF by default twice over (app-wide env
+switch AND per-tenant switch), so nothing is recorded, stored, transcribed or played back for a
+workspace that has not switched them on. Do not claim the product has no voicemail in a guide or on a
+console screen: say it is off by default. (The app's old per-call `voicemail_handler` /
+`voicemails` table really is retired — see the Voicemail row of [Module Handlers](#module-handlers).)
 
 ## Quick Reference
 
@@ -405,9 +410,14 @@ installs the repo copy byte-for-byte into the served roots, and the app's own ma
 | `www/guide.html` | the marketing root's `guide.html` (missedcallrespondr.com/guide) **and** the app root's `guide.html` (app.missedcallrespondr.com/guide) |
 
 **The console is the spec.** Every screen claim in the guide must be checkable against the served
-tenant shell `www-app/dashboard/index.html`, whose nav is exactly
-`Overview / Calls / Phone Numbers / Response Rules / Templates / Messages / Follow-ups / Contacts /
-Tickets / Integrations / Profile`. A guide step that names a control that shell does not render is a
+tenant shell `www-app/dashboard/index.html`, whose nav carries the base screens
+(`Overview / Calls / Phone Numbers / Response Rules / Templates / Messages / Follow-ups / Contacts /
+Tickets / Integrations / Profile`) plus the 15 capability screens (each only when its switch is on for
+the workspace), the campaign screens, **Campaign Analytics** (no switch, always on, landing view) and
+the agency screens. The inline guide map `window.appGuidePages` in that shell must carry one entry per
+view id (the `vt*` views included, 20 of them: 15 capabilities + Campaign Analytics + Campaigns +
+Campaign Builder + Number Schedule + Split Tests) — a view id with no entry makes the widget's "?"
+silently disappear on that screen. A guide step that names a control that shell does not render is a
 defect in the guide (kanban t_b4cbe8bc: the whole Call Log filter/detail section and the whole
 Voicemails section did exactly that, and were retired).
 
@@ -646,6 +656,50 @@ Leads screen renders them above the table and shows **Came from** / **Arrived vi
 Every module that captures a lead stamps these columns at capture (the crate's
 `PgStore::save_lead` writes the `respondr_leads` record and the `leads` row together); nothing is
 re-derived later and an unknown value stays NULL.
+
+## Campaigns and campaign analytics
+
+The campaign screens are the crate's own campaign app (`crates/respondr-voice-text/ui`, copied to
+`www-app/dashboard/modules/campaigns/` and `www-admin/modules/campaigns/`), mounted by
+`www-app/dashboard/modules/voice-text-campaigns.js` (tenant) and `www-admin/modules/voice-text-campaigns.js`
+(operator).
+
+- **Tenant tabs:** `Analytics | Template library | Campaign builder | Number schedule and split tests`
+  (`mountCampaigns` in `campaigns-app.js`). Four switches gate the last three —
+  `campaign_templates`, `campaign_flows`, `campaign_switching`, `split_testing` — and each nav entry
+  (`vtCampaigns`, `vtCampaignFlows`, `vtCampaignSwitching`, `vtSplitTesting`) appears only when
+  `GET /api/v1/voice-text/features` says it is on. **Analytics has NO switch** (Duet 01MAX68W1V):
+  view id `vtCampaignAnalytics`, a permanent nav item in `sec-overview`, the first screen after
+  sign-in, never gated on `/features`.
+- **Template library** groups cards Core / Voice receptionist / Smart texting, filters by search,
+  strategy, temperature and good-for; `Use this template` creates a campaign in the builder;
+  `docx` / `txt` / `json` download links.
+- **Campaign builder** (visual builder, flow canvas): drag steps from the palette, drag between output chips, edit the
+  selected step on the right, `Fit to screen`, `Check` (validate), `Save`, `Go live` / `Pause`; the
+  `Checks` card lists problems. Step types include `play_recording`, `menu`, `capture_voicemail`,
+  `send_sms`, `wait_for_reply`, `offer_times`, `send_booking_link`, `offer_callback`, `notify_owner`,
+  `owner_summary`, `close_lead`, `transfer`, `wait`, `split_test`, `schedule`.
+- **Number schedule** (`scheduleScreen`, schedule switching): what runs on the number now (manual switch → first matching
+  time slot → default), `Switch now` for 1 hour / 4 hours / a day / until switched back, `Back to the
+  schedule`, `Default when no time slot matches`, `Week at a glance` heat grid, `Time slots` with
+  `Add a time slot` / `Remove` / `Save schedule`, and `Split tests` (`Start split test`, `Stop`).
+- **Analytics dashboard** (`analytics.js` `renderDashboard`): period buttons `Last 7 days` / `Last 30
+  days` / `Last 90 days`; KPI cards `Missed calls caught`, `People in campaigns`, `Texts sent` (with
+  quiet-hours held / not sent), `Receptionist minutes`, `Credits used` (meter against the plan);
+  `By day` chart with `Show table` / `Show chart`; `Credits by action`; `When calls are missed`
+  heatmap; `Call menu choices`; one card per split test with `Winner` and verdict; `By campaign` and
+  `By schedule` tables (sortable columns; reply and booking rates). Admin adds a `By client` table.
+- **Operator screen** (`admin.missedcallrespondr.com`, Campaigns & Engagement → Campaign Templates,
+  view id `campaign-templates`, `mountAdmin`): tabs `All clients analytics` (always on, opens first)
+  and `Master template library` (assign a template to a client account, download `docx` / `txt` /
+  `json`, plan-locked templates). The routes `/respondr/admin/campaign-templates*` and
+  `/respondr/admin/analytics` answer only for a platform-admin session; the app's campaigns
+  middleware checks the session role and adds `RESPONDR_ADMIN_KEY` server-side.
+- **Guides + inline help:** every one of these screens is documented in `www-app/guide.html`
+  (Campaign Analytics, Campaigns, Voice & texting capabilities, Leads, Agency portal), in
+  `www-admin/admin-guide.html` (Voice and texting capabilities, Campaigns, Campaign analytics,
+  Campaign Templates) and in `www/guide.html`; the inline guide maps in both shells carry an entry
+  for every one of the 20 `vt*` view ids and for `campaign-templates` plus the other admin views.
 
 ## Monitoring
 

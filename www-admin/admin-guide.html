@@ -209,6 +209,10 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#mcp-connect-your-ai-tools">AI tools (MCP)</a></li>
     <li><a href="#portfolio">Portfolio &mdash; the operator's own businesses</a></li>
     <li><a href="#legal">Legal</a></li>
+    <li><a href="#voice-and-texting-capabilities">Voice and texting capabilities</a></li>
+    <li><a href="#campaigns-templates-builder-schedule-split-tests">Campaigns &mdash; templates, builder, schedule and split tests</a></li>
+    <li><a href="#campaign-analytics">Campaign analytics</a></li>
+    <li><a href="#campaign-templates-operator">Campaign Templates (operator)</a></li>
     <li><a href="#monitoring">Monitoring &mdash; is it working?</a></li>
     <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</a></li>
     <li><a href="#a-company-can-close-its-own-account">A company closing its own account</a></li>
@@ -240,9 +244,13 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><strong>Member</strong> &mdash; a colleague the owner invited. Does the work but cannot add
       people or close the account.</li>
   </ul>
-  <p>There is no voicemail anywhere in this product: nothing is recorded, stored or played back. A
-  missed call is answered with a text and a follow-up, and if a client asks for voicemail the honest
-  answer is that we do not do it.</p>
+  <p>Voicemail is <strong>off by default</strong>. Two optional capabilities can be switched on for a
+  company: <strong>Voicemail Drops</strong> (a recorded message played after the beep at a scheduled
+  time) and <strong>Call Recording</strong> (a call recorded and transcribed after an announcement is
+  spoken to the caller). Both are switched off on every workspace until someone turns them on, and
+  while they are off nothing is recorded, stored or played back. A missed call is still answered with
+  a text and a follow-up either way &mdash; see <a href="#voice-and-texting-capabilities">Voice and
+  texting capabilities</a>.</p>
 
   <h2 id="signing-in">Signing in, and who may do what</h2>
   <p>Operators sign in on the admin console; a company signs in on the app console. One email address and
@@ -840,6 +848,130 @@ html[data-theme="dark"] code{color:#fda4af}
   from the environment (<code>R2_*</code>); with none wired the upload answers 503
   &ldquo;Cloud media storage is not configured on this deployment&rdquo;. The list shows the
   <code>r2_key</code> of every image so you can confirm the object lives in the bucket.</p>
+
+  <h2 id="voice-and-texting-capabilities">Voice and texting capabilities</h2>
+  <p>Fifteen extra voice and texting capabilities ship with MissedCall Respondr. Every one of them is
+  <strong>off by default</strong> and each has its own screen in the company's own console: the
+  sidebar entry appears only once the capability is switched on for that workspace, so a company that
+  has not switched one on sees the menu exactly as it always was. On a capability's screen the badge
+  at the top reads <strong>ON</strong> or <strong>OFF</strong>, the button beside it reads <strong>Switch
+  on</strong> or <strong>Switch off</strong>, and <strong>Refresh</strong> re-reads the screen. Below the
+  badge is a table of the current settings and, where the screen has one, an action card with an input
+  and a button.</p>
+  <table>
+    <tr><th>Screen</th><th>What it does</th><th>Action on the screen</th></tr>
+    <tr><td><strong>Voice Receptionist</strong></td><td>Answers a call nobody picked up: says it is an automated assistant, answers from the business knowledge on the screen, then books a slot or takes a message.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Outbound Caller</strong></td><td>Calls a missed caller back after the callback delay, with voice consent checked first.</td><td>Queue callback (phone number)</td></tr>
+    <tr><td><strong>Call Recording</strong></td><td>Speaks a recording announcement before recording starts, keeps the transcript and scores urgency from 0 to 100. The table says whether recording is live on this deployment.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Voicemail Drops</strong></td><td>Plays a recorded message after the beep and hangs up; a live person hears a short line instead. Treated as a call, so voice consent, quiet hours and daily limits apply.</td><td>Queue drop (phone, recording URL)</td></tr>
+    <tr><td><strong>Thread Booking</strong></td><td>Offers numbered appointment slots inside the text thread; replying with a number books it. The offer lasts 30 minutes.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Two-Minute Alarm</strong></td><td>Pages the VA once when a missed call still has no text after the alarm window, from the alert number so a client kill switch cannot silence it.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Lead Finder</strong></td><td>Texts the missed caller, asks the qualifying questions and scores the lead. Only people who called are ever texted, and nothing is sent to a landline.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Agent Hub Link</strong></td><td>Hands a missed call to an existing Agent Hub deployment through its missed-call hook; Respondr then skips its own text-back so nobody is texted twice.</td><td>Save link (hub base URL, deployment key, shared secret), Unlink</td></tr>
+    <tr><td><strong>10DLC Intake</strong></td><td>The carrier registration intake: legal name, entity, address and opt-in wording, checked for the usual carrier rejections before saving. The business tax id never shows on this screen.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>10DLC Gate</strong></td><td>No text leaves the workspace until the 10DLC registration is approved and the gate is switched on. The table shows the registration status and whether texts are allowed now.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Quiet Hours</strong></td><td>Holds non-staff sends and calls outside the sending window set in the business's own time zone, with daily limits per person.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Consent Records</strong></td><td>An append-only consent log per phone and channel, never deleted. STOP is honoured across the whole workspace. <strong>Record consent</strong> adds a row by hand.</td><td>Record (phone, channel)</td></tr>
+    <tr><td><strong>Kill Switch</strong></td><td>Stops every text and call for this workspace; staff alerts (the VA page) still go out. The table shows whether it is engaged, the reason, who set it and when.</td><td>Engage (with a reason), Release</td></tr>
+    <tr><td><strong>Pause by Text</strong></td><td>A person can reply PAUSE or RESUME to a text. Cancelling a plan needs CANCEL PLAN and then CONFIRM within fifteen minutes.</td><td>Switch on / Switch off</td></tr>
+    <tr><td><strong>Leak Check</strong></td><td>A LEAK keyword reply counts as recorded consent: the thread asks for the business name and main number and tells the VA.</td><td>Switch on / Switch off</td></tr>
+  </table>
+  <h3>Turning a capability on for a company</h3>
+  <ol>
+    <li>Enter the company's own console (operator: open it from <strong>Tenants</strong>) and open the
+      capability's screen in the sidebar.</li>
+    <li>Press <strong>Switch on</strong>. The badge reads <strong>ON</strong> and the menu entry stays
+      for that workspace only. Press <strong>Switch off</strong> to end it.</li>
+    <li>Screens with an action card take the details in its input and run from its button &mdash; for
+      example <strong>Queue callback</strong> on Outbound Caller, or <strong>Engage</strong> on the Kill
+      Switch.</li>
+  </ol>
+  <p>Quiet hours, consent records, the 10DLC gate and the kill switch apply to every capability: a
+  message or call they hold back does not go out. The same capabilities are also reachable from the
+  company's own API and from its AI tools (MCP), under the same switches.</p>
+
+  <h2 id="campaigns-templates-builder-schedule-split-tests">Campaigns &mdash; templates, builder, schedule and split tests</h2>
+  <p>A campaign is a conversation plan for one number: what happens when someone calls or texts it,
+  step by step. The campaign screens sit behind four workspace switches &mdash; Campaign Templates,
+  Campaign Builder, Number Schedule and Split Tests &mdash; all off by default; the screen for each
+  appears in the sidebar when its switch is on. They share one tab bar: <strong>Analytics</strong>, <strong>Template
+  library</strong>, <strong>Campaign builder</strong> and <strong>Number schedule and split tests</strong>.</p>
+  <h3>Template library</h3>
+  <ol>
+    <li>Type in <strong>Search templates</strong> or narrow the list with the three pickers
+      (<strong>Any strategy</strong>, <strong>Cold, warm or hot</strong>, <strong>Good for any
+      business</strong>).</li>
+    <li>Cards are grouped <em>Core</em>, <em>Voice receptionist</em> and <em>Smart texting</em>. Each
+      card names its strategy, temperature and what it is good for.</li>
+    <li>Press <strong>Use this template</strong> to start a campaign from it and open it in the builder.
+      A template that is only wording for an add-on has no such button.</li>
+    <li><strong>Word</strong>, <strong>Text</strong> and <strong>JSON</strong> download the template
+      as a file.</li>
+  </ol>
+  <h3>Campaign builder (visual builder)</h3>
+  <ol>
+    <li>Pick the campaign in the drop-down at the top (a new one starts from a template in the library)
+      and give it a name in the box beside it.</li>
+    <li>Drag a step from the palette on the left onto the canvas, and drag from an output chip under a
+      step onto another step to connect them. Select a step to edit its words, waits and keys on the
+      right.</li>
+    <li>Press <strong>Check</strong> to see what would stop the campaign working, <strong>Save</strong>
+      to keep it, and <strong>Go live</strong> (or <strong>Pause</strong>) to start or stop it. The
+      <strong>Checks</strong> card below the canvas lists anything still to fix.</li>
+  </ol>
+  <h3>Number schedule and split tests</h3>
+  <ol>
+    <li>The top card says what is running on the number now &mdash; a manual switch, the first time
+      slot that matches, or the default &mdash; and the note underneath repeats the order: manual
+      switch first, then the first matching time slot, then the default.</li>
+    <li><strong>Switch now</strong> runs one campaign on the number for 1 hour, 4 hours, a day or until
+      you switch back; <strong>Back to the schedule</strong> ends a manual switch. <strong>Default when
+      no time slot matches</strong> picks what runs otherwise.</li>
+    <li><strong>Week at a glance</strong> shows the 24 hours of each day coloured by what would run;
+      faded hours run the default.</li>
+    <li>Under <strong>Time slots</strong>, press <strong>Add a time slot</strong>, name it, tick the
+      days and set the from and to times, then press <strong>Save schedule</strong>. Remove deletes a
+      slot.</li>
+    <li>Under <strong>Split tests</strong>, name a test, pick Campaign A and Campaign B, set the share
+      for A, what counts as the winner (bookings, YES replies or replies) and how many people per side
+      before a winner is called, then press <strong>Start split test</strong>. A running test is put
+      on a time slot or the default above; <strong>Stop</strong> ends it.</li>
+  </ol>
+  <p>Quiet hours, opt-outs, consent and the kill switch apply to every campaign.</p>
+
+  <h2 id="campaign-analytics">Campaign analytics</h2>
+  <p><strong>Analytics</strong> is always on &mdash; it has no switch &mdash; and for a company it is
+  the first screen after sign-in. Pick the period with <strong>Last 7 days</strong>, <strong>Last 30
+  days</strong> or <strong>Last 90 days</strong>. The figures come from the workspace's own calls and
+  messages; nothing on the screen is a fixed number.</p>
+  <ul>
+    <li><strong>Missed calls caught</strong>, <strong>People in campaigns</strong> and <strong>Texts
+      sent</strong>, each with how it moved on the period before, and how many texts were held for
+      quiet hours or not sent.</li>
+    <li><strong>Receptionist minutes</strong>, with transfers and call menu minutes.</li>
+    <li><strong>Credits used</strong> against the plan, with a meter and the balance left.</li>
+    <li><strong>By day</strong> &mdash; a chart of missed calls, replies and bookings; press
+      <strong>Show table</strong> for the numbers behind it.</li>
+    <li><strong>Credits by action</strong> &mdash; where the credits went.</li>
+    <li><strong>When calls are missed</strong> &mdash; missed calls by weekday and hour, business
+      time.</li>
+    <li><strong>Call menu choices</strong> &mdash; which key callers pressed.</li>
+    <li>A card per split test, with each side's rate, the <strong>Winner</strong> once the minimum
+      sample is in, and the verdict in words.</li>
+    <li><strong>By campaign</strong> and <strong>By schedule</strong> tables &mdash; people, replies,
+      YES answers, bookings, voicemails and credits for each campaign and each time slot, with reply
+      and booking rates. Column headings sort the table.</li>
+  </ul>
+
+  <h2 id="campaign-templates-operator">Campaign Templates (operator)</h2>
+  <p>The operator screen under <strong>Campaigns &amp; Engagement &rarr; Campaign Templates</strong>
+  has two tabs. <strong>All clients analytics</strong> is the same analytics dashboard as a company
+  sees, across every company, with an extra <strong>By client</strong> table; it is always on and
+  opens first. <strong>Master template library</strong> lists every campaign template, built in or
+  made here, with its labels, what it needs and who it is assigned to. Pick a company in the row's
+  drop-down and press <strong>Assign</strong> to add that template to the company's own library;
+  <strong>docx</strong>, <strong>txt</strong> and <strong>json</strong> download it as a file. A plan
+  listed on a template unlocks it for everyone on that plan.</p>
 
   <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
   <p>This is the operator's health check: how to tell, at a glance, that the service is up, the
