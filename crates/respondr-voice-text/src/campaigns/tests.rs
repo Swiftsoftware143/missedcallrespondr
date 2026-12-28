@@ -996,3 +996,30 @@ async fn analytics_is_always_on_with_every_switch_off() {
         "there is no analytics switch to turn off"
     );
 }
+
+/// Duet 01MAY9WHXG: every capability is on and the campaign is Live and scheduled on the number,
+/// but while the use gate is off (RESPONDR_USE_ENABLED unset) NOTHING runs — no call answered, no
+/// campaign started, no text sent.
+#[tokio::test]
+async fn use_gate_off_blocks_campaigns_calls_and_texts() {
+    let mut c = ckit().await;
+    let camp = c.live("call-menu-voicemail-or-text").await;
+    c.default_to(&camp).await;
+    c.cs.svc.cfg.use_enabled = false;
+    c.k.svc.cfg.use_enabled = false;
+
+    // An inbound call is not answered by the campaign.
+    assert_eq!(c.call("call.initiated", json!({})).await, Handled::No);
+    assert!(c.k.telnyx.actions_named("answer").is_empty());
+
+    // A missed call plans no text back and starts no campaign run.
+    let res = events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    assert!(!res.plan.text_back);
+    assert_eq!(res.campaign_run, None);
+
+    // A reply takes no step, the runner tick is a no-op, no run exists, nothing was texted.
+    assert_eq!(runner::tick(&c.cs).await.unwrap(), 0);
+    assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
+    assert!(c.texts().is_empty());
+    assert!(c.owner_texts().is_empty());
+}
