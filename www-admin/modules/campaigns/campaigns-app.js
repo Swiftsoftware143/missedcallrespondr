@@ -50,8 +50,9 @@ const toMin = (s) => { const [a, b] = s.split(":").map(Number); return (a || 0) 
 
 export async function mountCampaigns(root, api, ctx) {
   root.classList.add("rsp");
-  const tabs = [["library", "Template library"], ["builder", "Campaign builder"], ["schedule", "Number schedule and split tests"], ["analytics", "Analytics"]];
-  let current = "library";
+  // Analytics is always on and is the first screen after sign-in (David, Dec 28).
+  const tabs = [["analytics", "Analytics"], ["library", "Template library"], ["builder", "Campaign builder"], ["schedule", "Number schedule and split tests"]];
+  let current = "analytics";
   let editing = null;
   const nav = h("div", { class: "tabs" });
   const page = h("div", { class: "page" });
@@ -70,7 +71,7 @@ export async function mountCampaigns(root, api, ctx) {
       page.replaceChildren(h("p", { class: "problem" }, e.message));
     }
   };
-  go(ctx.start || "library");
+  go(ctx.start || "analytics");
 }
 
 // ------------------------------------------------------------------ Library
@@ -225,6 +226,7 @@ function drawInspector(box, node, canvas) {
     case "send_booking_link": fields.push(...text("text", "Text (must include {booking_link})", true)); break;
     case "offer_callback": fields.push(...text("text", "Text to the lead (optional)", true)); break;
     case "notify_owner": fields.push(...text("text", "Alert to the owner", true)); break;
+    case "owner_summary": fields.push(...text("text", "Line in the owner's daily summary (no text goes out now)", true)); break;
     case "close_lead": fields.push(...text("reason", "Reason (for reports)", false)); break;
     case "transfer": fields.push(...text("announce", "Said before the transfer", false)); break;
     case "wait": fields.push(...num("minutes", "Minutes", 1, 20160)); break;
@@ -347,7 +349,7 @@ export async function mountAdmin(root, adminApi) {
   const page = h("div", { class: "page" });
   root.replaceChildren(nav, page);
   const go = async (tab) => {
-    nav.replaceChildren(...[["library", "Master template library"], ["analytics", "All clients analytics"]].map(([k, n]) => h("button", { class: k === tab ? "on" : "", onclick: () => go(k) }, n)));
+    nav.replaceChildren(...[["analytics", "All clients analytics"], ["library", "Master template library"]].map(([k, n]) => h("button", { class: k === tab ? "on" : "", onclick: () => go(k) }, n)));
     if (tab === "library") {
       const [rows, tenants] = await Promise.all([adminApi.templates(), adminApi.tenants()]);
       page.replaceChildren(h("p", { class: "small muted" }, "Every template, built in or made here. Assign one to a client account to add it to that client's library. Plans listed on a template unlock it for everyone on that plan."),
@@ -368,5 +370,5 @@ export async function mountAdmin(root, adminApi) {
       renderDashboard(body, await adminApi.analytics(30), { admin: true });
     }
   };
-  go("library");
+  go("analytics");
 }

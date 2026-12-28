@@ -9,6 +9,7 @@
 // Nav entries are added by the shell ONLY when GET /api/v1/voice-text/features says the capability
 // is on for this workspace (app-wide env switch AND its respondr_tenant_features row). Everything
 // ships OFF, so an account that has not switched a capability on sees the shipped menu unchanged.
+// The one exception is Campaign Analytics: no switch, always on, permanent nav entry (see below).
 
 import { html, API, viewState, renderApp } from './core.js';
 
@@ -41,9 +42,13 @@ export const VT_NAV = [
   { key: 'campaign_templates', id: 'vtCampaigns', label: 'Campaign Templates', icon: '🧩', section: 'sec-workspace' },
   { key: 'campaign_flows', id: 'vtCampaignFlows', label: 'Campaign Builder', icon: '🛠️', section: 'sec-workspace' },
   { key: 'campaign_switching', id: 'vtCampaignSwitching', label: 'Number Schedule', icon: '🔀', section: 'sec-workspace' },
-  { key: 'split_testing', id: 'vtSplitTesting', label: 'Split Tests', icon: '🧪', section: 'sec-workspace' },
-  { key: 'analytics', id: 'vtCampaignAnalytics', label: 'Campaign Analytics', icon: '📈', section: 'sec-overview' }
+  { key: 'split_testing', id: 'vtSplitTesting', label: 'Split Tests', icon: '🧪', section: 'sec-workspace' }
 ];
+
+// Campaign Analytics is deliberately NOT in VT_NAV and has NO switch (Duet 01MAX68W1V, David's
+// Dec 28 rule: every analytics dashboard is always on and is the first screen after sign-in).
+// Its nav entry is a permanent item at the top of index.html's sec-overview menu and its view id
+// is `vtCampaignAnalytics`; it is never gated on GET /api/v1/voice-text/features.
 
 /**
  * One capability panel. `def` = { key, endpoint, title, blurb, fields: [[dataKey, label]],

@@ -4,10 +4,13 @@
 // verbatim from crates/respondr-voice-text/ui) for the signed-in workspace:
 //   Template library | Campaign builder | Number schedule and split tests | Analytics
 //
-// The five new switches (`campaign_templates`, `campaign_flows`, `campaign_switching`,
-// `split_testing`, `analytics`) are OFF by default, and the routes answer 404 while they are off —
-// the nav entries in voice-text-shared.js only appear when GET /api/v1/voice-text/features says
-// the capability is on for this workspace.
+// The four remaining switches (`campaign_templates`, `campaign_flows`, `campaign_switching`,
+// `split_testing`) are OFF by default, and their routes answer 404 while they are off — the nav
+// entries in voice-text-shared.js only appear when GET /api/v1/voice-text/features says the
+// capability is on for this workspace.
+// ANALYTICS IS NOT ONE OF THEM (Duet 01MAX68W1V, David's Dec 28 rule): it has no switch, is always
+// on, and is the first screen after sign-in — its nav entry is permanent (index.html, sec-overview)
+// and its view id is the landing view.
 //
 // Auth: the crate's makeApi does a same-origin fetch, so the session bearer is passed in as a
 // header (the console's token in sessionStorage, the same one core.js sends on /api/v1 calls).
@@ -65,8 +68,8 @@ const make = (start) => () => {
 };
 
 // One component per switch, so the shell can gate each nav entry on its own capability
-// (campaign_templates, campaign_flows, campaign_switching, split_testing, analytics) and open the
-// matching tab.
+// (campaign_templates, campaign_flows, campaign_switching, split_testing) and open the matching
+// tab. CampaignsAnalytics is NOT switch-gated: always on and the landing screen (see above).
 const Campaigns = make('library');
 const CampaignsBuilder = make('builder');
 const CampaignsSchedule = make('schedule');

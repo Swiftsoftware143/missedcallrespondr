@@ -111,3 +111,38 @@
 .rsp .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .rsp svg .axis text { fill: var(--text-secondary); font-size: 11px; }
 .rsp svg .gridline { stroke: var(--grid); }
+
+/* Agency settings tab (agency-settings.js). Mount inside an element with class "rsp". */
+.rui-agency { color: var(--text-primary); font: 14px/1.45 system-ui, sans-serif; }
+.rui-limits, .rui-muted { color: var(--text-secondary); font-size: 13px; }
+.rui-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); margin: 12px 0; }
+.rui-tabs button { background: none; border: 0; padding: 8px 12px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; }
+.rui-tabs button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+.rui-msg { min-height: 20px; margin: 6px 0; color: var(--good); }
+.rui-bad { color: var(--danger); }
+.rui-ok { color: var(--good); font-weight: 600; }
+.rui-pending { color: #b26a00; }
+.rui-split { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(260px, 380px); gap: 24px; }
+@media (max-width: 760px) { .rui-split { grid-template-columns: 1fr; } }
+.rui-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.rui-field small { color: var(--text-muted); }
+.rui-field input, .rui-row input, .rui-row select { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: var(--text-primary); }
+.rui-color { flex-direction: row; align-items: center; gap: 8px; }
+.rui-color span { min-width: 110px; }
+.rui-color input[type="color"] { width: 40px; height: 32px; padding: 2px; }
+.rui-color input[type="text"] { width: 100px; }
+.rui-btn { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+.rui-btn.rui-ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.rui-link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; }
+.rui-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.rui-card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin: 10px 0; }
+.rui-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.rui-table th, .rui-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+.rui-table th { color: var(--text-secondary); font-weight: 600; }
+.rui-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.rui-table code { font-size: 12px; word-break: break-all; }
+.rui-warn li { color: #b26a00; }
+.rui-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; margin: 8px 0 14px; }
+.rui-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.rui-tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; }
+.rui-tile b { font-size: 22px; }

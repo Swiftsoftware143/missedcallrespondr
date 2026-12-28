@@ -4,7 +4,9 @@ import { h } from '../vendor/preact.js';
 import htm from '../vendor/htm.js';
 const html = htm.bind(h);
 
-const S = { view: 'overview', loading: false, error: null, views: {} };
+// Campaign Analytics is the landing screen after sign-in: every analytics dashboard is always on
+// and opens first (Duet 01MAX68W1V, David's Dec 28 rule).
+const S = { view: 'vtCampaignAnalytics', loading: false, error: null, views: {} };
 
 const viewState = (name, defaults = {}) => { if (!S.views[name]) S.views[name] = Object.assign({}, defaults); return S.views[name]; };
 // PROFILE PICTURE URLS — the server already stamps its own version on the address it hands back
@@ -55,7 +57,7 @@ const API = (() => {
       sessionStorage.removeItem('mc_user');
       sessionStorage.removeItem('mc_impersonation_token');
     } catch (e) { /* storage can be blocked; the in-memory clear above still signs the shell out */ }
-    S.sessionEnded = true; S.view = 'overview'; S.error = null;
+    S.sessionEnded = true; S.view = 'vtCampaignAnalytics'; S.error = null;
     renderApp();
     throw new Error('session ended');
   };

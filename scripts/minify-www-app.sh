@@ -20,7 +20,9 @@ if [ "$#" -gt 0 ]; then
   SOURCES=("$@")
 else
   SOURCES=()
-  while IFS= read -r f; do SOURCES+=("$(basename "$f")"); done < <(ls "$MODDIR"/*.js | grep -v '\.min\.js$')
+  # Top level AND the campaigns/ subdir (the voice+texting crate UI mounts there): a subdir module
+  # is a served module too, so its .min.js twin must be regenerated with it.
+  while IFS= read -r f; do SOURCES+=("${f#"$MODDIR"/}"); done < <(ls "$MODDIR"/*.js "$MODDIR"/campaigns/*.js 2>/dev/null | grep -v '\.min\.js$')
 fi
 
 for name in "${SOURCES[@]}"; do
@@ -34,7 +36,7 @@ for name in "${SOURCES[@]}"; do
   fi
   tmp="$(mktemp)"
   terser "$src" --module -c -m -o "$tmp"
-  sed -E -i "s#(from[[:space:]]*[\"']\./[A-Za-z0-9_.-]+)\.js([\"'])#\1.min.js\2#g; s#(import[[:space:]]*[\"']\./[A-Za-z0-9_.-]+)\.js([\"'])#\1.min.js\2#g" "$tmp"
+  sed -E -i "s#(from[[:space:]]*[\"']\./[A-Za-z0-9_./-]+)\.js([\"'])#\1.min.js\2#g; s#(import[[:space:]]*[\"']\./[A-Za-z0-9_./-]+)\.js([\"'])#\1.min.js\2#g" "$tmp"
   install -m 0644 "$tmp" "$out"
   rm -f "$tmp"
   printf '  min %-24s %6s -> %6s  %s\n' "$name" "$(wc -c <"$src")" "$(wc -c <"$out")" "$(md5sum "$out" | cut -d' ' -f1)"

@@ -468,7 +468,7 @@ const LoginView = () => {
   // so the old `let email = '', pw = ''` blanked BOTH fields on every attempt.
   const f = viewState('login_form', { email: '', pw: '' });
   const submit = async (e) => { e.preventDefault(); S.loading = true; S.error = null; renderApp();
-    try { const r = await API.post('/auth/login', { email: f.email, password: f.pw }); API.setAuth(r.token, r.team_member || r.user || r); S.meLoaded = false; S.sessionEnded = false; f.email = ''; f.pw = ''; S.view = 'overview'; } catch (err) { S.error = err.message; }
+    try { const r = await API.post('/auth/login', { email: f.email, password: f.pw }); API.setAuth(r.token, r.team_member || r.user || r); S.meLoaded = false; S.sessionEnded = false; f.email = ''; f.pw = ''; S.view = 'vtCampaignAnalytics'; } catch (err) { S.error = err.message; }
     S.loading = false; renderApp();
   };
   return html`<div class="flex items-center justify-center min-h-screen w-full">
@@ -705,6 +705,10 @@ const App = () => {
   ];
   const userMenu = [
     { id: 'sec-overview', label: 'Overview (daily)', items: [
+      // Campaign Analytics is ALWAYS ON and is the first screen after sign-in (Duet 01MAX68W1V,
+      // David's Dec 28 rule: every analytics dashboard has no switch and opens first). It is a
+      // permanent menu item and the default view — never gated on GET /voice-text/features.
+      { id: 'vtCampaignAnalytics', label: 'Campaign Analytics', icon: '📈' },
       { id: 'overview', label: 'Overview', icon: '📊' },
       { id: 'calls', label: 'Calls', icon: '📞' },
       { id: 'messages', label: 'Messages', icon: '💬' },
@@ -750,6 +754,8 @@ const App = () => {
   // Voice + texting drop-in modules (kanban t_79a51143): ONE nav entry per capability, added only
   // when GET /voice-text/features says the capability is on for this workspace. Everything ships
   // off, so an account that has switched nothing on sees the shipped menu unchanged.
+  // NOT in VT_NAV: Campaign Analytics — it has no switch and is always on (permanent item at the
+  // top of sec-overview, default view after sign-in; Duet 01MAX68W1V).
   if (S.vtOn === undefined && !S.vtAsked) {
     S.vtAsked = true;
     API.get('/voice-text/features').then(r => { const m = {}; ((r && r.capabilities) || []).forEach(c8 => { if (c8.on) m[c8.key] = true; }); S.vtOn = m; renderApp(); }).catch(() => { S.vtOn = {}; renderApp(); });
