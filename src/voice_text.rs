@@ -157,6 +157,18 @@ pub fn build(service_pool: PgPool, telnyx_key: Option<String>) -> Option<Service
          per tenant too — an enabled = 0 row is the only opt-out); admin routes need RESPONDR_ADMIN_KEY",
         on
     );
+    // THE USE GATE (Duet 01MAY9WHXG): availability and use are two switches. Say at boot which one
+    // is where, so a log alone answers "are the features on, and is anything allowed to run?".
+    if svc.cfg.use_enabled {
+        tracing::warn!(
+            "voice/texting USE gate ON (RESPONDR_USE_ENABLED=1): texts, calls and campaigns may run"
+        );
+    } else {
+        tracing::info!(
+            "voice/texting USE gate OFF (RESPONDR_USE_ENABLED unset/0): every capability above is \
+             available and settable, and nothing runs or sends until it is switched on"
+        );
+    }
     Some(svc)
 }
 
