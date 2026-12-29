@@ -15,6 +15,7 @@
 //   7. Fit to screen works and the console reports no errors.
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -117,7 +118,7 @@ const server = http.createServer((req, res) => {
 const port = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
 console.log(`stub serving served-root bytes on http://127.0.0.1:${port}`);
 
-const dataDir = fs.mkdtempSync('/tmp/mcr-canvas-chromium-');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcr-canvas-chromium-'));
 const chrome = spawn('/usr/bin/chromium', ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--hide-scrollbars', '--remote-debugging-port=0', `--user-data-dir=${dataDir}`, '--window-size=1500,1100', 'about:blank'], { stdio: 'ignore' });
 const devtools = path.join(dataDir, 'DevToolsActivePort');
 for (let i = 0; i < 100 && !fs.existsSync(devtools); i++) await sleep(100);
