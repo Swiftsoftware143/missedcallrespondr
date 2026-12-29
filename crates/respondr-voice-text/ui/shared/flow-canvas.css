@@ -1,0 +1,90 @@
+/* Fleet-shared block-map canvas look: /opt/swift/shared/js/flow-canvas.css
+   Canonical copy; apps keep a byte-identical twin and a parity check. Light theme (white
+   boxes on a cream canvas); set the --fc-* variables on .flow-canvas to theme it. */
+.flow-canvas {
+  --fc-bg: #fbfaf6;
+  --fc-dot: #e7e2d4;
+  --fc-ink: #0f172a;
+  --fc-soft: #64748b;
+  --fc-box: #ffffff;
+  --fc-border: #cbd5e1;
+  --fc-sel: #2563eb;
+  --fc-edge: #64748b;
+  --fc-bad: #dc2626;
+  --fc-warn: #d97706;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--fc-bg);
+  background-image: radial-gradient(var(--fc-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+  border: 1px solid var(--fc-border);
+  border-radius: 12px;
+  height: 560px;
+  min-height: 360px;
+  outline: none;
+}
+.flow-canvas svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+}
+.flow-canvas .fc-empty {
+  fill: var(--fc-soft);
+  font-size: 14px;
+}
+.flow-canvas .fc-box {
+  fill: var(--fc-box);
+  stroke: var(--fc-border);
+  stroke-width: 1.25;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.08));
+}
+.flow-canvas .fc-node { cursor: grab; }
+.flow-canvas .fc-node:active { cursor: grabbing; }
+.flow-canvas .fc-accent { fill: var(--accent, #475569); }
+.flow-canvas .fc-node-sel .fc-box { stroke: var(--fc-sel); stroke-width: 2.25; }
+.flow-canvas .fc-node-bad .fc-box { stroke: var(--fc-bad); stroke-width: 2; }
+.flow-canvas .fc-node-warn .fc-box { stroke: var(--fc-warn); stroke-width: 2; }
+.flow-canvas .fc-title {
+  fill: var(--fc-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.flow-canvas .fc-sub {
+  fill: var(--fc-soft);
+  font-size: 11px;
+  font-style: italic;
+}
+.flow-canvas .fc-line { fill: #334155; font-size: 10.5px; }
+.flow-canvas .fc-badge { fill: var(--tint, #f1f5f9); stroke: var(--accent, #94a3b8); stroke-width: 0.6; }
+.flow-canvas .fc-badge-t { fill: var(--accent, #475569); font-size: 9.5px; font-weight: 600; }
+.flow-canvas .fc-sep { stroke: #e2e8f0; stroke-width: 1; stroke-dasharray: 2 2; }
+.flow-canvas .fc-port { cursor: pointer; }
+.flow-canvas .fc-port-t {
+  fill: #1e40af;
+  font-size: 9.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.flow-canvas .fc-port-dot { fill: #2563eb; }
+.flow-canvas .fc-port-hit { fill: transparent; }
+.flow-canvas .fc-port:hover .fc-port-dot { fill: #1d4ed8; r: 4.4; }
+.flow-canvas .fc-edge {
+  fill: none;
+  stroke: var(--fc-edge);
+  stroke-width: 1.6;
+  opacity: 0.85;
+}
+.flow-canvas .fc-edge-on { stroke: var(--fc-sel); stroke-width: 2.2; opacity: 1; }
+.flow-canvas .fc-ghost { fill: none; stroke: #2563eb; stroke-width: 1.8; stroke-dasharray: 5 4; }
+.flow-canvas .fc-ghost-on { display: inline; }
+.flow-canvas .fc-problem { fill: var(--fc-bad); }
+.flow-canvas .fc-node-warn .fc-problem { fill: var(--fc-warn); }
+.flow-canvas .fc-problem-t { fill: #ffffff; font-size: 10px; font-weight: 700; pointer-events: none; }
+.flow-canvas .fc-tools { fill: #0f172a; opacity: 0.94; }
+.flow-canvas .fc-tool { cursor: pointer; }
+.flow-canvas .fc-tool circle { fill: transparent; }
+.flow-canvas .fc-tool:hover circle { fill: rgba(255, 255, 255, 0.16); }
+.flow-canvas .fc-tool text { fill: #ffffff; font-size: 11px; font-weight: 600; pointer-events: none; }

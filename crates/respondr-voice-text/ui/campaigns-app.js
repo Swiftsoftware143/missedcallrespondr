@@ -267,7 +267,7 @@ function drawInspector(box, node, canvas) {
     h("label", {}, "Name on the canvas"),
     h("input", { value: node.label || "", oninput: (e) => set({ label: e.target.value }) }),
     ...fields,
-    h("button", { style: "margin-top:14px", onclick: () => canvas.removeSelected() }, "Remove this step"),
+    node.type === "start" ? null : h("button", { style: "margin-top:14px", onclick: () => canvas.removeSelected() }, "Remove this step"),
   );
 }
 

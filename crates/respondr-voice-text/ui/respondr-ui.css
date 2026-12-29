@@ -1,6 +1,9 @@
 /* MissedCall Respondr campaign screens: builder, library, schedule, analytics.
    Every color is a variable so the admin's own theme can override it in one place.
    Series colors are the validated default palette (slots 1 to 3) from the dataviz method. */
+/* The campaign builder's canvas is the fleet-shared block-map look (byte-identical copy of
+   /opt/swift/shared/js/flow-canvas.css, checked by scripts/flow-canvas-parity.sh). */
+@import url("./shared/flow-canvas.css");
 .rsp {
   color-scheme: light;
   --surface-0: #f6f7f9;
@@ -146,3 +149,7 @@
 .rui-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .rui-tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; }
 .rui-tile b { font-size: 22px; }
+
+/* Campaign builder canvas: the fleet-shared block-map (./shared/flow-canvas.css) fills the
+   builder's middle column instead of standing as its own 560px panel. */
+.rsp .canvas-wrap.flow-canvas { height: 100%; min-height: 0; border: 0; border-radius: 0; }

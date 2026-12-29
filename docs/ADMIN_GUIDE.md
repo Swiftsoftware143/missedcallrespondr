@@ -713,6 +713,16 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
   `Checks` card lists problems. Step types include `play_recording`, `menu`, `capture_voicemail`,
   `send_sms`, `wait_for_reply`, `offer_times`, `send_booking_link`, `offer_callback`, `notify_owner`,
   `owner_summary`, `close_lead`, `transfer`, `wait`, `split_test`, `schedule`.
+  The canvas itself is the fleet-shared block-map component (`www-app/dashboard/modules/campaigns/shared/flow-canvas.js`
+  + `.css`, a byte-identical copy of `/opt/swift/shared/js/`, the same one Agent Hub's Flows tab uses;
+  `scripts/flow-canvas-parity.sh` fails on drift). `flow-canvas.js` beside it keeps Respondr's own
+  `NODE_TYPES` / `ports(node)` / `quickCheck(flow)` and maps a campaign flow onto that canvas: one box
+  per step (name on the canvas as the title, icon + step type + id as the subtitle, its words and
+  numbers as preview lines, Respondr's group as a badge), a chip per output, one line per edge, and
+  `quickCheck` problems draw the box red with a `!` badge. Click a box to edit it in the inspector,
+  drag it to arrange it, drag a chip onto another box to connect it, `✕` on the selected box or
+  Delete removes it (Start cannot be deleted), click a line and press Delete to remove that line.
+  The console links `modules/campaigns/respondr-ui.css` (which imports the shared `flow-canvas.css`).
 - **Number schedule** (`scheduleScreen`, schedule switching): what runs on the number now (manual switch → first matching
   time slot → default), `Switch now` for 1 hour / 4 hours / a day / until switched back, `Back to the
   schedule`, `Default when no time slot matches`, `Week at a glance` heat grid, `Time slots` with

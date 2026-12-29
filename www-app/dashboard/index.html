@@ -170,6 +170,10 @@ html[data-theme="dark"] .bg-amber-50{background:rgba(245,158,11,.12)}
 .theme-toggle:hover{border-color:var(--accent);transform:translateY(-1px)}
 </style>
 <link rel="stylesheet" href="/dashboard/tw.css">
+<!-- The campaigns screens (voice+texting crate UI: builder, schedule, analytics). Its own file
+     had never been linked here: the campaign screens drew with no stylesheet at all, and the
+     builder's canvas had no height. Scoped to .rsp / .rui-*, so nothing else changes. -->
+<link rel="stylesheet" href="/dashboard/modules/campaigns/respondr-ui.css">
 <style id="wcag-aa-mc-dashboard">
 /* Customer dashboard — WCAG AA contrast, day AND night.
    Measured 2026-11-22 against app.missedcallrespondr.com/dashboard/ in Chromium with axe-core

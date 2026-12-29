@@ -1,16 +1,22 @@
-// MissedCall Respondr campaign builder canvas. Plain ES module, no dependencies.
+// MissedCall Respondr campaign builder: the campaign-flow vocabulary (NODE_TYPES, GROUP_NAMES,
+// ports, quickCheck) plus a thin adapter that DRAWS it with the fleet-shared block-map canvas.
 //
-// Draws the flow the crate stores (src/campaigns/flow.rs): boxes (nodes) with named outputs
-// (ports, the small chips under a box) and lines (edges) from an output to the next box.
-// Drag a box to move it. Drag from an output chip onto another box to connect them. Click a
-// line, or select a box, and press Delete to remove it. Drag a step from the palette onto the
-// canvas to add it. Scroll to zoom, drag the empty canvas to pan.
+// The drawing (boxes, output chips, lines, pan, wheel zoom, drag to arrange, drag an output onto
+// a box to connect, the delete toolbar, problem outlines) lives in ONE component shared with
+// Agent Hub (kanban t_90bc08b0):
+//   ./shared/flow-canvas.js + ./shared/flow-canvas.css   (byte-identical copies)
+//   canonical master: /opt/swift/shared/js/flow-canvas.js   (scripts/flow-canvas-parity.sh)
 //
-// If Agent Hub already has a flow canvas component, keep this module's data format (the
-// crate's Flow JSON) and node look, and swap the drawing for that component so both apps match.
+// This file keeps Respondr's own flow format — the crate's Flow JSON: nodes with `type` plus
+// flattened fields, edges {from, port, to} — and the public surface campaigns-app.js calls:
+//   new FlowCanvas(host, flow, { onSelect(node|null), onChange(flow), available })
+//   setFlow, getFlow, setProblems, node, addNode, updateNode, removeSelected, fit
+// Every edit still ends in onChange(flow), so the builder's dirty flag, quickCheck and the save
+// path work exactly as before.
 
-const NS = "http://www.w3.org/2000/svg";
-const W = 176; // node width
+import { FlowCanvas as BlockCanvas, FLOW_CANVAS_VERSION } from "./shared/flow-canvas.js";
+
+export { FLOW_CANVAS_VERSION };
 
 export const NODE_TYPES = {
   start: { name: "Start", group: "flow", icon: "▶", ports: () => ["next"] },
@@ -33,18 +39,14 @@ export const NODE_TYPES = {
   wait: { name: "Wait", group: "routing", icon: "⏳", ports: () => ["next"], defaults: { minutes: 60 } },
   end: { name: "End", group: "flow", icon: "■", ports: () => [] },
 };
-const GROUP_VAR = { flow: "--node-flow", call: "--node-call", text: "--node-text", booking: "--node-booking", team: "--node-team", routing: "--node-routing" };
 export const GROUP_NAMES = { flow: "Flow", call: "Call", text: "Text", booking: "Booking", team: "Team", routing: "Routing" };
 const OPTIONAL = { hangup: ["next"], close_lead: ["next"] };
 const VOICE = new Set(["play_recording", "menu", "capture_voicemail", "transfer", "receptionist", "hangup"]);
 
-function el(tag, attrs = {}, parent) {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (parent) parent.appendChild(e);
-  return e;
-}
-const css = (name) => getComputedStyle(document.querySelector(".rsp") || document.body).getPropertyValue(name).trim();
+// Respondr step group -> the shared canvas accent group (the canvas owns the palette; the box
+// still carries Respondr's own group name as a badge, and Start / End keep their own colour).
+const CANVAS_GROUP = { flow: "start", call: "photo", text: "question", booking: "agent", team: "reward", routing: "handoff" };
+const BOX_W = 232; // the shared canvas box width, for dropping a palette step under the cursor
 
 export function ports(node) {
   const t = NODE_TYPES[node.type];
@@ -65,158 +67,182 @@ export function quickCheck(flow) {
   return out;
 }
 
+function portLabel(p) {
+  return { next: "Next", timeout: "Timeout", invalid: "Wrong key", yes: "Yes", no: "No", no_match: "No match", otherwise: "Otherwise" }[p] || p.toUpperCase();
+}
+
+/** What the box shows under its name: the step's own words and the numbers that shape it. */
+function previewLines(n) {
+  const out = [];
+  for (const k of ["text", "prompt", "intro", "announce", "reason"]) {
+    const v = n[k];
+    if (typeof v === "string" && v.trim()) out.push(v.trim());
+  }
+  if (n.type === "menu" && (n.digits || []).length) out.push(`Keys: ${n.digits.join(", ")}`);
+  if (n.type === "split_test" && (n.routes || []).length) out.push(n.routes.map((r) => `${r.port} ${r.weight}%`).join(" / "));
+  if (n.type === "schedule" && (n.branches || []).length) out.push(n.branches.map((b) => b.port).join(", "));
+  if (n.type === "wait" && n.minutes) out.push(`Wait ${n.minutes} min`);
+  if (n.type === "wait_for_reply" && n.wait_hours) out.push(`Wait up to ${n.wait_hours} h for a reply`);
+  return out.slice(0, 3);
+}
+
+/** The campaign flow -> the shared canvas's neutral graph ({nodes, edges}). */
+function graphOf(flow) {
+  return {
+    nodes: flow.nodes.map((n) => {
+      const t = NODE_TYPES[n.type] || { name: n.type, group: "flow", icon: "?" };
+      const group = n.type === "end" ? "end" : n.type === "start" ? "start" : CANVAS_GROUP[t.group] || "other";
+      return {
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        title: n.label || t.name,
+        subtitle: `${t.icon} ${t.name} · ${n.id}`,
+        lines: previewLines(n),
+        badges: [GROUP_NAMES[t.group] || t.group],
+        group,
+        ports: ports(n).map((p) => ({ id: p, label: portLabel(p) })),
+        deletable: n.type !== "start",
+      };
+    }),
+    edges: flow.edges.map((e) => ({ from: e.from, port: e.port, to: e.to })),
+  };
+}
+
 export class FlowCanvas {
   /** opts: { onSelect(node|null), onChange(flow), available: {type: bool} } */
   constructor(host, flow, opts = {}) {
     this.host = host;
     this.flow = structuredClone(flow);
     this.opts = opts;
-    this.sel = null; // {kind: 'node'|'edge', id}
+    this.sel = null; // id of the selected step
+    this.selEdge = null; // { from, port, to } of a picked line
+    this.edgeDown = null; // the line under the pointer when a drag started
     this.problems = [];
-    this.view = { x: 0, y: 0, k: 1 };
-    this.svg = el("svg", { tabindex: "0", "aria-label": "Campaign flow" });
-    host.appendChild(this.svg);
-    this.root = el("g", {}, this.svg);
-    this.edgesG = el("g", {}, this.root);
-    this.nodesG = el("g", {}, this.root);
-    this.ghost = el("path", { class: "ghost", d: "" }, this.root);
-    this.bind();
-    this.render();
+    this.canvas = new BlockCanvas(host, graphOf(this.flow), {
+      actions: ["delete"],
+      empty: "No steps yet. Drag one from the palette.",
+      ariaLabel: "Campaign flow",
+      onSelect: (id) => this.pick(id),
+      onMove: (id, x, y) => this.moved(id, x, y),
+      onDelete: (id) => this.deleteStep(id),
+      onConnect: (from, port, to) => this.connect(from, port, to),
+    });
+    // A line can still be picked and removed with Delete, the way the builder always allowed.
+    // The shared canvas re-draws on pointerup (and forgets which path was clicked), so the line
+    // under the pointer is remembered on pointerdown and settled after the canvas has finished:
+    // this window listener is registered AFTER the canvas's own, so it runs last.
+    this.canvas.svg.addEventListener(
+      "pointerdown",
+      (ev) => {
+        const path = ev.target && ev.target.closest ? ev.target.closest(".fc-edge") : null;
+        this.edgeDown = path ? { from: path.dataset.from, port: path.dataset.port, to: path.dataset.to } : null;
+      },
+      true,
+    );
+    window.addEventListener("pointerup", function onUp() {
+      // A canvas the builder has thrown away (switched tab, switched campaign) drops its listener here.
+      if (!this.canvas.svg.isConnected) {
+        window.removeEventListener("pointerup", onUp);
+        return;
+      }
+      this.selEdge = this.edgeDown || null;
+      this.edgeDown = null;
+      if (this.selEdge) this.markEdge();
+    }.bind(this));
+    this.canvas.svg.addEventListener("keydown", (ev) => this.onKey(ev));
+    host.addEventListener("dragover", (ev) => ev.preventDefault());
+    host.addEventListener("drop", (ev) => this.onDrop(ev));
   }
+
+  // ---------- public API (campaigns-app.js) ----------
 
   setFlow(flow) {
     this.flow = structuredClone(flow);
     this.sel = null;
-    this.render();
+    this.selEdge = null;
+    this.sync();
+    this.canvas.select(null);
   }
   getFlow() {
     return structuredClone(this.flow);
   }
   setProblems(p) {
     this.problems = p || [];
-    this.render();
+    this.canvas.setProblems(this.problems);
+    this.markEdge();
   }
-  changed() {
-    this.render();
-    this.opts.onChange && this.opts.onChange(this.getFlow());
-  }
-
   node(id) {
     return this.flow.nodes.find((n) => n.id === id);
   }
-  portPos(n, i, count) {
-    const span = Math.min(W, count * 54);
-    const start = n.x + (W - span) / 2;
-    return { x: start + span * ((i + 0.5) / Math.max(count, 1)), y: n.y + 94 };
+  fit() {
+    this.canvas.fit();
   }
-  inPos(n) {
-    return { x: n.x + W / 2, y: n.y + 4 };
+  changed() {
+    this.sync();
+    this.opts.onChange && this.opts.onChange(this.getFlow());
+  }
+  sync() {
+    this.canvas.setGraph(graphOf(this.flow));
+    this.markEdge();
   }
 
-  render() {
-    this.root.setAttribute("transform", `translate(${this.view.x},${this.view.y}) scale(${this.view.k})`);
-    this.edgesG.replaceChildren();
-    this.nodesG.replaceChildren();
-    const bad = new Set(this.problems.filter((p) => p.error && p.node).map((p) => p.node));
-    for (const e of this.flow.edges) {
-      const a = this.node(e.from), b = this.node(e.to);
-      if (!a || !b) continue;
-      const ps = ports(a);
-      const p = this.portPos(a, Math.max(0, ps.indexOf(e.port)), ps.length);
-      const q = this.inPos(b);
-      const dy = Math.max(40, Math.abs(q.y - p.y) / 2);
-      const d = `M${p.x},${p.y + 8} C${p.x},${p.y + 8 + dy} ${q.x},${q.y - dy} ${q.x},${q.y}`;
-      const hit = el("path", { class: "edge-hit", d }, this.edgesG);
-      const line = el("path", { class: "edge" + (this.sel?.kind === "edge" && this.sel.id === edgeId(e) ? " sel" : ""), d }, this.edgesG);
-      const pick = (ev) => {
-        ev.stopPropagation();
-        this.sel = { kind: "edge", id: edgeId(e) };
-        this.opts.onSelect && this.opts.onSelect(null);
-        this.render();
-      };
-      hit.addEventListener("pointerdown", pick);
-      line.addEventListener("pointerdown", pick);
-      const t = el("title", {}, line);
-      t.textContent = `${a.label || a.type} (${e.port}) to ${b.label || b.type}. Click, then press Delete to remove.`;
-    }
-    for (const n of this.flow.nodes) {
-      const t = NODE_TYPES[n.type] || { name: n.type, group: "flow", icon: "?" };
-      const color = css(GROUP_VAR[t.group]) || "#257de0";
-      const g = el("g", { class: "node" + (this.sel?.kind === "node" && this.sel.id === n.id ? " sel" : "") + (bad.has(n.id) ? " bad" : ""), transform: `translate(${n.x},${n.y})`, "data-id": n.id }, this.nodesG);
-      el("circle", { class: "ring", cx: W / 2, cy: 26, r: 23, fill: color, stroke: "#fff", "stroke-width": 3 }, g);
-      const ic = el("text", { x: W / 2, y: 32, "text-anchor": "middle", "font-size": 18, fill: "#fff" }, g);
-      ic.textContent = t.icon;
-      el("rect", { x: 4, y: 54, width: W - 8, height: 22, rx: 11, fill: css("--node-text") || "#257de0", opacity: 0.95 }, g);
-      const lb = el("text", { class: "node-label", x: W / 2, y: 69, "text-anchor": "middle" }, g);
-      lb.textContent = clip(n.label || t.name, 26);
-      const ps = ports(n);
-      ps.forEach((p, i) => {
-        const pos = this.portPos(n, i, ps.length);
-        const pg = el("g", { class: "port-g", "data-port": p, transform: `translate(${pos.x - n.x},${pos.y - n.y})` }, g);
-        const label = portLabel(p);
-        const w = Math.max(26, label.length * 6.4 + 10);
-        el("rect", { class: "port", x: -w / 2, y: -8, width: w, height: 16, rx: 4 }, pg);
-        const pt = el("text", { class: "port-label", x: 0, y: 4, "text-anchor": "middle" }, pg);
-        pt.textContent = label;
-        pg.style.cursor = "crosshair";
-        pg.addEventListener("pointerdown", (ev) => this.startConnect(ev, n, p));
-      });
-      g.addEventListener("pointerdown", (ev) => this.startDrag(ev, n));
-      const tt = el("title", {}, g);
-      tt.textContent = (this.problems.filter((p) => p.node === n.id).map((p) => p.message).join("\n")) || `${t.name}. Drag to move.`;
+  // ---------- callbacks from the shared canvas ----------
+
+  pick(id) {
+    this.sel = id && this.node(id) ? id : null;
+    this.selEdge = null;
+    this.opts.onSelect && this.opts.onSelect(this.sel ? this.node(this.sel) : null);
+  }
+  moved(id, x, y) {
+    const n = this.node(id);
+    if (!n) return;
+    n.x = x;
+    n.y = y;
+    this.changed();
+  }
+  deleteStep(id) {
+    const n = this.node(id);
+    if (!n || n.type === "start") return;
+    this.flow.nodes = this.flow.nodes.filter((x) => x.id !== id);
+    this.flow.edges = this.flow.edges.filter((e) => e.from !== id && e.to !== id);
+    if (this.sel === id) this.sel = null;
+    this.selEdge = null;
+    this.sync();
+    this.canvas.select(null);
+    this.opts.onSelect && this.opts.onSelect(null);
+    this.opts.onChange && this.opts.onChange(this.getFlow());
+  }
+  connect(from, port, to) {
+    const target = this.node(to);
+    if (!target || to === from || target.type === "start") return;
+    this.flow.edges = this.flow.edges.filter((e) => !(e.from === from && e.port === port));
+    this.flow.edges.push({ from, port, to });
+    this.changed();
+  }
+  disconnect(from, port) {
+    this.flow.edges = this.flow.edges.filter((e) => !(e.from === from && e.port === port));
+    this.selEdge = null;
+    this.changed();
+  }
+
+  // ---------- picking a line ----------
+
+  markEdge() {
+    const e = this.selEdge;
+    if (!e) return;
+    for (const p of this.canvas.svg.querySelectorAll(".fc-edge")) {
+      if (p.dataset.from === e.from && p.dataset.port === e.port && p.dataset.to === e.to) p.classList.add("fc-edge-on");
     }
   }
-
-  toLocal(ev) {
-    const r = this.svg.getBoundingClientRect();
-    return { x: (ev.clientX - r.left - this.view.x) / this.view.k, y: (ev.clientY - r.top - this.view.y) / this.view.k };
+  onKey(ev) {
+    if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+    if (!this.selEdge || this.sel) return;
+    ev.preventDefault();
+    this.disconnect(this.selEdge.from, this.selEdge.port);
   }
 
-  startDrag(ev, n) {
-    if (ev.target.closest(".port-g")) return;
-    ev.stopPropagation();
-    this.sel = { kind: "node", id: n.id };
-    this.opts.onSelect && this.opts.onSelect(n);
-    const p0 = this.toLocal(ev), x0 = n.x, y0 = n.y;
-    const move = (e) => {
-      const p = this.toLocal(e);
-      n.x = Math.round((x0 + p.x - p0.x) / 10) * 10;
-      n.y = Math.round((y0 + p.y - p0.y) / 10) * 10;
-      this.render();
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      this.changed();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    this.render();
-  }
-
-  startConnect(ev, n, port) {
-    ev.stopPropagation();
-    const ps = ports(n);
-    const from = this.portPos(n, ps.indexOf(port), ps.length);
-    const move = (e) => {
-      const p = this.toLocal(e);
-      this.ghost.setAttribute("d", `M${from.x},${from.y + 8} L${p.x},${p.y}`);
-    };
-    const up = (e) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      this.ghost.setAttribute("d", "");
-      const target = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".node");
-      const to = target?.getAttribute("data-id");
-      if (to && to !== n.id && this.node(to)?.type !== "start") {
-        this.flow.edges = this.flow.edges.filter((x) => !(x.from === n.id && x.port === port));
-        this.flow.edges.push({ from: n.id, port, to });
-        this.changed();
-      }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
+  // ---------- palette and inspector edits ----------
 
   addNode(type, x, y) {
     const t = NODE_TYPES[type];
@@ -227,9 +253,12 @@ export class FlowCanvas {
     while (this.node(`${type}_${i}`)) i++;
     const n = { id: `${type}_${i}`, type, label: t.name, x: Math.round(x / 10) * 10, y: Math.round(y / 10) * 10, ...structuredClone(t.defaults || {}) };
     this.flow.nodes.push(n);
-    this.sel = { kind: "node", id: n.id };
+    this.sel = n.id;
+    this.selEdge = null;
+    this.sync();
+    this.canvas.select(n.id);
     this.opts.onSelect && this.opts.onSelect(n);
-    this.changed();
+    this.opts.onChange && this.opts.onChange(this.getFlow());
   }
 
   updateNode(id, patch) {
@@ -244,84 +273,30 @@ export class FlowCanvas {
   }
 
   removeSelected() {
-    if (!this.sel) return;
-    if (this.sel.kind === "node") {
-      const id = this.sel.id;
-      this.flow.nodes = this.flow.nodes.filter((n) => n.id !== id);
-      this.flow.edges = this.flow.edges.filter((e) => e.from !== id && e.to !== id);
-      this.opts.onSelect && this.opts.onSelect(null);
-    } else {
-      this.flow.edges = this.flow.edges.filter((e) => edgeId(e) !== this.sel.id);
+    if (this.selEdge) {
+      this.disconnect(this.selEdge.from, this.selEdge.port);
+      return;
     }
+    if (!this.sel) return;
+    const n = this.node(this.sel);
+    if (!n || n.type === "start") return;
+    this.flow.nodes = this.flow.nodes.filter((x) => x.id !== this.sel);
+    this.flow.edges = this.flow.edges.filter((e) => e.from !== this.sel && e.to !== this.sel);
     this.sel = null;
-    this.changed();
+    this.selEdge = null;
+    this.sync();
+    this.canvas.select(null);
+    this.opts.onSelect && this.opts.onSelect(null);
+    this.opts.onChange && this.opts.onChange(this.getFlow());
   }
 
-  fit() {
-    if (!this.flow.nodes.length) return;
-    const r = this.svg.getBoundingClientRect();
-    const xs = this.flow.nodes.map((n) => n.x), ys = this.flow.nodes.map((n) => n.y);
-    const minX = Math.min(...xs) - 30, maxX = Math.max(...xs) + W + 30, minY = Math.min(...ys) - 30, maxY = Math.max(...ys) + 130;
-    const k = Math.min(1.2, r.width / (maxX - minX), r.height / (maxY - minY));
-    this.view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 10 - minY * k };
-    this.render();
+  onDrop(ev) {
+    ev.preventDefault();
+    const type = ev.dataTransfer.getData("text/respondr-node");
+    if (!type) return;
+    const p = this.canvas.toCanvas(ev);
+    this.addNode(type, p.x - BOX_W / 2, p.y - 26);
   }
-
-  bind() {
-    this.svg.addEventListener("pointerdown", (ev) => {
-      if (ev.target !== this.svg && ev.target !== this.root) return;
-      this.sel = null;
-      this.opts.onSelect && this.opts.onSelect(null);
-      this.render();
-      const x0 = ev.clientX, y0 = ev.clientY, v0 = { ...this.view };
-      const move = (e) => {
-        this.view.x = v0.x + e.clientX - x0;
-        this.view.y = v0.y + e.clientY - y0;
-        this.render();
-      };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-    });
-    this.svg.addEventListener("wheel", (ev) => {
-      ev.preventDefault();
-      const r = this.svg.getBoundingClientRect();
-      const mx = ev.clientX - r.left, my = ev.clientY - r.top;
-      const k = Math.min(2, Math.max(0.3, this.view.k * (ev.deltaY < 0 ? 1.1 : 0.9)));
-      this.view.x = mx - ((mx - this.view.x) * k) / this.view.k;
-      this.view.y = my - ((my - this.view.y) * k) / this.view.k;
-      this.view.k = k;
-      this.render();
-    }, { passive: false });
-    this.svg.addEventListener("keydown", (ev) => {
-      if ((ev.key === "Delete" || ev.key === "Backspace") && this.sel) {
-        ev.preventDefault();
-        this.removeSelected();
-      }
-    });
-    this.host.addEventListener("dragover", (ev) => ev.preventDefault());
-    this.host.addEventListener("drop", (ev) => {
-      ev.preventDefault();
-      const type = ev.dataTransfer.getData("text/respondr-node");
-      if (type) {
-        const p = this.toLocal(ev);
-        this.addNode(type, p.x - W / 2, p.y - 26);
-      }
-    });
-  }
-}
-
-function edgeId(e) {
-  return `${e.from}|${e.port}|${e.to}`;
-}
-function clip(s, n) {
-  return s.length > n ? s.slice(0, n - 1) + "…" : s;
-}
-function portLabel(p) {
-  return { next: "Next", timeout: "Timeout", invalid: "Wrong key", yes: "Yes", no: "No", no_match: "No match", otherwise: "Otherwise" }[p] || p.toUpperCase();
 }
 
 // ---- Flow JSON from the crate uses {"type": ..., fields...} flattened into each node, which is

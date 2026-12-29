@@ -20,9 +20,10 @@ if [ "$#" -gt 0 ]; then
   SOURCES=("$@")
 else
   SOURCES=()
-  # Top level AND the campaigns/ subdir (the voice+texting crate UI mounts there): a subdir module
-  # is a served module too, so its .min.js twin must be regenerated with it.
-  while IFS= read -r f; do SOURCES+=("${f#"$MODDIR"/}"); done < <(ls "$MODDIR"/*.js "$MODDIR"/campaigns/*.js 2>/dev/null | grep -v '\.min\.js$')
+  # Top level, the campaigns/ subdir (the voice+texting crate UI mounts there) AND its shared/
+  # subdir (the fleet-shared flow-canvas module): a subdir module is a served module too, so its
+  # .min.js twin must be regenerated with it.
+  while IFS= read -r f; do SOURCES+=("${f#"$MODDIR"/}"); done < <(ls "$MODDIR"/*.js "$MODDIR"/campaigns/*.js "$MODDIR"/campaigns/shared/*.js 2>/dev/null | grep -v '\.min\.js$')
 fi
 
 for name in "${SOURCES[@]}"; do

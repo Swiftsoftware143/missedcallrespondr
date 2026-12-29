@@ -159,9 +159,13 @@ callback 2, voicemail drop 2, lookup 1). The caps there (50-credit text-back buf
 ### App screens (`ui/`)
 
 Plain ES modules, no build step, no dependencies: `respondr-ui.css`, `flow-canvas.js`
-(builder canvas), `campaigns-app.js` (client screens + admin menu), `analytics.js`
-(dashboard). `ui/preview.html` runs them all with sample data and no network: open it from a
-local web server (`python3 -m http.server` in the crate folder, then `/ui/preview.html`).
+(builder canvas: Respondr's `NODE_TYPES` / `ports(node)` / `quickCheck(flow)` over the
+fleet-shared block-map in `shared/flow-canvas.js` + `shared/flow-canvas.css` — byte-identical
+copies of `/opt/swift/shared/js/`, the same component Agent Hub's Flows tab uses;
+`scripts/flow-canvas-parity.sh` in the app repo fails on drift), `campaigns-app.js` (client
+screens + admin menu), `analytics.js` (dashboard). `ui/preview.html` runs them all with sample
+data and no network: open it from a local web server (`python3 -m http.server` in the crate
+folder, then `/ui/preview.html`).
 
 - Client app: `mountCampaigns(el, makeApi("", tenantId), { tenantId, number })`. Tabs:
   Template library, Campaign builder, Number schedule and split tests, Analytics.
