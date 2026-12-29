@@ -671,6 +671,23 @@ pub(crate) async fn send_rule_sms(
         );
     }
 
+    // MESSAGE CAP (kanban t_21811405): a response rule's text after a missed call is the business
+    // starting the conversation — a marketing text. Report it to the workspace's CoreSwift message
+    // cap best-effort (spawned, 5 s cap, failures logged, never blocks or fails this send).
+    if matches!(outcome.status, "sent" | "queued" | "delivered") {
+        crate::message_cap_report::spawn_report(
+            state.pool.clone(),
+            tenant_id,
+            to.to_string(),
+            Some(now),
+            serde_json::json!({
+                "via": "response_rule",
+                "message_id": id,
+                "rule_name": rule_name,
+            }),
+        );
+    }
+
     Ok(id)
 }
 

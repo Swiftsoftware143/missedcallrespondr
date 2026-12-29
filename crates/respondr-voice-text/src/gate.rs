@@ -344,6 +344,29 @@ impl<'a> Messenger<'a> {
         if kind == SendKind::TextBack {
             self.svc.store.mark_texted(&tenant.id, to, now).await?;
         }
+        // MESSAGE CAP (kanban t_21811405): the business started this text (a text-back after a
+        // missed call, or an unprompted campaign text) — report it so the person's CoreSwift
+        // message cap counts it too. A reply inside a conversation and a page to the owner are
+        // not marketing and are never reported. Best-effort: the text already went.
+        if matches!(kind, SendKind::TextBack | SendKind::Unprompted) {
+            if let Err(e) = self
+                .svc
+                .coreswift
+                .report_marketing_text(
+                    &tenant.id,
+                    to,
+                    Some(now),
+                    json!({"via": "campaign", "kind": kind.as_str()}),
+                )
+                .await
+            {
+                tracing::warn!(
+                    tenant = %tenant.id,
+                    error = %e,
+                    "message-cap report failed; the text was still sent"
+                );
+            }
+        }
         Ok(Sent::Sent(id))
     }
 }

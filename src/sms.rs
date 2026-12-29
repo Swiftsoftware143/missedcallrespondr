@@ -1142,6 +1142,33 @@ async fn deliver_now(
     )
     .await?;
 
+    // MESSAGE CAP (kanban t_21811405): a text MissedCall Respondr itself sent counts toward this
+    // person's CoreSwift message cap, so the next automated text to them is held there. Reported
+    // best-effort AFTER the send (spawned, 5 s cap, failures logged, never blocks the send).
+    // Another app's text through this gateway (`source_app` "coreswift", a sibling) already counts
+    // where it was written and is NOT reported here.
+    if matches!(outcome.status, "sent" | "queued" | "delivered")
+        && crate::message_cap_report::gateway_text_counts(
+            req.source_app.as_deref(),
+            req.template_key.as_deref(),
+        )
+    {
+        crate::message_cap_report::spawn_report(
+            pool.clone(),
+            tenant_id,
+            normalized.to_string(),
+            Some(chrono::Utc::now()),
+            serde_json::json!({
+                "via": "sms_gateway",
+                "message_id": message_id,
+                "source_app": req.source_app,
+                "template_key": req.template_key,
+                "sequence_id": req.sequence_id,
+                "node_id": req.node_id,
+            }),
+        );
+    }
+
     // The first message has now been sent: every later text to this person drops the footer.
     if prepared.footer_added {
         let _ = sqlx::query(

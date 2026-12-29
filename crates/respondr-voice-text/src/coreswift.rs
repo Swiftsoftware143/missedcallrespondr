@@ -36,6 +36,20 @@ pub trait CoreSwiftApi: Send + Sync {
     async fn upsert_lead(&self, lead: &crate::types::QualifiedLead) -> anyhow::Result<String>;
     /// Saves a message taken by the receptionist (shows on the contact's timeline).
     async fn add_note(&self, tenant_id: &str, phone: &str, note: &str) -> anyhow::Result<()>;
+    /// Reports a marketing text this app just sent to the person's CoreSwift message cap
+    /// (`POST /api/v1/message-cap/report`), so the next automated text to them is held there
+    /// (kanban t_21811405). Best-effort: a failure is logged and never stops the text.
+    /// Default: nothing — an implementation that never touches CoreSwift counts nothing.
+    async fn report_marketing_text(
+        &self,
+        tenant_id: &str,
+        phone: &str,
+        sent_at: Option<DateTime<Utc>>,
+        detail: Value,
+    ) -> anyhow::Result<()> {
+        let _ = (tenant_id, phone, sent_at, detail);
+        Ok(())
+    }
 }
 
 #[cfg(feature = "http-clients")]

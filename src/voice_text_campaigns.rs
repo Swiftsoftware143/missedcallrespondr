@@ -738,6 +738,34 @@ impl CoreSwiftApi for AppCoreSwift {
             .await;
         Ok(())
     }
+
+    /// MESSAGE CAP (kanban t_21811405): the crate's Messenger sent a marketing text
+    /// (`TextBack` / `Unprompted`) through this workspace's own Telnyx route; report it to the
+    /// workspace's CoreSwift connection so the person's cap counts it too. Best-effort — a
+    /// failure is logged, never returned to stop the campaign.
+    async fn report_marketing_text(
+        &self,
+        tenant_id: &str,
+        phone: &str,
+        sent_at: Option<DateTime<Utc>>,
+        detail: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        let tid: Uuid =
+            Uuid::parse_str(tenant_id).map_err(|_| anyhow::anyhow!("tenant id is not a uuid"))?;
+        let result = crate::db::tenant_scope(
+            tid,
+            crate::message_cap_report::report_sent_text(&self.pool, tid, phone, sent_at, detail),
+        )
+        .await;
+        if let Err(reason) = result {
+            tracing::warn!(
+                %tid,
+                error = %reason,
+                "message-cap report failed; the text was still sent"
+            );
+        }
+        Ok(())
+    }
 }
 
 // ── build / spawn / mount ───────────────────────────────────────────────────────────────────────

@@ -39,6 +39,7 @@ mod login_lockout;
 mod login_throttle;
 mod mcp_door;
 mod mcp_voice_text;
+mod message_cap_report;
 mod models;
 // Attribution for a workspace a test harness mints through the public signup
 // (`X-Swift-Harness`, kanban t_4a744754) — see `probe_harness`.
