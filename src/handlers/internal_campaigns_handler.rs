@@ -137,6 +137,133 @@ async fn respondr_number_for(state: &AppState, tenant_id: Uuid) -> Result<String
     Ok(number.unwrap_or_default())
 }
 
+/// The voice-text campaign builder store (`respondr_campaigns`): one JSONB row per campaign,
+/// columns id + tenant_id + data. Only LIVE campaigns ("sendable now") are returned. `type` is the
+/// template it was built from (missed-call-text-back, inbound-text, call-menu-voicemail-or-text,
+/// voice-receptionist, …), else derived from the flow trigger; `keyword` only when the campaign
+/// carries one; `summary` from `summary`, else "<n> texts over <d> days" from the flow's SMS sends
+/// and waits.
+fn voice_text_type(data: &Value) -> String {
+    if let Some(t) = data
+        .get("template_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return t.to_string();
+    }
+    let trig = data
+        .get("flow")
+        .and_then(|f| f.get("trigger"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    match trig {
+        "inbound_text" => "inbound-text",
+        "missed_call" => "missed-call-text-back",
+        "inbound_call" => "call-menu-voicemail-or-text",
+        "script" => "script",
+        _ => "",
+    }
+    .to_string()
+}
+
+fn voice_text_summary(data: &Value) -> String {
+    if let Some(s) = data
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return s.to_string();
+    }
+    let Some(nodes) = data
+        .get("flow")
+        .and_then(|f| f.get("nodes"))
+        .and_then(Value::as_array)
+    else {
+        return String::new();
+    };
+    let mut texts = 0u64;
+    let mut wait_minutes = 0u64;
+    for n in nodes {
+        let Some(kind) = n.get("kind") else { continue };
+        match kind.get("type").and_then(Value::as_str) {
+            Some("send_sms") => texts += 1,
+            Some("wait") => {
+                wait_minutes += kind.get("minutes").and_then(Value::as_u64).unwrap_or(0);
+            }
+            Some("wait_for_reply") => {
+                wait_minutes += kind.get("wait_hours").and_then(Value::as_u64).unwrap_or(0) * 60;
+            }
+            _ => {}
+        }
+    }
+    let plural = |n: u64, word: &str| format!("{} {}{}", n, word, if n == 1 { "" } else { "s" });
+    if texts == 0 {
+        return String::new();
+    }
+    if wait_minutes == 0 {
+        return plural(texts, "text");
+    }
+    let days = wait_minutes.div_ceil(1440).max(1);
+    format!("{} over {}", plural(texts, "text"), plural(days, "day"))
+}
+
+fn voice_text_keyword(data: &Value) -> Value {
+    for path in [Some("keyword"), Some("vars.keyword")] {
+        if let Some(k) = path
+            .and_then(|p| {
+                p.split('.')
+                    .try_fold(data, |v, key| v.get(key))
+                    .and_then(Value::as_str)
+            })
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return json!(k);
+        }
+    }
+    Value::Null
+}
+
+async fn voice_text_campaigns(state: &AppState, tenant_id: Uuid) -> Result<Vec<Value>, AppError> {
+    let rows = sqlx::query(
+        "SELECT id, data FROM respondr_campaigns WHERE tenant_id = $1::text ORDER BY id",
+    )
+    .bind(tenant_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let mut out = Vec::new();
+    for row in rows {
+        let row_id: String = row.try_get("id").unwrap_or_default();
+        let data: Value = row.try_get("data").unwrap_or_else(|_| json!({}));
+        let status = data.get("status").and_then(Value::as_str).unwrap_or("");
+        if status != "live" {
+            continue;
+        }
+        let id = data
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or(row_id);
+        let name = data
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        out.push(json!({
+            "id": id,
+            "name": name,
+            "summary": voice_text_summary(&data),
+            "keyword": voice_text_keyword(&data),
+            "type": voice_text_type(&data),
+        }));
+    }
+    Ok(out)
+}
+
 async fn build_response(state: &AppState, email: &str) -> Result<Json<Value>, AppError> {
     let Some(tenant_id) = tenant_for_email(state, email).await? else {
         return Ok(Json(json!({ "connected": false })));
@@ -144,6 +271,7 @@ async fn build_response(state: &AppState, email: &str) -> Result<Json<Value>, Ap
 
     let respondr_number = respondr_number_for(state, tenant_id).await?;
 
+    // Store 1: SMS-broadcast campaigns (`campaigns`) — type = kind (manual / drip / blast).
     let rows = sqlx::query(
         "SELECT id, name, kind, metadata FROM campaigns \
          WHERE tenant_id = $1 AND is_active = true AND status = 'active' \
@@ -159,14 +287,18 @@ async fn build_response(state: &AppState, email: &str) -> Result<Json<Value>, Ap
         let name: String = row.try_get("name").unwrap_or_default();
         let kind: String = row.try_get("kind").unwrap_or_default();
         let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+        let keyword = derive_keyword(&metadata);
         campaigns.push(json!({
             "id": id.to_string(),
             "name": name,
             "summary": derive_summary(&metadata),
-            "keyword": derive_keyword(&metadata),
+            "keyword": if keyword.is_empty() { Value::Null } else { json!(keyword) },
             "type": kind,
         }));
     }
+
+    // Store 2: voice-text campaign builder (`respondr_campaigns`) — live campaigns only.
+    campaigns.extend(voice_text_campaigns(state, tenant_id).await?);
 
     Ok(Json(json!({
         "connected": true,
