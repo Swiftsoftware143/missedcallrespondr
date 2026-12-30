@@ -275,6 +275,12 @@ pub const INTERNAL_ROUTES: &[&str] = &[
     "/api/v1/internal/portfolio-companies",
     "/api/v1/internal/portfolio-sync",
     "/api/v1/internal/provision-free-account",
+    // Cross-app campaign list for FunnelSwift's mobile app (2026-12-30): the shared x-internal-key
+    // is the credential, workspace resolved from the owner's email. Two spellings answer the same
+    // handler — GET (per the FunnelSwift side's contract) and the POST twin FunnelSwift already
+    // calls; both are key-only and read-only.
+    "/api/v1/internal/campaigns",
+    "/api/v1/internal/respondr-campaigns",
 ];
 
 /// Is this path inside the API surface this boundary decides?
@@ -667,11 +673,11 @@ mod tests {
         // 21 -> 22 on 2026-12-15 (kanban t_229ffb56): `/api/v1/public/legal/:doc_key`, the
         // per-account Legal Library's anonymous read — the pop-up at the point of use.
         assert_eq!(super::PUBLIC_ROUTES.len(), 22, "PUBLIC_ROUTES size");
-        assert_eq!(super::INTERNAL_ROUTES.len(), 3, "INTERNAL_ROUTES size");
-        // The 25 anonymous mounts: 22 deliberate + 3 key receivers.
+        assert_eq!(super::INTERNAL_ROUTES.len(), 5, "INTERNAL_ROUTES size");
+        // The 27 anonymous mounts: 22 deliberate + 5 key receivers.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            25
+            27
         );
         // 135 entries / 135 distinct paths (the "sign out every other device" door
         // `POST /api/v1/auth/logout-all` joined on 2026-11-01 — a PROTECTED mount beside
@@ -801,11 +807,11 @@ mod tests {
         // `/api/v1/admin/credit-pricing`, `/credit-pricing/simulate`, `/credit-pricing/tenants/:id`,
         // `/add-ons`, `/add-ons/:id` and `/add-ons/:id/assign`, six PROTECTED `/api/v1/admin/*`
         // mounts, so both anonymous lists are untouched.
-        assert_eq!(lits.len(), 191, "mounted .route entries");
+        assert_eq!(lits.len(), 193, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 191, "distinct mounted paths");
+        assert_eq!(uniq.len(), 193, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

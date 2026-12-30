@@ -30,6 +30,7 @@ pub mod follow_up_handler;
 pub mod import_logs_handler;
 pub mod integration_handler;
 pub mod integration_target_handler;
+pub mod internal_campaigns_handler;
 pub mod leads_handler;
 /// Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56): store the account's
 /// legal text once, inherit it in every campaign, per-campaign override, shared page per doc kind.

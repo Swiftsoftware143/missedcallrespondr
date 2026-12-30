@@ -144,6 +144,18 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/internal/provision-free-account",
             post(crate::handlers::provision_handler::provision_free_account),
         )
+        // Cross-app campaign list for FunnelSwift's mobile app. Anonymous router + x-internal-key
+        // at the boundary (named in `crate::auth::route_policy::INTERNAL_ROUTES`), and the handler
+        // checks the key again (fail closed on an empty configured one). The workspace is resolved
+        // from the owner's email — the store identity the tag→free-account door already uses.
+        .route(
+            "/api/v1/internal/campaigns",
+            get(crate::handlers::internal_campaigns_handler::list_campaigns_internal),
+        )
+        .route(
+            "/api/v1/internal/respondr-campaigns",
+            post(crate::handlers::internal_campaigns_handler::respondr_campaigns_internal),
+        )
         // AFFILIATE PROVISIONING RECEIVER (kanban t_c5bfbb0a). `POST /api/internal/provision` —
         // deliberately OUTSIDE the `/api/v1` tree, so the one credential boundary never sees it:
         // this door's credential is the HMAC over `timestamp.body` in `X-Signature`, verified in the
