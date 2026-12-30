@@ -186,7 +186,9 @@ fn voice_text_summary(data: &Value) -> String {
     let mut texts = 0u64;
     let mut wait_minutes = 0u64;
     for n in nodes {
-        let Some(kind) = n.get("kind") else { continue };
+        // Node has `#[serde(flatten)] kind`, so the tag sits on the node itself ("type": "send_sms");
+        // accept a nested "kind" too in case a row was written nested.
+        let kind = n.get("kind").unwrap_or(n);
         match kind.get("type").and_then(Value::as_str) {
             Some("send_sms") => texts += 1,
             Some("wait") => {
