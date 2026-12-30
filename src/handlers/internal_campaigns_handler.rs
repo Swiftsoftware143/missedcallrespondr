@@ -309,6 +309,168 @@ async fn build_response(state: &AppState, email: &str) -> Result<Json<Value>, Ap
     })))
 }
 
+// ── Finished message text for one lead + campaign ──────────────────────────────────────────────
+// `POST /api/v1/internal/respondr-campaigns/message` — what FunnelSwift's
+// `POST /api/v1/campaigns/{id}/message` calls for a MissedCall Respondr campaign. Returns the
+// words only; sends nothing. The text is the campaign's own: the voice-text flow's first SMS step,
+// or the SMS campaign's metadata message/keyword line.
+
+fn fill_placeholders(text: &str, first_name: &str, business: &str) -> String {
+    let mut out = text.to_string();
+    for (key, val) in [
+        ("business", business),
+        ("caller_first_name", first_name),
+        ("owner_name", ""),
+        ("service", ""),
+        ("booking_link", ""),
+        ("hours", ""),
+        ("website", ""),
+    ] {
+        out = out.replace(&format!("{{{key}}}"), val);
+    }
+    // tidy the gaps an emptied placeholder leaves behind
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn first_sms_text(data: &Value) -> Option<String> {
+    let nodes = data
+        .get("flow")
+        .and_then(|f| f.get("nodes"))
+        .and_then(Value::as_array)?;
+    for n in nodes {
+        let kind = n.get("kind").unwrap_or(n);
+        if kind.get("type").and_then(Value::as_str) == Some("send_sms") {
+            if let Some(t) = kind.get("text").and_then(Value::as_str) {
+                if !t.trim().is_empty() {
+                    return Some(t.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn tenant_name(state: &AppState, tenant_id: Uuid) -> String {
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM tenants WHERE id = $1 LIMIT 1")
+        .bind(tenant_id)
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten();
+    name.unwrap_or_default()
+}
+
+async fn message_from_sms_campaign(
+    state: &AppState,
+    tenant_id: Uuid,
+    metadata: &Value,
+    first: &str,
+    business: &str,
+) -> Option<String> {
+    for key in ["message", "message_template", "text", "body"] {
+        if let Some(t) = metadata
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(fill_placeholders(t, first, business));
+        }
+    }
+    let keyword = derive_keyword(metadata);
+    if !keyword.is_empty() {
+        let number = respondr_number_for(state, tenant_id)
+            .await
+            .unwrap_or_default();
+        if !number.is_empty() {
+            return Some(format!(
+                "Hi {first}, text {keyword} to {number} to get started."
+            ));
+        }
+        return Some(format!("Hi {first}, text {keyword} to get started."));
+    }
+    None
+}
+
+/// `POST /api/v1/internal/respondr-campaigns/message`
+/// body `{ "source_tenant_id": "...", "email": "...", "campaign_id": "...", "lead_name": "..." }`
+/// → 200 `{ "message": "Hi Maya, ...", "campaign_id": "...", "type": "..." }`.
+pub async fn respondr_campaign_message_internal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    check_internal_key(&state, &headers)?;
+
+    let email = body.get("email").and_then(Value::as_str).unwrap_or("");
+    let Some(tenant_id) = tenant_for_email(&state, email).await? else {
+        return Err(AppError::NotFound("Campaign not found".into()));
+    };
+    let campaign_id = body
+        .get("campaign_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::BadRequest("campaign_id is required".into()))?;
+    let lead_name = body
+        .get("lead_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("there");
+    let first = lead_name.split_whitespace().next().unwrap_or(lead_name);
+    let business = tenant_name(&state, tenant_id).await;
+
+    // 1. SMS-broadcast store (`campaigns`)
+    if let Ok(cid) = Uuid::parse_str(campaign_id) {
+        if let Some(row) = sqlx::query(
+            "SELECT kind, metadata FROM campaigns WHERE id = $1 AND tenant_id = $2 LIMIT 1",
+        )
+        .bind(cid)
+        .bind(tenant_id)
+        .fetch_optional(&state.pool)
+        .await?
+        {
+            let kind: String = row.try_get("kind").unwrap_or_default();
+            let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+            if let Some(msg) =
+                message_from_sms_campaign(&state, tenant_id, &metadata, first, &business).await
+            {
+                return Ok(Json(json!({
+                    "message": msg,
+                    "campaign_id": campaign_id,
+                    "type": kind,
+                })));
+            }
+        }
+    }
+
+    // 2. Voice-text campaign builder store (`respondr_campaigns`)
+    if let Some(row) = sqlx::query(
+        "SELECT data FROM respondr_campaigns WHERE id = $1 AND tenant_id = $2::text LIMIT 1",
+    )
+    .bind(campaign_id)
+    .bind(tenant_id)
+    .fetch_optional(&state.pool)
+    .await?
+    {
+        let data: Value = row.try_get("data").unwrap_or_else(|_| json!({}));
+        let ctype = voice_text_type(&data);
+        if let Some(text) = first_sms_text(&data) {
+            return Ok(Json(json!({
+                "message": fill_placeholders(&text, first, &business),
+                "campaign_id": campaign_id,
+                "type": ctype,
+            })));
+        }
+        return Err(AppError::NotFound(
+            "This campaign has no text step yet".into(),
+        ));
+    }
+
+    Err(AppError::NotFound("Campaign not found".into()))
+}
+
 /// `GET /api/v1/internal/campaigns?email=<owner email>[&source_tenant_id=<funnelswift tenant>]`
 pub async fn list_campaigns_internal(
     State(state): State<AppState>,

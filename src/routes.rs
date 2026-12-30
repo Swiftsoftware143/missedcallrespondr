@@ -156,6 +156,10 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/internal/respondr-campaigns",
             post(crate::handlers::internal_campaigns_handler::respondr_campaigns_internal),
         )
+        .route(
+            "/api/v1/internal/respondr-campaigns/message",
+            post(crate::handlers::internal_campaigns_handler::respondr_campaign_message_internal),
+        )
         // AFFILIATE PROVISIONING RECEIVER (kanban t_c5bfbb0a). `POST /api/internal/provision` —
         // deliberately OUTSIDE the `/api/v1` tree, so the one credential boundary never sees it:
         // this door's credential is the HMAC over `timestamp.body` in `X-Signature`, verified in the

@@ -281,6 +281,7 @@ pub const INTERNAL_ROUTES: &[&str] = &[
     // calls; both are key-only and read-only.
     "/api/v1/internal/campaigns",
     "/api/v1/internal/respondr-campaigns",
+    "/api/v1/internal/respondr-campaigns/message",
 ];
 
 /// Is this path inside the API surface this boundary decides?
@@ -673,11 +674,11 @@ mod tests {
         // 21 -> 22 on 2026-12-15 (kanban t_229ffb56): `/api/v1/public/legal/:doc_key`, the
         // per-account Legal Library's anonymous read — the pop-up at the point of use.
         assert_eq!(super::PUBLIC_ROUTES.len(), 22, "PUBLIC_ROUTES size");
-        assert_eq!(super::INTERNAL_ROUTES.len(), 5, "INTERNAL_ROUTES size");
-        // The 27 anonymous mounts: 22 deliberate + 5 key receivers.
+        assert_eq!(super::INTERNAL_ROUTES.len(), 6, "INTERNAL_ROUTES size");
+        // The 28 anonymous mounts: 22 deliberate + 6 key receivers.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            27
+            28
         );
         // 135 entries / 135 distinct paths (the "sign out every other device" door
         // `POST /api/v1/auth/logout-all` joined on 2026-11-01 — a PROTECTED mount beside
@@ -807,11 +808,11 @@ mod tests {
         // `/api/v1/admin/credit-pricing`, `/credit-pricing/simulate`, `/credit-pricing/tenants/:id`,
         // `/add-ons`, `/add-ons/:id` and `/add-ons/:id/assign`, six PROTECTED `/api/v1/admin/*`
         // mounts, so both anonymous lists are untouched.
-        assert_eq!(lits.len(), 193, "mounted .route entries");
+        assert_eq!(lits.len(), 194, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 193, "distinct mounted paths");
+        assert_eq!(uniq.len(), 194, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.
