@@ -99,6 +99,7 @@ impl Fb {
     fn flow(self, trigger: Trigger) -> Flow {
         Flow {
             trigger,
+            trigger_keywords: vec![],
             nodes: self.nodes,
             edges: self.edges,
         }

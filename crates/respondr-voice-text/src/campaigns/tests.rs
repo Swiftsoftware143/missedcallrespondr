@@ -1073,3 +1073,41 @@ async fn calendar_merge_fields_fall_back_when_the_calendar_is_down() {
     );
     assert!(!t[0].contains('{'), "no raw merge token in the text: {t:?}");
 }
+
+#[tokio::test]
+async fn inbound_text_keyword_filter_controls_the_start() {
+    let c = ckit().await;
+    let mut camp = c.live("inbound-text").await;
+    camp.flow.trigger_keywords = vec!["GUIDE".into(), "price list".into()];
+    c.cs.store.save_campaign(&camp).await.unwrap();
+    c.default_to(&camp).await;
+
+    // A first text that is not a keyword does not start the campaign.
+    c.text("hello there").await;
+    assert!(
+        c.cs.store.active_run("t1", CALLER).await.unwrap().is_none(),
+        "non-matching text must not start the campaign"
+    );
+    assert_eq!(c.count(kinds::REPLIED).await, 0);
+    assert!(
+        !c.texts().iter().any(|t| t.contains("Thanks for texting")),
+        "no campaign text on a non-match: {:?}",
+        c.texts()
+    );
+
+    // A matching first text (case and punctuation ignored) starts the campaign.
+    assert_eq!(c.text("  guide! ").await, Handled::Yes);
+    assert!(
+        c.cs.store.active_run("t1", CALLER).await.unwrap().is_some(),
+        "matching keyword starts a run"
+    );
+    let t = c.texts();
+    assert!(t.last().unwrap().contains("Thanks for texting"), "{t:?}");
+    assert_eq!(c.count(kinds::REPLIED).await, 1);
+
+    // STOP still goes to consent first, never the keyword path: it opts the caller out and
+    // ends the run the keyword started.
+    assert_eq!(c.text("STOP").await, Handled::Yes);
+    assert_eq!(c.count(kinds::OPTED_OUT).await, 1);
+    assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
+}

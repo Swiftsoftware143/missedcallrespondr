@@ -289,7 +289,9 @@ pub async fn on_inbound_sms(
     if flows_on && !kill_on(cs, &t.id).await? && cs.store.active_run(&t.id, &from).await?.is_none()
     {
         if let Some(pick) = schedule::pick(cs, &t, &to, &from).await? {
-            if pick.campaign.flow.trigger == Trigger::InboundText {
+            if pick.campaign.flow.trigger == Trigger::InboundText
+                && pick.campaign.flow.keyword_match(text)
+            {
                 let mut run =
                     runner::start(cs, &t, pick, &from, Trigger::InboundText, None).await?;
                 runner::spend(

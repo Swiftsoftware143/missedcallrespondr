@@ -1401,6 +1401,25 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
       to keep it, and <strong>Go live</strong> (or <strong>Pause</strong>) to start or stop it. The
       <strong>Checks</strong> card under the canvas lists anything to fix.</li>
   </ol>
+  <p>
+    <strong>Keyword filter (inbound-text campaigns).</strong> When a campaign starts because
+    someone texts the number first, <strong>Starts on these keywords</strong> above the canvas
+    limits which first texts start it. Type a word or phrase and press <strong>Add keyword</strong>
+    (comma-separate several); each chip can be removed. A first text starts the campaign only when
+    the whole message matches one of them &mdash; capitals, spacing and punctuation are ignored, so
+    <code>guide</code> matches "GUIDE!" but not "guide me please". Leave the list empty and any
+    first text starts the campaign, as before. STOP, START and HELP always go to consent and can
+    never be keywords, and a text that does not match gets the normal reply instead of the campaign.
+  </p>
+  <p>
+    <strong>Placeholder defaults.</strong> The <strong>Placeholder defaults</strong> card on the
+    same screen sets this campaign's own values for the words in curly brackets in its texts
+    &mdash; <code>{business}</code>, <code>{owner_name}</code>, <code>{service}</code>,
+    <code>{booking_link}</code>, <code>{caller_first_name}</code>, <code>{hours}</code>,
+    <code>{website}</code>, <code>{next_open_date}</code> and <code>{next_open_time}</code>. Leave
+    a box empty to use the value from your account details. Press <strong>Save</strong> to keep
+    the keywords, the defaults and the copy together.
+  </p>
   <h3>Number schedule and split tests</h3>
   <ol>
     <li>The top card says what is running on the number right now: a manual switch, the first time

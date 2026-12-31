@@ -340,9 +340,18 @@ pub struct Edge {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Flow {
     pub trigger: Trigger,
+    /// Inbound-text campaigns only: a first text starts this campaign only when the whole
+    /// message matches one of these words or phrases (case-insensitive, punctuation trimmed).
+    /// Empty = any first text starts it. STOP / START / HELP always go to consent first.
+    #[serde(default)]
+    pub trigger_keywords: Vec<String>,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
 }
+
+/// Most keywords one campaign may filter on, and the longest a single keyword may be.
+pub const MAX_KEYWORDS: usize = 20;
+pub const MAX_KEYWORD_LEN: usize = 40;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Problem {
@@ -367,6 +376,19 @@ pub const PLACEHOLDERS: &[&str] = &[
 ];
 
 impl Flow {
+    /// Does an inbound text match this campaign's keyword filter? Empty list = any text matches
+    /// (today's behaviour). One keyword = the whole message, case-insensitive, punctuation
+    /// trimmed (`crate::features::keyword`) must equal it.
+    pub fn keyword_match(&self, text: &str) -> bool {
+        if self.trigger_keywords.is_empty() {
+            return true;
+        }
+        let w = crate::features::keyword(text);
+        self.trigger_keywords
+            .iter()
+            .any(|k| crate::features::keyword(k) == w)
+    }
+
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
     }
@@ -429,6 +451,52 @@ pub fn validate(flow: &Flow) -> Vec<Problem> {
     }
     if flow.trigger == Trigger::Script {
         return out; // scripts don't run as flows
+    }
+
+    // Keyword filter: inbound-text campaigns only, whole-message match.
+    if !flow.trigger_keywords.is_empty() {
+        if flow.trigger != Trigger::InboundText {
+            err(
+                &mut out,
+                None,
+                "a keyword filter is only for campaigns that start when someone texts first".into(),
+            );
+        }
+        if flow.trigger_keywords.len() > MAX_KEYWORDS {
+            err(
+                &mut out,
+                None,
+                format!("a keyword filter can have at most {MAX_KEYWORDS} keywords"),
+            );
+        }
+        let consent = [
+            crate::features::consent::STOP_WORDS,
+            crate::features::consent::START_WORDS,
+            crate::features::consent::HELP_WORDS,
+        ];
+        let mut seen = HashSet::new();
+        for k in &flow.trigger_keywords {
+            let w = crate::features::keyword(k);
+            if w.is_empty() {
+                err(&mut out, None, "a keyword is empty".into());
+            } else if w.chars().count() > MAX_KEYWORD_LEN {
+                err(
+                    &mut out,
+                    None,
+                    format!(
+                        "\"{k}\" is too long: keep keywords to {MAX_KEYWORD_LEN} characters or fewer"
+                    ),
+                );
+            } else if consent.iter().any(|l| l.contains(&w.as_str())) {
+                err(
+                    &mut out,
+                    None,
+                    format!("{k} is a STOP/START/HELP word and always goes to consent, so it can't be a campaign keyword"),
+                );
+            } else if !seen.insert(w.clone()) {
+                err(&mut out, None, format!("keyword {k} is listed twice"));
+            }
+        }
     }
 
     // Edges
@@ -866,6 +934,7 @@ pub(crate) mod tests {
     fn catches_broken_flows() {
         let f = Flow {
             trigger: Trigger::MissedCall,
+            trigger_keywords: vec![],
             nodes: vec![
                 n("s", NodeKind::Start),
                 n(
@@ -915,6 +984,7 @@ pub(crate) mod tests {
     fn voice_after_hangup_is_an_error() {
         let f = Flow {
             trigger: Trigger::InboundCall,
+            trigger_keywords: vec![],
             nodes: vec![
                 n("s", NodeKind::Start),
                 n("h", NodeKind::Hangup),
@@ -936,6 +1006,50 @@ pub(crate) mod tests {
         assert!(validate(&f)
             .iter()
             .any(|p| p.error && p.message.contains("after the call has ended")));
+    }
+
+    #[test]
+    fn keyword_filter_validates_and_matches() {
+        let base = |trigger: Trigger, kws: Vec<&str>| Flow {
+            trigger,
+            trigger_keywords: kws.into_iter().map(String::from).collect(),
+            nodes: vec![n("s", NodeKind::Start), n("x", NodeKind::End)],
+            edges: vec![e("s", "next", "x")],
+        };
+        let errs = |f: &Flow| -> Vec<String> {
+            validate(f)
+                .into_iter()
+                .filter(|p| p.error)
+                .map(|p| p.message)
+                .collect()
+        };
+        let ok = base(Trigger::InboundText, vec!["guide", "Price List"]);
+        assert!(errs(&ok).is_empty(), "{:?}", errs(&ok));
+        assert!(ok.keyword_match("GUIDE"));
+        assert!(ok.keyword_match("  price   list! "));
+        assert!(!ok.keyword_match("guide me please"));
+        assert!(!ok.keyword_match("hi"));
+        // Empty list = any first text starts the campaign (today's behaviour).
+        assert!(base(Trigger::InboundText, vec![]).keyword_match("anything at all"));
+        // Consent words are refused, as are long, empty, duplicate and misplaced keywords.
+        let consent = errs(&base(Trigger::InboundText, vec!["stop"]));
+        assert!(
+            consent.iter().any(|m| m.contains("STOP/START/HELP")),
+            "{consent:?}"
+        );
+        let long = "x".repeat(MAX_KEYWORD_LEN + 1);
+        assert!(errs(&base(Trigger::InboundText, vec![&long]))
+            .iter()
+            .any(|m| m.contains("too long")));
+        assert!(errs(&base(Trigger::InboundText, vec!["  "]))
+            .iter()
+            .any(|m| m.contains("empty")));
+        assert!(errs(&base(Trigger::InboundText, vec!["guide", "Guide"]))
+            .iter()
+            .any(|m| m.contains("listed twice")));
+        assert!(errs(&base(Trigger::MissedCall, vec!["guide"]))
+            .iter()
+            .any(|m| m.contains("texts first")));
     }
 
     #[test]

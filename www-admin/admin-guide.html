@@ -928,6 +928,25 @@ html[data-theme="dark"] code{color:#fda4af}
       to keep it, and <strong>Go live</strong> (or <strong>Pause</strong>) to start or stop it. The
       <strong>Checks</strong> card below the canvas lists anything still to fix.</li>
   </ol>
+  <p>
+    <strong>Keyword filter (inbound-text campaigns).</strong> A campaign that starts because someone
+    texts the number first has a <strong>Starts on these keywords</strong> chip list above the
+    canvas. A first text starts the campaign only when the whole message matches one of the
+    keywords (capitals, spacing and punctuation ignored: <code>guide</code> matches "GUIDE!" but
+    not "guide me please"). Leave the list empty and any first text starts the campaign. STOP,
+    START and HELP always go to consent first and are refused as keywords; a non-matching text
+    gets the normal reply. Saved with the rest of the campaign.
+  </p>
+  <p>
+    <strong>Placeholder defaults.</strong> The <strong>Placeholder defaults</strong> card on the
+    same screen gives the workspace its own values for this campaign's
+    <code>{business}</code>, <code>{owner_name}</code>, <code>{service}</code>,
+    <code>{booking_link}</code>, <code>{caller_first_name}</code>, <code>{hours}</code>,
+    <code>{website}</code>, <code>{next_open_date}</code> and <code>{next_open_time}</code>
+    placeholders — no API call needed. Empty boxes fall back to the account's details. Master
+    templates stay admin-only: a workspace can change its own campaign's copy, keywords and
+    defaults, never a master template.
+  </p>
   <h3>Number schedule and split tests</h3>
   <ol>
     <li>The top card says what is running on the number now &mdash; a manual switch, the first time

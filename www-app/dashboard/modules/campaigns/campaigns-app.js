@@ -184,16 +184,76 @@ async function builderScreen(page, api, campaignId, go) {
   }
   const save = async () => {
     try {
-      const r = await api.saveCampaign(campaign.id, { flow: canvas.getFlow(), name: nameInput.value });
+      const r = await api.saveCampaign(campaign.id, { flow: canvas.getFlow(), name: nameInput.value, vars: saveVars() });
       dirty = false;
       status.textContent = "Saved";
       showProblems(r.problems);
+      if (r.campaign) campaign.vars = r.campaign.vars || {};
     } catch (e) {
       status.textContent = "Not saved";
       showProblems(e.problems.length ? e.problems : [{ message: e.message, error: true }]);
     }
   };
   const nameInput = h("input", { value: campaign.name, style: "max-width:320px;font-weight:600", oninput: () => { dirty = true; status.textContent = "Unsaved changes"; } });
+  // Placeholder defaults for THIS campaign ({business}, {service}, {booking_link} ...). Empty =
+  // the account's own value from Workspace & Brand / knowledge.
+  const VAR_FIELDS = [
+    ["business", "Business name"], ["owner_name", "Owner name"], ["service", "Main service"],
+    ["booking_link", "Booking link"], ["caller_first_name", "Caller first name"], ["hours", "Hours"],
+    ["website", "Website"], ["next_open_date", "Next open date"], ["next_open_time", "Next open time"],
+  ];
+  const vars = { ...(campaign.vars || {}) };
+  const saveVars = () => {
+    const out = {};
+    for (const [k] of VAR_FIELDS) {
+      const v = (vars[k] || "").trim();
+      if (v) out[k] = v;
+    }
+    return out;
+  };
+  const defaultsBlock = h("div", { id: "vt-placeholder-defaults" },
+    h("strong", {}, "Placeholder defaults"),
+    h("p", { class: "small muted" }, "These fill the words in curly brackets in this campaign's texts. Leave one empty to use the account's own value."),
+    h("div", { class: "grid", style: "grid-template-columns:repeat(3,minmax(180px,1fr))" },
+      ...VAR_FIELDS.map(([k, label]) => h("div", {},
+        h("label", {}, `${label} {${k}}`),
+        h("input", { value: vars[k] || "", oninput: (e) => { vars[k] = e.target.value; dirty = true; status.textContent = "Unsaved changes"; } })))));
+  // Keyword filter (inbound-text campaigns only): the whole first message must match one of
+  // these. Empty = any first text starts the campaign.
+  let keywordsBlock = null;
+  if (campaign.flow.trigger === "inbound_text") {
+    let keywords = [...(campaign.flow.trigger_keywords || [])];
+    const kwWrap = h("div", { class: "row", id: "vt-keyword-chips", style: "flex-wrap:wrap;gap:6px" });
+    const applyKeywords = () => {
+      const f = canvas.getFlow();
+      f.trigger_keywords = keywords;
+      canvas.setFlow(f);
+      drawInspector(inspector, null, canvas);
+      dirty = true;
+      status.textContent = "Unsaved changes";
+    };
+    const addKeywords = (raw) => {
+      let added = false;
+      for (const part of String(raw).split(",")) {
+        const k = part.trim();
+        if (k && !keywords.some((x) => x.toLowerCase() === k.toLowerCase())) { keywords.push(k); added = true; }
+      }
+      if (added) { drawKeywords(); applyKeywords(); }
+    };
+    const kwInput = h("input", { placeholder: "Add a keyword (for example GUIDE)", style: "max-width:220px", onkeydown: (e) => { if (e.key === "Enter") { addKeywords(e.target.value); e.target.value = ""; } } });
+    const drawKeywords = () => {
+      kwWrap.replaceChildren(
+        ...keywords.map((k, i) => h("span", { class: "chip" }, k, " ", h("button", { title: "Remove keyword", style: "margin-left:4px;padding:0 5px", onclick: () => { keywords.splice(i, 1); drawKeywords(); applyKeywords(); } }, "×"))),
+        kwInput,
+        h("button", { onclick: () => { addKeywords(kwInput.value); kwInput.value = ""; } }, "Add keyword"),
+      );
+    };
+    drawKeywords();
+    keywordsBlock = h("div", { id: "vt-keyword-filter", style: "margin-bottom:12px" },
+      h("strong", {}, "Starts on these keywords"),
+      h("p", { class: "small muted" }, "A first text starts this campaign only when the whole message matches one of these words or phrases (capitals and punctuation are ignored). Leave the list empty to start on any first text. STOP, START and HELP always go to consent first."),
+      kwWrap);
+  }
   const pick = h("select", { style: "max-width:260px", onchange: (e) => go("builder", e.target.value) }, ...campaigns.map((c) => h("option", { value: c.id, selected: c.id === campaign.id }, `${c.name} (${c.status})`)));
   page.replaceChildren(
     h("div", { class: "row", style: "margin-bottom:10px" }, pick, nameInput, status,
@@ -206,6 +266,7 @@ async function builderScreen(page, api, campaignId, go) {
         try { const c = await api.setStatus(campaign.id, campaign.status === "live" ? "paused" : "live"); campaign.status = c.status; status.textContent = c.status === "live" ? "Live" : "Paused"; }
         catch (e) { showProblems(e.problems.length ? e.problems : [{ message: e.message, error: true }]); }
       } }, campaign.status === "live" ? "Pause" : "Go live")),
+    h("div", { class: "card", style: "margin-bottom:10px" }, keywordsBlock, defaultsBlock),
     h("div", { class: "builder" }, palette, wrap, inspector),
     h("div", { class: "card", style: "margin-top:10px" }, h("strong", {}, "Checks"), probBox),
   );
@@ -217,7 +278,7 @@ async function builderScreen(page, api, campaignId, go) {
 
 function drawInspector(box, node, canvas) {
   if (!node) {
-    box.replaceChildren(h("h3", {}, "Campaign flow"), h("p", { class: "small muted" }, "Select a step to edit it. Drag from an output chip under a step onto another step to connect them. Select a line or step and press Delete to remove it."), h("p", { class: "small muted" }, "Texts can use {business}, {owner_name}, {service}, {booking_link}, {caller_first_name}."));
+    box.replaceChildren(h("h3", {}, "Campaign flow"), h("p", { class: "small muted" }, "Select a step to edit it. Drag from an output chip under a step onto another step to connect them. Select a line or step and press Delete to remove it."), h("p", { class: "small muted" }, "Texts can use {business}, {owner_name}, {service}, {booking_link}, {caller_first_name}, {hours}, {website}, {next_open_date}, {next_open_time}. Change their values in Placeholder defaults above."));
     return;
   }
   const t = NODE_TYPES[node.type];

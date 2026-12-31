@@ -366,12 +366,9 @@ async fn staff(cs: &CampaignServices, tenant: &Tenant, run: &Run, msg: &str) -> 
 /// step uses). Left unset — so the neutral wording is used — when the calendar is unreachable or
 /// not synced, because a time is never promised off an unverified calendar.
 async fn fill_calendar_vars(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, text: &str) {
-    let needs = placeholders_in(text)
-        .into_iter()
-        .any(|p| {
-            matches!(p.as_str(), "next_open_date" | "next_open_time")
-                && !run.vars.contains_key(&p)
-        });
+    let needs = placeholders_in(text).into_iter().any(|p| {
+        matches!(p.as_str(), "next_open_date" | "next_open_time") && !run.vars.contains_key(&p)
+    });
     if !needs {
         return;
     }

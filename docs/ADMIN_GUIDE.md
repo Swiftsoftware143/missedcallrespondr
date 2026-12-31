@@ -728,6 +728,20 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
   drag it to arrange it, drag a chip onto another box to connect it, `✕` on the selected box or
   Delete removes it (Start cannot be deleted), click a line and press Delete to remove that line.
   The console links `modules/campaigns/respondr-ui.css` (which imports the shared `flow-canvas.css`).
+- **Keyword filter (inbound-text campaigns):** `Flow.trigger_keywords: Vec<String>` (serde default
+  empty; `flow.keyword_match(text)` in `campaigns/flow.rs`) — an inbound-text campaign starts only
+  when the whole first message matches one of the keywords, the same normalisation as
+  `features::keyword` (lowercase, punctuation trimmed, spaces collapsed). Empty list = any first
+  text starts it (unchanged). STOP / START / HELP go to consent first (`consent::handle_keywords`
+  runs before the pick) and are refused as keywords; validation also refuses empty, over 40
+  characters, duplicates, more than 20, and keywords on any trigger other than `inbound_text`.
+  Builder UI: the `Starts on these keywords` chip list above the canvas (`#vt-keyword-chips`, add
+  by Enter / `Add keyword`, comma-separated, `×` removes) is shown for inbound-text campaigns only.
+- **Placeholder defaults editor:** the `Placeholder defaults` card (`#vt-placeholder-defaults`) in
+  the builder edits `campaign.vars` on screen — one box per `flow::PLACEHOLDERS` entry (blank =
+  account value). `Save` sends `{ flow, name, vars }` to `PUT .../campaigns/{id}`; only non-empty
+  boxes are sent, so a blank never overrides the account's own knowledge. Master templates stay
+  admin-only (`/respondr/admin/campaign-templates` still answers 401 to a workspace token).
 - **Number schedule** (`scheduleScreen`, schedule switching): what runs on the number now (manual switch → first matching
   time slot → default), `Switch now` for 1 hour / 4 hours / a day / until switched back, `Back to the
   schedule`, `Default when no time slot matches`, `Week at a glance` heat grid, `Time slots` with
