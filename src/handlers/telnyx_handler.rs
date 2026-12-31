@@ -762,6 +762,14 @@ pub async fn webhook(
     // parse verdict out of this route.
     let payload: Value = serde_json::from_slice(&body)
         .map_err(|e| AppError::BadRequest(format!("Invalid JSON body: {e}")))?;
+    // Spam Shield (2026-12-30): after the Ed25519 signature check, before any existing voice logic.
+    // `None` = carry on exactly as today (the switch is off, or this call is not the shield's).
+    if let Some(status) = crate::spam_shield::gate(&payload).await {
+        if status.is_success() {
+            telnyx_signature::replay_guard().ack(&delivery.signature, now, tolerance);
+        }
+        return Ok(status.into_response());
+    }
     let response = process_webhook_event(&state, &payload).await?;
     // Only now — with the effect landed, because any `?` above returned early — is the delivery
     // remembered, so a delivery whose first attempt failed on the database stays retryable.

@@ -1320,6 +1320,7 @@ dependencies = [
  "rand 0.8.7",
  "regex",
  "reqwest",
+ "respondr-spam-shield",
  "respondr-voice-text",
  "ring",
  "rust_decimal",
@@ -1939,6 +1940,25 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "webpki-roots",
+]
+
+[[package]]
+name = "respondr-spam-shield"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

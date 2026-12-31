@@ -1310,6 +1310,10 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/integration/schema",
             get(crate::integration_schema::integration_schema),
         )
+        // Spam Shield owner screens (2026-12-30): its own Router, merged INSIDE protected_routes
+        // so it sits behind auth_middleware. Its `.route(` literals live in the crate, so the
+        // route-census counts in route_policy.rs do not move.
+        .merge(crate::spam_shield::routes::<AppState>())
         // Body-read deadline INNERMOST: `route_layer` applies to the routes in THIS router and never
         // to its fallback, so the first one applied is the layer CLOSEST to the handler, and
         // `auth_middleware` — applied next — stays OUTSIDE it. That ordering is the contract, and it

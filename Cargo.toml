@@ -49,6 +49,9 @@ mcp-door = { git = "https://github.com/Swiftsoftware143/mcp-door", rev = "795033
 # reqwest 0.12, adapted to this app's versions). OFF unless `RESPONDR_VOICE_TEXT=1` — see
 # src/voice_text.rs. The sqlite store is crate-local (tests) and stays off here.
 respondr-voice-text = { path = "crates/respondr-voice-text", default-features = false, features = ["http-clients", "postgres-store"] }
+# Spam Shield add-on (2026-12-30): call screening for missed-call lines. Ships OFF —
+# SPAM_SHIELD_ENABLED=false plus the app-wide use gate and a per-tenant release/mode.
+respondr-spam-shield = { path = "crates/respondr-spam-shield" }
 
 [dev-dependencies]
 # Tests only: `ServiceExt::oneshot` drives a real Router through the middleware stack so the

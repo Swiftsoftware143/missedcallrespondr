@@ -57,6 +57,7 @@ mod secret_box;
 mod security;
 mod sms;
 mod sms_wallet;
+mod spam_shield;
 mod state;
 mod use_gate;
 mod validation;
@@ -404,6 +405,10 @@ async fn main() -> anyhow::Result<()> {
     // PATH C (kanban t_e57bb1c3): settles a ring-first call whose webhook never arrived, so a caller
     // can never be left parked on a silent line past the ring window.
     crate::handlers::call_routing::spawn_sweeper(app_state.clone());
+
+    // Spam Shield add-on (2026-12-30): call screening. Ships OFF — init is a no-op unless
+    // SPAM_SHIELD_ENABLED=true AND RESPONDR_USE_ENABLED=true, and never fails the boot.
+    crate::spam_shield::init(&app_state);
 
     let app = crate::voice_text::mount(
         routes::create_router(app_state.clone(), mcp_door),
