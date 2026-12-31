@@ -95,18 +95,32 @@ impl Host for AppHost {
         }))
     }
 
-    /// Contract for the CoreSwift side (new internal door, same x-internal-key pattern):
-    ///   POST {url}  {"tenant_id":"...","phone":"+17275550100"}  ->  {"known":true}
+    /// Contract for the CoreSwift side (POST /api/v1/internal/contact-lookup, 2026-12-31):
+    ///   header x-internal-key (fleet INTERNAL_SYNC_KEY)
+    ///   body   {"workspace_key":"<CoreSwift issued key>","phone":"+172****0100"}  -> {"known":true|false}
+    /// CoreSwift's answer: identity is the workspace_key — the CoreSwift key this account already
+    /// stores in `provider_keys` (provider='coreswift') to push leads to /api/external/contacts
+    /// (`coreswift_external::resolve_conn` decrypts it); the workspace is whatever that key belongs
+    /// to. A tenant_id would have to be a CoreSwift workspace uuid (ours is not), so we send the key.
     /// Until the URL is configured, only the Spam Shield allowlist counts as "known".
     async fn is_contact(&self, tenant_id: &str, number: &str) -> Result<bool> {
         let Some(url) = &self.contact_lookup_url else {
             return Ok(false);
         };
+        let tenant = Uuid::parse_str(tenant_id).context("contact lookup: tenant id")?;
+        let key = crate::db::scoped(None, async move {
+            crate::handlers::coreswift_external::resolve_conn(&self.pool, tenant).await
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("contact lookup: coreswift connection: {e}"))?;
+        let Some(conn) = key else {
+            return Ok(false); // no CoreSwift link for this workspace -> not a known contact
+        };
         let v: serde_json::Value = self
             .http
             .post(url)
             .header("x-internal-key", &self.internal_key)
-            .json(&serde_json::json!({ "tenant_id": tenant_id, "phone": number }))
+            .json(&serde_json::json!({ "workspace_key": conn.api_key, "phone": number }))
             .send()
             .await?
             .error_for_status()?
