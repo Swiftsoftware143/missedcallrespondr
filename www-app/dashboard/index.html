@@ -310,7 +310,8 @@ html[data-theme="dark"] #close-account-arm{color:#fca5a5!important}
    path or the hash, so it tells the widget which screen is open via window.inlineGuidePage(viewId)
    on every render (see renderApp below). */
 window.appGuidePages = {
-  overview:     { title: "Overview", desc: "Your response numbers at a glance \u2014 calls received, messages sent, and what still needs a reply.", actions: ["Scan today's calls", "Use the sidebar to move between screens"] },
+  "spam-shield": { title: "Spam Shield", desc: "Screens calls before they ring you. Off to start with: Off keeps calls as they are, Watch only notes what it would have done, On lets the assistant answer new callers first while known callers ring straight through.", actions: ["Pick Off, Watch or On, and how careful to be", "Type a greeting and the words that mean urgent or a customer", "Add numbers to always let through or block", "Open Calls to mark Spam or Real, and Report to see the month"] },
+  overview:     { title: "Overview", desc: "Your response numbers at a glance — calls received, messages sent, and what still needs a reply.", actions: ["Scan today's calls", "Use the sidebar to move between screens"] },
   calls:        { title: "Calls", desc: "Every call that reached your numbers, with the caller and what happened to it.", actions: ["See which calls were missed", "Open a call to review it"] },
   phoneNumbers: { title: "Phone Numbers", desc: "The numbers connected to this account. A call to any of these is handled by your response rules.", actions: ["Add a number", "Check the status of each number"] },
   rules:        { title: "Response Rules", desc: "What happens when a call is missed \u2014 for example an automatic text back. Each rule decides the action taken.", actions: ["Create a rule", "Choose which calls it applies to"] },
@@ -418,6 +419,8 @@ import { Branding } from './modules/branding.min.js';
 import { DoNotMail } from './modules/do-not-mail.min.js';
 import { ApiKeys } from './modules/api-keys.min.js';
 import { VoiceAi } from './modules/voice-ai.min.js';
+// Spam Shield (call screening add-on, 2026-12-31): its own top-level screen, three tabs inside.
+import { SpamShield } from './modules/spam-shield.min.js';
 import { Roi } from './modules/roi.min.js';
 // Per-account Legal Library (fleet standard 2026-12-15, kanban t_229ffb56 + t_7869cb8e).
 import { Legal } from './modules/legal.min.js';
@@ -747,6 +750,11 @@ const App = () => {
       { id: 'calendar', label: 'Calendar', icon: '📅' },
       { id: 'tickets', label: 'Tickets', icon: '🎫' }
     ] },
+    { id: 'sec-spam-shield', label: 'Call Screening', items: [
+      // Spam Shield (call screening add-on, 2026-12-31): its own top-level tab, near the top of the
+      // workspace menu. Always visible; the screen says whether the account is released yet.
+      { id: 'spam-shield', label: 'Spam Shield', icon: '🛡️' }
+    ] },
     { id: 'sec-library', label: 'Library', items: libraryTabs },
     { id: 'sec-workspace', label: 'Workspace & Brand', items: [
       // Business setup (card t_62537e2a): the onboarding questionnaire, driven entirely by the
@@ -850,7 +858,7 @@ const App = () => {
     ] }
   ];
   const vtViews = { vtReceptionist: VoiceReceptionist, vtOutboundCaller: OutboundCaller, vtCallRecording: CallRecording, vtVoicemailDrops: VoicemailDrops, vtThreadBooking: ThreadBooking, vtTwoMinuteAlarm: TwoMinuteAlarm, vtLeadFinder: LeadFinder, vtHubLink: HubLink, vtTendlcIntake: TendlcIntake, vtTendlcGate: TendlcGate, vtQuietHours: QuietHours, vtConsent: ConsentRecords, vtKillSwitch: KillSwitch, vtPauseByText: PauseByText, vtLeakCheck: LeakCheck, vtCampaigns: Campaigns, vtCampaignFlows: CampaignsBuilder, vtCampaignSwitching: CampaignsSchedule, vtSplitTesting: CampaignsSchedule, vtCampaignAnalytics: CampaignsAnalytics };
-  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: AgencyClients, "agency-team": AgencyTeam, "agency-domains": AgencyDomains, "agency-logins": AgencyLogins, "agency-settings": AgencySettings, "agency-credits": AgencyCredits, ...vtViews };
+  const views = { overview: Overview, calls: Calls, phoneNumbers: PhoneNumbers, rules: ResponseRules, templates: Templates, "export-templates": ExportTemplates, media: Media, messages: Messages, followups: FollowUps, contacts: Contacts, lists: Lists, calendar: Calendar, tickets: Tickets, inbox: Inbox, workspaces: Workspaces, integrations: Integrations, team: Team, branding: Branding, donotmail: DoNotMail, legal: Legal, apikeys: ApiKeys, voiceai: VoiceAi, roi: Roi, mcp: Mcp, billing: Billing, profile: Profile, onboarding: Onboarding, agency: AgencyClients, "agency-team": AgencyTeam, "agency-domains": AgencyDomains, "agency-logins": AgencyLogins, "agency-settings": AgencySettings, "agency-credits": AgencyCredits, "spam-shield": SpamShield, ...vtViews };
   const CurrentView = views[S.view] || Overview;
   const c = API.user || {};
   // THE CLIENT ANALYTICS LOGIN (Muse bus 9571, migration 000122): a client's access_email login is
