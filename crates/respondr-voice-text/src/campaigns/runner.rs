@@ -7,7 +7,7 @@
 //! replies; the first text after their call is the text-back; anything else is unprompted and
 //! needs consent. Before a step that costs credits the client's wallet is asked first.
 
-use super::flow::{render, Flow, NodeKind, Trigger};
+use super::flow::{placeholders_in, render, Flow, NodeKind, Trigger};
 use super::usage::{segments, started_minutes, Action};
 use super::*;
 use crate::features::{
@@ -361,6 +361,37 @@ async fn staff(cs: &CampaignServices, tenant: &Tenant, run: &Run, msg: &str) -> 
     Ok(())
 }
 
+/// Calendar merge fields. `{next_open_date}` and `{next_open_time}` are the first open time on the
+/// workspace's CoreSwift calendar, read when the text goes out (the same source the Offer-times
+/// step uses). Left unset — so the neutral wording is used — when the calendar is unreachable or
+/// not synced, because a time is never promised off an unverified calendar.
+async fn fill_calendar_vars(cs: &CampaignServices, tenant: &Tenant, run: &mut Run, text: &str) {
+    let needs = placeholders_in(text)
+        .into_iter()
+        .any(|p| {
+            matches!(p.as_str(), "next_open_date" | "next_open_time")
+                && !run.vars.contains_key(&p)
+        });
+    if !needs {
+        return;
+    }
+    let Ok(slots) = cs.svc.coreswift.open_slots(&tenant.id, 1).await else {
+        return;
+    };
+    let Some(slot) = slots.into_iter().next() else {
+        return;
+    };
+    let tz: chrono_tz::Tz = tenant
+        .timezone
+        .parse()
+        .unwrap_or(chrono_tz::America::New_York);
+    let at = slot.starts_at.with_timezone(&tz);
+    run.vars
+        .insert("next_open_date".into(), at.format("%a, %b %-d").to_string());
+    run.vars
+        .insert("next_open_time".into(), at.format("%-I:%M %p").to_string());
+}
+
 async fn execute(
     cs: &CampaignServices,
     tenant: &Tenant,
@@ -451,6 +482,7 @@ async fn execute(
             Step::Wait(waiting_call(), "vm_prompt")
         }
         NodeKind::SendSms { text: t, .. } => {
+            fill_calendar_vars(cs, tenant, run, t).await;
             if !text(cs, tenant, run, &r(t, run)).await? {
                 return Ok(Step::End);
             }
@@ -495,6 +527,7 @@ async fn execute(
             )
         }
         NodeKind::OfferTimes { intro } => {
+            fill_calendar_vars(cs, tenant, run, intro).await;
             let offer = crate::booking::offer(&cs.svc, tenant, &run.phone, 3).await;
             let segs = segments(&offer.as_text(intro));
             let cost = cs.costs.cost(Action::SmsSent, segs);
@@ -550,6 +583,7 @@ async fn execute(
             Step::Go("next".into())
         }
         NodeKind::SendBookingLink { text: t } => {
+            fill_calendar_vars(cs, tenant, run, t).await;
             let link = cs
                 .svc
                 .coreswift
@@ -566,6 +600,7 @@ async fn execute(
             Step::Go("next".into())
         }
         NodeKind::OfferCallback { text: t } => {
+            fill_calendar_vars(cs, tenant, run, t).await;
             if !t.trim().is_empty() && !text(cs, tenant, run, &r(t, run)).await? {
                 return Ok(Step::End);
             }

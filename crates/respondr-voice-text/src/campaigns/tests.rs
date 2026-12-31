@@ -1023,3 +1023,53 @@ async fn use_gate_off_blocks_campaigns_calls_and_texts() {
     assert!(c.texts().is_empty());
     assert!(c.owner_texts().is_empty());
 }
+
+/// Calendar merge fields: `{next_open_date}` / `{next_open_time}` come from the CoreSwift calendar's
+/// first open time when the text goes out, in the workspace's own timezone; when the calendar is
+/// unreachable the neutral wording is used instead (no time is ever promised off a dead calendar).
+#[tokio::test]
+async fn calendar_merge_fields_fill_from_the_next_open_time() {
+    let c = ckit().await;
+    let mut camp = c.live("missed-call-text-back").await;
+    for n in &mut camp.flow.nodes {
+        if n.id == "text" {
+            n.kind = flow::NodeKind::SendSms {
+                text: "Hi {caller_first_name}, we can fit you in {next_open_date} at {next_open_time}.".into(),
+                media_url: None,
+            };
+        }
+    }
+    c.cs.store.save_campaign(&camp).await.unwrap();
+    c.default_to(&camp).await;
+    events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    let t = c.texts();
+    // The mock calendar's first open time is 2027-01-06 14:00 UTC = Wed, Jan 6 at 9:00 AM in New York.
+    assert!(
+        t[0].contains("we can fit you in Wed, Jan 6 at 9:00 AM."),
+        "{t:?}"
+    );
+}
+
+#[tokio::test]
+async fn calendar_merge_fields_fall_back_when_the_calendar_is_down() {
+    let c = ckit().await;
+    *c.k.cs.down.lock().unwrap() = true;
+    let mut camp = c.live("missed-call-text-back").await;
+    for n in &mut camp.flow.nodes {
+        if n.id == "text" {
+            n.kind = flow::NodeKind::SendSms {
+                text: "We can fit you in {next_open_date} at {next_open_time}.".into(),
+                media_url: None,
+            };
+        }
+    }
+    c.cs.store.save_campaign(&camp).await.unwrap();
+    c.default_to(&camp).await;
+    events::on_missed_call(&c.cs, "t1", CALLER).await.unwrap();
+    let t = c.texts();
+    assert!(
+        t[0].contains("We can fit you in the next open day at an open time."),
+        "{t:?}"
+    );
+    assert!(!t[0].contains('{'), "no raw merge token in the text: {t:?}");
+}

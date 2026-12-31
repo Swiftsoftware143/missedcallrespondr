@@ -85,7 +85,8 @@ pub struct ScheduleBranch {
 }
 
 /// The box types on the canvas. Text fields can use placeholders such as `{business}`,
-/// `{owner_name}`, `{service}`, `{booking_link}` and `{caller_first_name}`.
+/// `{owner_name}`, `{service}`, `{booking_link}`, `{caller_first_name}` and the calendar fields
+/// `{next_open_date}` / `{next_open_time}` (the first open time on the CoreSwift calendar).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NodeKind {
@@ -361,6 +362,8 @@ pub const PLACEHOLDERS: &[&str] = &[
     "caller_first_name",
     "hours",
     "website",
+    "next_open_date",
+    "next_open_time",
 ];
 
 impl Flow {
@@ -819,6 +822,8 @@ fn fallback(ph: &str) -> &'static str {
         "service" => "your request",
         "business" => "us",
         "booking_link" => "(we'll text you a time)",
+        "next_open_date" => "the next open day",
+        "next_open_time" => "an open time",
         _ => "",
     }
 }
