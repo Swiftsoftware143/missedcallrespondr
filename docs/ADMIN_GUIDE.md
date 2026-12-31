@@ -708,6 +708,11 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
 - **Template library** groups cards Core / Voice receptionist / Smart texting, filters by search,
   strategy, temperature and good-for; `Use this template` creates a campaign in the builder;
   `docx` / `txt` / `json` download links.
+- **Vertical text-back templates:** the Smart texting group also carries ready-made missed-call
+  text-back templates for 44 business niches (HVAC, plumbing, dental, legal, auto, coaching and
+  more), three per niche — Apologize, With another client, Discount. Each is one short SMS (under
+  160 characters); the `{business}`, `{caller_first_name}`, `{booking_link}`, `{next_open_date}`
+  and `{next_open_time}` placeholders are filled in when the text goes out.
 - **Campaign builder** (visual builder, flow canvas): drag steps from the palette, drag between output chips, edit the
   selected step on the right, `Fit to screen`, `Check` (validate), `Save`, `Go live` / `Pause`; the
   `Checks` card lists problems. Step types include `play_recording`, `menu`, `capture_voicemail`,
