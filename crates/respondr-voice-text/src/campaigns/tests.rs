@@ -1111,3 +1111,172 @@ async fn inbound_text_keyword_filter_controls_the_start() {
     assert_eq!(c.count(kinds::OPTED_OUT).await, 1);
     assert!(c.cs.store.active_run("t1", CALLER).await.unwrap().is_none());
 }
+
+// ---------------------------------------------------------------------------------------------
+// Template library: admin assign per plan + monthly template drops
+
+/// A campaign kit whose accounts sit on the given plans (account id, plan slug).
+pub async fn ckit_plans(plans: &[(&str, &str)]) -> CKit {
+    let k = kit_with(Switches::all()).await;
+    let store: Arc<dyn store::CampaignStore> =
+        Arc::new(store::MemoryCampaignStore::with_tenant_plans(plans));
+    let meter = Arc::new(TestMeter::with(10_000));
+    let cs = CampaignServices::new(k.svc.clone(), store, meter.clone());
+    CKit { k, cs, meter }
+}
+
+#[tokio::test]
+async fn admin_assign_per_plan_unlocks_the_template_for_that_plan_only() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let c = ckit_plans(&[("t1", "pro"), ("t2", "free")]).await;
+    let app = routes::router(c.cs.clone());
+    let key = "Bearer test-admin-key-0123456789abcdef";
+    let req = |m: &str, u: &str, auth: Option<&str>, body: Option<serde_json::Value>| {
+        let mut b = Request::builder().method(m).uri(u);
+        if let Some(a) = auth {
+            b = b.header("authorization", a);
+        }
+        match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        }
+    };
+    let tid = "call-menu-voicemail-or-text";
+    // Without the admin key: refused.
+    let r = app
+        .clone()
+        .oneshot(req(
+            "PUT",
+            &format!("/respondr/admin/campaign-templates/{tid}/plans"),
+            None,
+            Some(json!({"plan_slugs": ["pro"]})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    // Admin assigns the library template to the pro plan.
+    let r = app
+        .clone()
+        .oneshot(req(
+            "PUT",
+            &format!("/respondr/admin/campaign-templates/{tid}/plans"),
+            Some(key),
+            Some(json!({"plan_slugs": ["pro"]})),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(
+        &http_body_util::BodyExt::collect(r.into_body())
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    assert_eq!(v["plan_slugs"], json!(["pro"]));
+    // The plan resolution comes from the account's own plan (None = read the store).
+    let pro = library::for_tenant(&c.cs, "t1", None).await.unwrap();
+    assert!(pro.iter().any(|i| i.template.id == tid), "pro sees it");
+    let free = library::for_tenant(&c.cs, "t2", None).await.unwrap();
+    assert!(
+        !free.iter().any(|i| i.template.id == tid),
+        "a free account does not"
+    );
+    // An explicit plan argument still wins (the admin preview keeps working).
+    let as_free = library::for_tenant(&c.cs, "t1", Some("free")).await.unwrap();
+    assert!(!as_free.iter().any(|i| i.template.id == tid));
+}
+
+#[tokio::test]
+async fn monthly_template_drop_delivers_once_on_release_date_to_matching_plans() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let c = ckit_plans(&[("t1", "starter"), ("t2", "enterprise")]).await;
+    let app = routes::router(c.cs.clone());
+    let key = "Bearer test-admin-key-0123456789abcdef";
+    let req = |m: &str, u: &str, auth: Option<&str>, body: Option<serde_json::Value>| {
+        let mut b = Request::builder().method(m).uri(u);
+        if let Some(a) = auth {
+            b = b.header("authorization", a);
+        }
+        match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        }
+    };
+    let tid = "call-menu-voicemail-or-text";
+    // Queue a February drop for the starter plan only.
+    let r = app
+        .clone()
+        .oneshot(req(
+            "POST",
+            "/respondr/admin/template-drops",
+            Some(key),
+            Some(json!({
+                "name": "February drop",
+                "release_month": "2027-02",
+                "plan_slugs": ["starter"],
+                "template_ids": [tid],
+            })),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(
+        &http_body_util::BodyExt::collect(r.into_body())
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    let drop_id = v["drop"]["id"].as_str().unwrap().to_string();
+    assert_eq!(v["drop"]["status"], "queued");
+    assert_eq!(v["drop"]["release_date"], "2027-02-01");
+    // Held out of the library until delivered (the clock is 5 Jan 2027).
+    let before = library::for_tenant(&c.cs, "t1", None).await.unwrap();
+    assert!(!before.iter().any(|i| i.template.id == tid));
+    // Not due yet: the worker tick delivers nothing.
+    runner::tick(&c.cs).await.unwrap();
+    assert!(c.cs.store.deliveries(None).await.unwrap().is_empty());
+    // Release date arrives: the tick delivers to the starter account only, once.
+    c.k.clock.advance(Duration::days(30));
+    runner::tick(&c.cs).await.unwrap();
+    let dls = c.cs.store.deliveries(None).await.unwrap();
+    assert_eq!(dls.len(), 1, "{dls:?}");
+    assert_eq!(dls[0].tenant_id, "t1");
+    assert_eq!(dls[0].plan_slug, "starter");
+    assert_eq!(dls[0].drop_id, drop_id);
+    // A second tick never duplicates a delivery.
+    runner::tick(&c.cs).await.unwrap();
+    assert_eq!(c.cs.store.deliveries(None).await.unwrap().len(), 1);
+    // The delivered account sees it marked "New this month"; the other plan does not.
+    let got = library::for_tenant(&c.cs, "t1", None).await.unwrap();
+    let item = got.iter().find(|i| i.template.id == tid).expect("delivered");
+    assert!(item.delivered && item.new_this_month, "{item:?}");
+    let other = library::for_tenant(&c.cs, "t2", None).await.unwrap();
+    assert!(!other.iter().any(|i| i.template.id == tid));
+    // The admin drop list reports the delivery, and release-now works on a queued drop.
+    let r = app
+        .clone()
+        .oneshot(req("GET", "/respondr/admin/template-drops", Some(key), None))
+        .await
+        .unwrap();
+    let list: serde_json::Value = serde_json::from_slice(
+        &http_body_util::BodyExt::collect(r.into_body())
+            .await
+            .unwrap()
+            .to_bytes(),
+    )
+    .unwrap();
+    assert_eq!(list[0]["delivered"], 1);
+    assert_eq!(list[0]["drop"]["status"], "released");
+}

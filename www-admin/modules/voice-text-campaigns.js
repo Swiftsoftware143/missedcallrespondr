@@ -41,6 +41,25 @@ const adminApi = {
   unassign: (tid, tenant) => j('DELETE', `/respondr/admin/campaign-templates/${encodeURIComponent(tid)}/assign/${encodeURIComponent(tenant)}`),
   downloadUrl: (tid, fmt) => `/respondr/admin/campaign-templates/${encodeURIComponent(tid)}/download?format=${encodeURIComponent(fmt)}`,
   analytics: (days) => j('GET', `/respondr/admin/analytics?days=${days}`),
+  plans: async () => {
+    try {
+      const d = await API.get('/admin/plans');
+      const list = Array.isArray(d) ? d : (d && Array.isArray(d.plans) ? d.plans : []);
+      return list
+        .filter((p) => p.is_active !== false)
+        .map((p) => ({ slug: String(p.slug), name: p.name || String(p.slug) }));
+    } catch (e) {
+      return [];
+    }
+  },
+  setPlans: (tid, body) => j('PUT', `/respondr/admin/campaign-templates/${encodeURIComponent(tid)}/plans`, body),
+  drops: async () => {
+    const v = await j('GET', '/respondr/admin/template-drops');
+    return Array.isArray(v) ? v : (v && Array.isArray(v.drops) ? v.drops : []);
+  },
+  saveDrop: (body) => j('POST', '/respondr/admin/template-drops', body),
+  deleteDrop: (id) => j('DELETE', `/respondr/admin/template-drops/${encodeURIComponent(id)}`),
+  releaseDrop: (id) => j('POST', `/respondr/admin/template-drops/${encodeURIComponent(id)}/release`, {}),
   tenants: async () => {
     try {
       const d = await API.get('/admin/tenants');

@@ -26,8 +26,8 @@ use respondr_voice_text::campaigns::routes::AppTenant;
 use respondr_voice_text::campaigns::store::CampaignStore;
 use respondr_voice_text::campaigns::usage::{Action, PlanStatus, UsageMeter};
 use respondr_voice_text::campaigns::{
-    self, Assignment, Campaign, CampaignServices, Event, NumberPlan, Run, RunStatus, SplitTest,
-    Template,
+    self, Assignment, Campaign, CampaignServices, Delivery, DropStatus, Event, NumberPlan, Run,
+    RunStatus, SplitTest, Template, TemplateDrop,
 };
 use respondr_voice_text::coreswift::{Booking, CoreSwiftApi, Slot};
 use respondr_voice_text::types::QualifiedLead;
@@ -94,6 +94,27 @@ fn due_at(r: &Run) -> Option<String> {
         .filter(|w| w.kind != campaigns::WaitKind::Call)
         .and_then(|w| w.until)
         .map(ts)
+}
+
+fn pg_drop(r: &sqlx::postgres::PgRow) -> Result<TemplateDrop, Error> {
+    let status = match r.get::<String, _>("status").as_str() {
+        "released" => DropStatus::Released,
+        "cancelled" => DropStatus::Cancelled,
+        _ => DropStatus::Queued,
+    };
+    Ok(TemplateDrop {
+        id: r.get("id"),
+        name: r.get("name"),
+        release_month: r.get("release_month"),
+        release_date: r.get("release_date"),
+        plan_slugs: r.get("plan_slugs"),
+        template_ids: r.get("template_ids"),
+        note: r.get("note"),
+        status,
+        released_at: r.get("released_at"),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+    })
 }
 
 impl PgCampaignStore {
@@ -188,6 +209,120 @@ impl CampaignStore for PgCampaignStore {
             ],
         )
         .await
+    }
+    async fn template_drops(&self) -> Result<Vec<TemplateDrop>, Error> {
+        let rows = sqlx::query(
+            "SELECT id, name, release_month, release_date, plan_slugs, template_ids, note, status,
+                    released_at, created_at, updated_at
+               FROM respondr_template_drops ORDER BY release_date, created_at",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(e)?;
+        rows.iter().map(pg_drop).collect()
+    }
+    async fn save_template_drop(&self, d: &TemplateDrop) -> Result<(), Error> {
+        let status = match d.status {
+            DropStatus::Queued => "queued",
+            DropStatus::Released => "released",
+            DropStatus::Cancelled => "cancelled",
+        };
+        sqlx::query(
+            "INSERT INTO respondr_template_drops
+                (id, name, release_month, release_date, plan_slugs, template_ids, note, status,
+                 released_at, created_at, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+             ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name,
+                release_month = EXCLUDED.release_month, release_date = EXCLUDED.release_date,
+                plan_slugs = EXCLUDED.plan_slugs, template_ids = EXCLUDED.template_ids,
+                note = EXCLUDED.note, status = EXCLUDED.status,
+                released_at = EXCLUDED.released_at, updated_at = EXCLUDED.updated_at",
+        )
+        .bind(&d.id)
+        .bind(&d.name)
+        .bind(&d.release_month)
+        .bind(d.release_date)
+        .bind(&d.plan_slugs)
+        .bind(&d.template_ids)
+        .bind(&d.note)
+        .bind(status)
+        .bind(d.released_at)
+        .bind(d.created_at)
+        .bind(d.updated_at)
+        .execute(&self.pool)
+        .await
+        .map_err(e)?;
+        Ok(())
+    }
+    async fn delete_template_drop(&self, id: &str) -> Result<(), Error> {
+        self.exec(
+            "DELETE FROM respondr_template_drops WHERE id = $1",
+            &[id.into()],
+        )
+        .await
+    }
+    async fn tenant_plan_slugs(&self) -> Result<Vec<(String, String)>, Error> {
+        // The same active-plan join `features::active_plan_slug` reads; a tenant with no active
+        // tenant_plans row sits on the default plan (`free`) exactly as the feature gates treat it.
+        let rows = sqlx::query(
+            "SELECT t.id::text AS tenant_id,
+                    COALESCE((SELECT p.slug FROM tenant_plans tp JOIN plans p ON p.id = tp.plan_id
+                               WHERE tp.tenant_id = t.id AND tp.status = 'active'
+                               ORDER BY tp.created_at DESC LIMIT 1), 'free') AS plan_slug
+               FROM tenants t ORDER BY t.id",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                (
+                    r.get::<String, _>("tenant_id"),
+                    r.get::<String, _>("plan_slug"),
+                )
+            })
+            .collect())
+    }
+    async fn deliver(&self, d: &Delivery) -> Result<bool, Error> {
+        let r = sqlx::query(
+            "INSERT INTO respondr_template_deliveries
+                (drop_id, template_id, tenant_id, plan_slug, created_at, seen_at)
+             VALUES ($1,$2,$3,$4,$5,$6)
+             ON CONFLICT (drop_id, template_id, tenant_id) DO NOTHING",
+        )
+        .bind(&d.drop_id)
+        .bind(&d.template_id)
+        .bind(&d.tenant_id)
+        .bind(&d.plan_slug)
+        .bind(d.delivered_at)
+        .bind(d.seen_at)
+        .execute(&self.pool)
+        .await
+        .map_err(e)?;
+        Ok(r.rows_affected() > 0)
+    }
+    async fn deliveries(&self, tenant_id: Option<&str>) -> Result<Vec<Delivery>, Error> {
+        let rows = sqlx::query(
+            "SELECT drop_id, template_id, tenant_id, plan_slug, created_at, seen_at
+               FROM respondr_template_deliveries
+              WHERE ($1 = '' OR tenant_id = $1) ORDER BY created_at DESC",
+        )
+        .bind(tenant_id.unwrap_or(""))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(e)?;
+        Ok(rows
+            .iter()
+            .map(|r| Delivery {
+                drop_id: r.get("drop_id"),
+                template_id: r.get("template_id"),
+                tenant_id: r.get("tenant_id"),
+                plan_slug: r.get("plan_slug"),
+                delivered_at: r.get("created_at"),
+                seen_at: r.get::<Option<DateTime<Utc>>, _>("seen_at"),
+            })
+            .collect())
     }
     async fn save_campaign(&self, c: &Campaign) -> Result<(), Error> {
         self.exec(

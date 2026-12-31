@@ -753,10 +753,19 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
   heatmap; `Call menu choices`; one card per split test with `Winner` and verdict; `By campaign` and
   `By schedule` tables (sortable columns; reply and booking rates). Admin adds a `By client` table.
 - **Operator screen** (`admin.missedcallrespondr.com`, Campaigns & Engagement → Campaign Templates,
-  view id `campaign-templates`, `mountAdmin`): tabs `All clients analytics` (always on, opens first)
-  and `Master template library` (assign a template to a client account, download `docx` / `txt` /
-  `json`, plan-locked templates). The routes `/respondr/admin/campaign-templates*` and
-  `/respondr/admin/analytics` answer only for a platform-admin session; the app's campaigns
+  view id `campaign-templates`, `mountAdmin`): tabs `All clients analytics` (always on, opens first),
+  `Master template library` and `Monthly template drops`. The library tab assigns a template to a
+  client account, downloads `docx` / `txt` / `json`, and edits **Plans and release** — the payment
+  plans a template belongs to (none = every plan) and an optional release date — via
+  `PUT /respondr/admin/campaign-templates/:tid/plans`; the master copy stays the library copy and
+  the client's plan is read from its active `tenant_plans` row (`library::plan_for`, default
+  `free`). The drops tab queues library templates for a release month linked to plan slugs
+  (`respondr_template_drops` + `respondr_template_deliveries`, `POST /respondr/admin/template-drops`,
+  `POST .../release`, `DELETE .../:id`): on the release date the worker tick delivers one row per
+  (drop, template, account) to matching plans and the client sees it marked `New this month`
+  (`LibraryItem.delivered` / `.new_this_month`); templates in a drop stay out of every library
+  until delivered. The routes `/respondr/admin/campaign-templates*`, `/respondr/admin/template-drops*`
+  and `/respondr/admin/analytics` answer only for a platform-admin session; the app's campaigns
   middleware checks the session role and adds `RESPONDR_ADMIN_KEY` server-side.
 - **Guides + inline help:** every one of these screens is documented in `www-app/guide.html`
   (Campaign Analytics, Campaigns, Voice & texting capabilities, Leads, Agency portal), in

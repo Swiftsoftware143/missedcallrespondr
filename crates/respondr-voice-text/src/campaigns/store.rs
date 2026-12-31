@@ -22,6 +22,16 @@ pub trait CampaignStore: Send + Sync {
         template_id: Option<&str>,
         tenant_id: Option<&str>,
     ) -> Result<Vec<Assignment>>;
+    // Monthly template drops
+    async fn template_drops(&self) -> Result<Vec<TemplateDrop>>;
+    async fn save_template_drop(&self, d: &TemplateDrop) -> Result<()>;
+    async fn delete_template_drop(&self, id: &str) -> Result<()>;
+    /// Every client account with the plan slug it is on (the host's default when none).
+    async fn tenant_plan_slugs(&self) -> Result<Vec<(String, String)>>;
+    /// Record a delivery once per (drop, template, tenant). `true` when the row was new.
+    async fn deliver(&self, d: &Delivery) -> Result<bool>;
+    /// Deliveries, for one client account or (None) all of them.
+    async fn deliveries(&self, tenant_id: Option<&str>) -> Result<Vec<Delivery>>;
     // Campaigns
     async fn save_campaign(&self, c: &Campaign) -> Result<()>;
     async fn get_campaign(&self, id: &str) -> Result<Option<Campaign>>;
@@ -67,6 +77,9 @@ pub trait CampaignStore: Send + Sync {
 struct Mem {
     templates: Vec<Template>,
     assignments: Vec<Assignment>,
+    drops: Vec<TemplateDrop>,
+    deliveries: Vec<Delivery>,
+    tenant_plans: Vec<(String, String)>,
     campaigns: Vec<Campaign>,
     plans: Vec<NumberPlan>,
     splits: Vec<SplitTest>,
@@ -81,6 +94,15 @@ pub struct MemoryCampaignStore(Mutex<Mem>);
 impl MemoryCampaignStore {
     pub fn new() -> Self {
         Self::default()
+    }
+    /// A store whose client accounts sit on the given plans (account id, plan slug).
+    pub fn with_tenant_plans(plans: &[(&str, &str)]) -> Self {
+        let s = Self::default();
+        s.0.lock().unwrap().tenant_plans = plans
+            .iter()
+            .map(|(t, p)| (t.to_string(), p.to_string()))
+            .collect();
+        s
     }
 }
 
@@ -140,6 +162,43 @@ impl CampaignStore for MemoryCampaignStore {
                 t.map(|t| a.template_id == t).unwrap_or(true)
                     && tenant.map(|x| a.tenant_id == x).unwrap_or(true)
             })
+            .cloned()
+            .collect())
+    }
+    async fn template_drops(&self) -> Result<Vec<TemplateDrop>> {
+        Ok(self.0.lock().unwrap().drops.clone())
+    }
+    async fn save_template_drop(&self, d: &TemplateDrop) -> Result<()> {
+        upsert(&mut self.0.lock().unwrap().drops, d, |x| x.id == d.id);
+        Ok(())
+    }
+    async fn delete_template_drop(&self, id: &str) -> Result<()> {
+        let mut g = self.0.lock().unwrap();
+        g.drops.retain(|d| d.id != id);
+        g.deliveries.retain(|x| x.drop_id != id);
+        Ok(())
+    }
+    async fn tenant_plan_slugs(&self) -> Result<Vec<(String, String)>> {
+        Ok(self.0.lock().unwrap().tenant_plans.clone())
+    }
+    async fn deliver(&self, d: &Delivery) -> Result<bool> {
+        let mut g = self.0.lock().unwrap();
+        if g.deliveries.iter().any(|x| {
+            x.drop_id == d.drop_id && x.template_id == d.template_id && x.tenant_id == d.tenant_id
+        }) {
+            return Ok(false);
+        }
+        g.deliveries.push(d.clone());
+        Ok(true)
+    }
+    async fn deliveries(&self, tenant_id: Option<&str>) -> Result<Vec<Delivery>> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .deliveries
+            .iter()
+            .filter(|x| tenant_id.map(|t| x.tenant_id == t).unwrap_or(true))
             .cloned()
             .collect())
     }
@@ -386,6 +445,45 @@ pub mod sqlite {
             "done"
         }
     }
+    fn ots(s: &str) -> Option<DateTime<Utc>> {
+        DateTime::parse_from_rfc3339(s)
+            .ok()
+            .map(|d| d.with_timezone(&Utc))
+    }
+    fn must_ts(s: &str) -> Result<DateTime<Utc>> {
+        ots(s).ok_or_else(|| Error::Store(format!("bad timestamp {s}")))
+    }
+    fn drop_status(d: &TemplateDrop) -> &'static str {
+        match d.status {
+            DropStatus::Queued => "queued",
+            DropStatus::Released => "released",
+            DropStatus::Cancelled => "cancelled",
+        }
+    }
+    fn parse_drop_status(s: &str) -> DropStatus {
+        match s {
+            "released" => DropStatus::Released,
+            "cancelled" => DropStatus::Cancelled,
+            _ => DropStatus::Queued,
+        }
+    }
+    fn sqlite_drop(r: &sqlx::sqlite::SqliteRow) -> Result<TemplateDrop> {
+        let released: Option<String> = r.get("released_at");
+        Ok(TemplateDrop {
+            id: r.get("id"),
+            name: r.get("name"),
+            release_month: r.get("release_month"),
+            release_date: NaiveDate::parse_from_str(&r.get::<String, _>("release_date"), "%Y-%m-%d")
+                .map_err(|e| Error::Store(e.to_string()))?,
+            plan_slugs: pj(&r.get::<String, _>("plan_slugs"))?,
+            template_ids: pj(&r.get::<String, _>("template_ids"))?,
+            note: r.get("note"),
+            status: parse_drop_status(&r.get::<String, _>("status")),
+            released_at: released.as_deref().and_then(ots),
+            created_at: must_ts(&r.get::<String, _>("created_at"))?,
+            updated_at: must_ts(&r.get::<String, _>("updated_at"))?,
+        })
+    }
     fn due_at(r: &Run) -> Option<String> {
         r.waiting
             .as_ref()
@@ -442,6 +540,93 @@ pub mod sqlite {
                 &[t.unwrap_or("").into(), t.unwrap_or("").into(), tenant.unwrap_or("").into(), tenant.unwrap_or("").into()],
             )
             .await
+        }
+        async fn template_drops(&self) -> Result<Vec<TemplateDrop>> {
+            let rs = sqlx::query(
+                "SELECT id, name, release_month, release_date, plan_slugs, template_ids, note, status, released_at, created_at, updated_at FROM respondr_template_drops ORDER BY release_date, created_at",
+            )
+            .fetch_all(&self.pool)
+            .await
+            .map_err(e)?;
+            let mut out = vec![];
+            for r in &rs {
+                out.push(sqlite_drop(r)?);
+            }
+            Ok(out)
+        }
+        async fn save_template_drop(&self, d: &TemplateDrop) -> Result<()> {
+            let q = sqlx::query(
+                "INSERT INTO respondr_template_drops (id, name, release_month, release_date, plan_slugs, template_ids, note, status, released_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, release_month = excluded.release_month, release_date = excluded.release_date, plan_slugs = excluded.plan_slugs, template_ids = excluded.template_ids, note = excluded.note, status = excluded.status, released_at = excluded.released_at, updated_at = excluded.updated_at",
+            )
+            .bind(&d.id)
+            .bind(&d.name)
+            .bind(&d.release_month)
+            .bind(d.release_date.to_string())
+            .bind(js(&d.plan_slugs)?)
+            .bind(js(&d.template_ids)?)
+            .bind(&d.note)
+            .bind(drop_status(d))
+            .bind(d.released_at.map(ts))
+            .bind(ts(d.created_at))
+            .bind(ts(d.updated_at));
+            q.execute(&self.pool).await.map_err(e)?;
+            Ok(())
+        }
+        async fn delete_template_drop(&self, id: &str) -> Result<()> {
+            self.exec(
+                "DELETE FROM respondr_template_deliveries WHERE drop_id = ?",
+                &[id.into()],
+            )
+            .await?;
+            self.exec(
+                "DELETE FROM respondr_template_drops WHERE id = ?",
+                &[id.into()],
+            )
+            .await
+        }
+        async fn tenant_plan_slugs(&self) -> Result<Vec<(String, String)>> {
+            // The sqlite store is crate-local tests only; the host store reads tenant_plans.
+            Ok(vec![])
+        }
+        async fn deliver(&self, d: &Delivery) -> Result<bool> {
+            let r = sqlx::query(
+                "INSERT INTO respondr_template_deliveries (drop_id, template_id, tenant_id, plan_slug, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(drop_id, template_id, tenant_id) DO NOTHING",
+            )
+            .bind(&d.drop_id)
+            .bind(&d.template_id)
+            .bind(&d.tenant_id)
+            .bind(&d.plan_slug)
+            .bind(ts(d.delivered_at))
+            .bind(d.seen_at.map(ts))
+            .execute(&self.pool)
+            .await
+            .map_err(e)?;
+            Ok(r.rows_affected() > 0)
+        }
+        async fn deliveries(&self, tenant_id: Option<&str>) -> Result<Vec<Delivery>> {
+            let rs = sqlx::query(
+                "SELECT drop_id, template_id, tenant_id, plan_slug, created_at, seen_at FROM respondr_template_deliveries WHERE (? = '' OR tenant_id = ?) ORDER BY created_at DESC",
+            )
+            .bind(tenant_id.unwrap_or(""))
+            .bind(tenant_id.unwrap_or(""))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(e)?;
+            let mut out = vec![];
+            for r in &rs {
+                let seen: Option<String> = r.get("seen_at");
+                out.push(Delivery {
+                    drop_id: r.get("drop_id"),
+                    template_id: r.get("template_id"),
+                    tenant_id: r.get("tenant_id"),
+                    plan_slug: r.get("plan_slug"),
+                    delivered_at: must_ts(&r.get::<String, _>("created_at"))?,
+                    seen_at: seen.as_deref().and_then(ots),
+                });
+            }
+            Ok(out)
         }
         async fn save_campaign(&self, c: &Campaign) -> Result<()> {
             self.exec("INSERT INTO respondr_campaigns (id, tenant_id, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", &[c.id.clone(), c.tenant_id.clone(), js(c)?]).await

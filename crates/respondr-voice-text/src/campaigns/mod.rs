@@ -23,6 +23,7 @@
 
 pub mod analytics;
 pub mod digest;
+pub mod drops;
 pub mod events;
 pub mod export;
 pub mod flow;
@@ -161,6 +162,54 @@ pub struct Assignment {
     pub template_id: String,
     pub tenant_id: String,
     pub assigned_at: DateTime<Utc>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Monthly template drops
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DropStatus {
+    Queued,
+    Released,
+    Cancelled,
+}
+
+/// Library templates queued for a release month, linked to payment plan slugs (empty = every
+/// plan). On the release date each matching account gets one delivery per template.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateDrop {
+    pub id: String,
+    pub name: String,
+    /// 'YYYY-MM' — the month the drop is announced under.
+    pub release_month: String,
+    pub release_date: NaiveDate,
+    /// Payment plan slugs that get this drop. Empty = every plan.
+    #[serde(default)]
+    pub plan_slugs: Vec<String>,
+    /// Library template ids included in the drop.
+    #[serde(default)]
+    pub template_ids: Vec<String>,
+    #[serde(default)]
+    pub note: String,
+    pub status: DropStatus,
+    #[serde(default)]
+    pub released_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// One template delivered to one client account by a drop. Unique per (drop, template, tenant).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    pub drop_id: String,
+    pub template_id: String,
+    pub tenant_id: String,
+    #[serde(default)]
+    pub plan_slug: String,
+    pub delivered_at: DateTime<Utc>,
+    #[serde(default)]
+    pub seen_at: Option<DateTime<Utc>>,
 }
 
 // ---------------------------------------------------------------------------------------------

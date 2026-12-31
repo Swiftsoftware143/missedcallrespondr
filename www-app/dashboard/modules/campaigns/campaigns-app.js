@@ -129,7 +129,7 @@ function card(item, api, go) {
   const t = item.template;
   const dl = (fmt, label) => h("a", { href: api.downloadUrl(t.id, fmt), download: `${t.id}.${fmt}`, class: "small", style: "margin-right:10px" }, label);
   return h("div", { class: "card" },
-    h("div", { class: "row", style: "justify-content:space-between" }, h("strong", {}, t.name), item.assigned ? h("span", { class: "chip" }, "Added for you") : null),
+    h("div", { class: "row", style: "justify-content:space-between" }, h("strong", {}, t.name), item.new_this_month ? h("span", { class: "chip" }, "New this month") : item.assigned || item.delivered ? h("span", { class: "chip" }, "Added for you") : null),
     h("p", { class: "muted small" }, t.summary),
     h("div", {}, h("span", { class: "chip" }, t.labels.strategy), h("span", { class: "chip" }, cap(t.labels.temperature)), t.flow ? h("span", { class: "chip" }, "Flow") : h("span", { class: "chip" }, "Script"), item.locked ? h("span", { class: "chip lock" }, item.lock_reason) : null),
     h("p", { class: "small muted" }, "Good for: ", t.labels.good_for.slice(0, 5).join(", "), t.labels.good_for.length > 5 ? ` and ${t.labels.good_for.length - 5} more` : ""),
@@ -420,28 +420,65 @@ async function analyticsScreen(page, api) {
 
 // ------------------------------------------------------------------ Admin menu (SwiftSoftware)
 
-/** adminApi: { templates(), assign(tid, tenantIds), unassign(tid, tenant), downloadUrl(tid, fmt), analytics(days), tenants() } */
+/** adminApi: { templates(), assign(tid, tenantIds), unassign(tid, tenant), downloadUrl(tid, fmt), analytics(days), tenants(), plans(), setPlans(tid, body), drops(), saveDrop(body), deleteDrop(id), releaseDrop(id) } */
 export async function mountAdmin(root, adminApi) {
   root.classList.add("rsp");
   const nav = h("div", { class: "tabs" });
   const page = h("div", { class: "page" });
   root.replaceChildren(nav, page);
+  const nextMonth = () => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
   const go = async (tab) => {
-    nav.replaceChildren(...[["analytics", "All clients analytics"], ["library", "Master template library"]].map(([k, n]) => h("button", { class: k === tab ? "on" : "", onclick: () => go(k) }, n)));
+    nav.replaceChildren(...[["analytics", "All clients analytics"], ["library", "Master template library"], ["drops", "Monthly template drops"]].map(([k, n]) => h("button", { class: k === tab ? "on" : "", onclick: () => go(k) }, n)));
     if (tab === "library") {
-      const [rows, tenants] = await Promise.all([adminApi.templates(), adminApi.tenants()]);
-      page.replaceChildren(h("p", { class: "small muted" }, "Every template, built in or made here. Assign one to a client account to add it to that client's library. Plans listed on a template unlock it for everyone on that plan."),
-        h("table", {}, h("tr", {}, h("th", {}, "Template"), h("th", {}, "Labels"), h("th", {}, "Needs"), h("th", {}, "Assigned to"), h("th", {}, "Download"), h("th", {}, "Assign")),
+      const [rows, tenants, plans] = await Promise.all([adminApi.templates(), adminApi.tenants(), adminApi.plans ? adminApi.plans() : Promise.resolve([])]);
+      page.replaceChildren(h("p", { class: "small muted" }, "Every template, built in or made here. The library copy stays the master — a client gets their own copy when they use it. Assign one to a client account to add it to that client's library. Pick the plans a template belongs to (none = every plan) and an optional release date: a plan-limited template is shown only to accounts on that plan, from that day."),
+        h("table", {}, h("tr", {}, h("th", {}, "Template"), h("th", {}, "Labels"), h("th", {}, "Needs"), h("th", {}, "Plans and release"), h("th", {}, "Assigned to"), h("th", {}, "Download"), h("th", {}, "Assign")),
           ...rows.map(({ template: t, assigned_to }) => {
             const pick = h("select", { style: "width:160px" }, ...tenants.map((x) => h("option", { value: x.id }, x.name)));
+            const planBoxes = h("select", { multiple: true, style: "width:150px;height:64px" }, ...plans.map((p) => h("option", { value: p.slug, selected: (t.plan_slugs || []).includes(p.slug) }, p.name)));
+            const date = h("input", { type: "date", value: t.released_on || "", style: "width:135px" });
             return h("tr", {},
               h("td", {}, h("strong", {}, t.name), h("div", { class: "small muted" }, t.built_in ? "Built in" : "Custom", t.to_confirm?.length ? ", waiting on a decision" : "")),
               h("td", { class: "small" }, `${t.labels.strategy}, ${t.labels.temperature}`),
               h("td", { class: "small" }, t.add_on || "Every plan"),
+              h("td", { class: "small" }, h("div", {}, (t.plan_slugs || []).length ? t.plan_slugs.join(", ") : "Every plan", t.released_on ? ` · from ${t.released_on}` : ""),
+                plans.length ? h("div", { class: "row" }, planBoxes, date, h("button", { onclick: async () => { await adminApi.setPlans(t.id, { plan_slugs: [...planBoxes.selectedOptions].map((o) => o.value), released_on: date.value || null }); go("library"); } }, "Save plans")) : null),
               h("td", { class: "small" }, assigned_to.length ? assigned_to.map((id) => tenants.find((x) => x.id === id)?.name || id).join(", ") : "Nobody yet"),
               h("td", { class: "small" }, ...["docx", "txt", "json"].map((f) => h("a", { href: adminApi.downloadUrl(t.id, f), download: `${t.id}.${f}`, style: "margin-right:8px" }, f))),
               h("td", {}, h("div", { class: "row" }, pick, h("button", { onclick: async () => { await adminApi.assign(t.id, [pick.value]); go("library"); } }, "Assign"))));
           })));
+    } else if (tab === "drops") {
+      const [drops, rows, plans] = await Promise.all([adminApi.drops(), adminApi.templates(), adminApi.plans ? adminApi.plans() : Promise.resolve([])]);
+      const name = h("input", { placeholder: "Drop name, e.g. January templates", style: "max-width:240px" });
+      const month = h("input", { type: "month", value: nextMonth() });
+      const planBoxes = h("select", { multiple: true, style: "width:180px;height:80px" }, ...plans.map((p) => h("option", { value: p.slug }, p.name)));
+      const tplSel = h("select", { multiple: true, style: "width:320px;height:80px" }, ...rows.map(({ template: t }) => h("option", { value: t.id }, t.name)));
+      const msg = h("p", { class: "small muted" }, "");
+      page.replaceChildren(
+        h("div", { class: "card" }, h("strong", {}, "Queue a monthly drop"),
+          h("p", { class: "small muted" }, "Pick library templates and the plans that get them (none = every plan). On the release month's first day each matching account gets one copy of every template in the drop, marked New this month. A template in a drop stays out of every library until it is delivered."),
+          h("div", { class: "row" }, name, month),
+          h("div", { class: "row" }, h("span", { class: "small" }, "Plans"), planBoxes, h("span", { class: "small" }, "Templates"), tplSel),
+          h("div", { class: "row" }, h("button", { class: "primary", onclick: async () => {
+            try {
+              await adminApi.saveDrop({ name: name.value || `Drop ${month.value}`, release_month: month.value, plan_slugs: [...planBoxes.selectedOptions].map((o) => o.value), template_ids: [...tplSel.selectedOptions].map((o) => o.value) });
+              go("drops");
+            } catch (e) { msg.textContent = e.message; }
+          } }, "Save drop")), msg),
+        h("table", {}, h("tr", {}, h("th", {}, "Drop"), h("th", {}, "Release"), h("th", {}, "Plans"), h("th", {}, "Templates"), h("th", {}, "Status"), h("th", {}, "Delivered"), h("th", {}, "")),
+          ...drops.map(({ drop: d, delivered }) => h("tr", {},
+            h("td", {}, h("strong", {}, d.name), h("div", { class: "small muted" }, d.id)),
+            h("td", { class: "small" }, `${d.release_month} (${d.release_date})`),
+            h("td", { class: "small" }, d.plan_slugs.length ? d.plan_slugs.join(", ") : "Every plan"),
+            h("td", { class: "small" }, String(d.template_ids.length)),
+            h("td", { class: "small" }, d.status),
+            h("td", { class: "small" }, String(delivered)),
+            h("td", {}, h("div", { class: "row" }, d.status === "queued" ? h("button", { class: "primary", onclick: async () => { await adminApi.releaseDrop(d.id); go("drops"); } }, "Release now") : null, h("button", { onclick: async () => { await adminApi.deleteDrop(d.id); go("drops"); } }, "Delete")))))));
     } else {
       const body = h("div");
       page.replaceChildren(body);

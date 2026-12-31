@@ -933,6 +933,10 @@ pub async fn tick(cs: &CampaignServices) -> Result<usize> {
     if !cs.svc.cfg.use_enabled {
         return Ok(0);
     }
+    // Monthly template drops: any queued drop whose release date has arrived goes out once.
+    if let Err(e) = super::drops::deliver_due(cs).await {
+        tracing::warn!(error = %e, "template drop delivery failed");
+    }
     let now = cs.svc.clock.now();
     let mut n = 0;
     for mut run in cs.store.due_runs(now, 100).await? {

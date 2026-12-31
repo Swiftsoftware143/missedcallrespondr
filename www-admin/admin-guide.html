@@ -992,13 +992,23 @@ html[data-theme="dark"] code{color:#fda4af}
 
   <h2 id="campaign-templates-operator">Campaign Templates (operator)</h2>
   <p>The operator screen under <strong>Campaigns &amp; Engagement &rarr; Campaign Templates</strong>
-  has two tabs. <strong>All clients analytics</strong> is the same analytics dashboard as a company
+  has three tabs. <strong>All clients analytics</strong> is the same analytics dashboard as a company
   sees, across every company, with an extra <strong>By client</strong> table; it is always on and
   opens first. <strong>Master template library</strong> lists every campaign template, built in or
-  made here, with its labels, what it needs and who it is assigned to. Pick a company in the row's
+  made here, with its labels, what it needs and who it is assigned to. The library copy is the
+  master &mdash; a client gets their own copy when they use it. Pick a company in the row's
   drop-down and press <strong>Assign</strong> to add that template to the company's own library;
-  <strong>docx</strong>, <strong>txt</strong> and <strong>json</strong> download it as a file. A plan
-  listed on a template unlocks it for everyone on that plan.</p>
+  <strong>docx</strong>, <strong>txt</strong> and <strong>json</strong> download it as a file.
+  <strong>Plans and release</strong> assigns a template to payment plans (select one or more, none
+  means every plan) and an optional release date: a plan-limited template is shown only to accounts
+  on that plan, and only from its release date. <strong>Save plans</strong> stores it.</p>
+  <p><strong>Monthly template drops</strong> queues library templates for a release month, linked
+  to one or more plans (none means every plan). On the release month's first day every matching
+  account receives one copy of each template in the drop and sees it in its own library marked
+  <strong>New this month</strong>; the delivery log under the drop shows how many accounts received
+  it, and nobody receives the same template twice. A template sitting in a drop stays out of every
+  library until it is delivered. <strong>Release now</strong> delivers a queued drop immediately;
+  <strong>Delete</strong> removes the drop.</p>
 
   <h2 id="monitoring">Monitoring &mdash; is it working?</h2>
   <p>This is the operator's health check: how to tell, at a glance, that the service is up, the

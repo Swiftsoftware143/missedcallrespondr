@@ -47,6 +47,22 @@ pub fn router(cs: CampaignServices) -> Router {
             delete(admin_unassign),
         )
         .route(
+            "/respondr/admin/campaign-templates/:tid/plans",
+            put(admin_set_plans),
+        )
+        .route(
+            "/respondr/admin/template-drops",
+            get(admin_drops).post(admin_save_drop),
+        )
+        .route(
+            "/respondr/admin/template-drops/:id",
+            delete(admin_delete_drop),
+        )
+        .route(
+            "/respondr/admin/template-drops/:id/release",
+            post(admin_release_drop),
+        )
+        .route(
             "/respondr/admin/campaign-templates/:tid/download",
             get(admin_download),
         )
@@ -295,6 +311,156 @@ async fn admin_unassign(
     admin(&cs, &h, Feature::CampaignTemplates)?;
     cs.store.unassign(&tid, &tenant).await?;
     ok(json!({"template": tid, "removed_from": tenant}))
+}
+
+#[derive(Deserialize)]
+struct PlansBody {
+    #[serde(default)]
+    plan_slugs: Vec<String>,
+    #[serde(default)]
+    released_on: Option<NaiveDate>,
+}
+
+/// Assign a library template to payment plans (empty = every plan) and set/clear its release
+/// date. The template itself stays the library copy; clients get their own copy when they use it.
+async fn admin_set_plans(
+    State(cs): State<CampaignServices>,
+    h: HeaderMap,
+    Path(tid): Path<String>,
+    Json(b): Json<PlansBody>,
+) -> ApiResult {
+    admin(&cs, &h, Feature::CampaignTemplates)?;
+    let mut t = library::get(&cs, &tid)
+        .await?
+        .ok_or_else(|| bad(StatusCode::NOT_FOUND, "no such template"))?;
+    t.plan_slugs = drops::normalize_plans(&b.plan_slugs);
+    t.released_on = b.released_on;
+    t.built_in = false;
+    if t.category == Category::Core && library::builtins().iter().all(|x| x.id != t.id) {
+        t.category = Category::Custom;
+    }
+    cs.store.save_template(&t).await?;
+    ok(json!({"template": t.id, "plan_slugs": t.plan_slugs, "released_on": t.released_on}))
+}
+
+async fn admin_drops(State(cs): State<CampaignServices>, h: HeaderMap) -> ApiResult {
+    admin(&cs, &h, Feature::CampaignTemplates)?;
+    let drops = cs.store.template_drops().await?;
+    let dls = cs.store.deliveries(None).await?;
+    let out: Vec<Value> = drops
+        .iter()
+        .map(|d| {
+            let n = dls.iter().filter(|x| x.drop_id == d.id).count();
+            json!({"drop": d, "delivered": n})
+        })
+        .collect();
+    ok(out)
+}
+
+#[derive(Deserialize)]
+struct DropBody {
+    id: Option<String>,
+    name: String,
+    release_month: Option<String>,
+    release_date: Option<NaiveDate>,
+    #[serde(default)]
+    plan_slugs: Vec<String>,
+    #[serde(default)]
+    template_ids: Vec<String>,
+    #[serde(default)]
+    note: String,
+}
+
+async fn admin_save_drop(
+    State(cs): State<CampaignServices>,
+    h: HeaderMap,
+    Json(b): Json<DropBody>,
+) -> ApiResult {
+    admin(&cs, &h, Feature::CampaignTemplates)?;
+    let now = cs.svc.clock.now();
+    let name = b.name.trim().to_string();
+    if name.is_empty() {
+        return Err(bad(StatusCode::BAD_REQUEST, "name is required"));
+    }
+    let release_date = match (b.release_date, b.release_month.as_deref()) {
+        (Some(d), _) => d,
+        (None, Some(m)) => NaiveDate::parse_from_str(&format!("{}-01", m.trim()), "%Y-%m-%d")
+            .map_err(|_| {
+                bad(
+                    StatusCode::BAD_REQUEST,
+                    "release_month must be YYYY-MM (or give release_date YYYY-MM-DD)",
+                )
+            })?,
+        (None, None) => {
+            return Err(bad(
+                StatusCode::BAD_REQUEST,
+                "release_month or release_date is required",
+            ))
+        }
+    };
+    if b.template_ids.is_empty() {
+        return Err(bad(StatusCode::BAD_REQUEST, "pick at least one template"));
+    }
+    let mut template_ids: Vec<String> = vec![];
+    for t in &b.template_ids {
+        if library::get(&cs, t).await?.is_none() {
+            return Err(bad(
+                StatusCode::BAD_REQUEST,
+                &format!("no such template: {t}"),
+            ));
+        }
+        if !template_ids.contains(t) {
+            template_ids.push(t.clone());
+        }
+    }
+    let existing = match &b.id {
+        Some(id) => cs
+            .store
+            .template_drops()
+            .await?
+            .into_iter()
+            .find(|d| &d.id == id),
+        None => None,
+    };
+    let (id, created_at, status, released_at) = match existing {
+        Some(d) => (d.id, d.created_at, d.status, d.released_at),
+        None => (format!("drop-{}", new_id()), now, DropStatus::Queued, None),
+    };
+    let d = TemplateDrop {
+        id,
+        name,
+        release_month: release_date.format("%Y-%m").to_string(),
+        release_date,
+        plan_slugs: drops::normalize_plans(&b.plan_slugs),
+        template_ids,
+        note: b.note.trim().to_string(),
+        status,
+        released_at,
+        created_at,
+        updated_at: now,
+    };
+    cs.store.save_template_drop(&d).await?;
+    ok(json!({"drop": d}))
+}
+
+async fn admin_delete_drop(
+    State(cs): State<CampaignServices>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    admin(&cs, &h, Feature::CampaignTemplates)?;
+    cs.store.delete_template_drop(&id).await?;
+    ok(json!({"removed": id}))
+}
+
+async fn admin_release_drop(
+    State(cs): State<CampaignServices>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult {
+    admin(&cs, &h, Feature::CampaignTemplates)?;
+    let (d, n) = drops::release_now(&cs, &id).await?;
+    ok(json!({"drop": d, "delivered": n}))
 }
 
 #[derive(Deserialize)]

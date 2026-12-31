@@ -594,15 +594,45 @@ pub struct LibraryItem {
     /// "Part of the Smart texting add-on" and the like.
     pub lock_reason: Option<String>,
     pub assigned: bool,
+    /// Delivered by a monthly template drop to this account.
+    #[serde(default)]
+    pub delivered: bool,
+    /// Delivered this calendar month — shown as "New this month".
+    #[serde(default)]
+    pub new_this_month: bool,
 }
 
-/// The user menu: what this client sees. `plan_slug` is the client's payment plan.
+/// The plan slug a client account sits on (the host's default plan when it has none).
+pub async fn plan_for(cs: &CampaignServices, tenant_id: &str) -> Result<String> {
+    Ok(cs
+        .store
+        .tenant_plan_slugs()
+        .await?
+        .into_iter()
+        .find(|(t, _)| t == tenant_id)
+        .map(|(_, p)| p)
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "free".to_string()))
+}
+
+/// The user menu: what this client sees. `plan_slug` is the client's payment plan; `None` reads
+/// the plan the account is actually on (so a plan-limited template unlocks for that plan alone).
 pub async fn for_tenant(
     cs: &CampaignServices,
     tenant_id: &str,
     plan_slug: Option<&str>,
 ) -> Result<Vec<LibraryItem>> {
-    let today = cs.svc.clock.now().date_naive();
+    let now = cs.svc.clock.now();
+    let today = now.date_naive();
+    let month = today.format("%Y-%m").to_string();
+    let owned_plan;
+    let plan: &str = match plan_slug {
+        Some(p) => p,
+        None => {
+            owned_plan = plan_for(cs, tenant_id).await?;
+            &owned_plan
+        }
+    };
     let assigned: Vec<String> = cs
         .store
         .assignments(None, Some(tenant_id))
@@ -610,16 +640,24 @@ pub async fn for_tenant(
         .into_iter()
         .map(|a| a.template_id)
         .collect();
+    let delivered: Vec<Delivery> = cs.store.deliveries(Some(tenant_id)).await?;
+    let in_drop = drops::active_drop_template_ids(cs).await?;
     let mut out = vec![];
     for t in all(cs).await? {
         let is_assigned = assigned.contains(&t.id);
+        let drops_for: Vec<&Delivery> = delivered.iter().filter(|d| d.template_id == t.id).collect();
+        let is_delivered = !drops_for.is_empty();
+        let fresh = drops_for
+            .iter()
+            .any(|d| d.delivered_at.date_naive().format("%Y-%m").to_string() == month);
         let released = t.released_on.map(|d| d <= today).unwrap_or(true);
-        let plan_ok = t.plan_slugs.is_empty()
-            || plan_slug
-                .map(|p| t.plan_slugs.iter().any(|x| x == p))
-                .unwrap_or(false);
-        let visible =
-            is_assigned || (released && plan_ok && (t.built_in || t.category != Category::Custom));
+        let plan_ok = t.plan_slugs.is_empty() || t.plan_slugs.iter().any(|x| x == plan);
+        let visible = is_assigned
+            || is_delivered
+            || (released
+                && plan_ok
+                && !in_drop.contains(&t.id)
+                && (t.built_in || t.category != Category::Custom));
         if !visible {
             continue;
         }
@@ -649,6 +687,8 @@ pub async fn for_tenant(
             lock_reason,
             template: t,
             assigned: is_assigned,
+            delivered: is_delivered,
+            new_this_month: fresh,
         });
     }
     Ok(out)
