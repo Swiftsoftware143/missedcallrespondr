@@ -266,8 +266,8 @@ async function builderScreen(page, api, campaignId, go) {
         try { const c = await api.setStatus(campaign.id, campaign.status === "live" ? "paused" : "live"); campaign.status = c.status; status.textContent = c.status === "live" ? "Live" : "Paused"; }
         catch (e) { showProblems(e.problems.length ? e.problems : [{ message: e.message, error: true }]); }
       } }, campaign.status === "live" ? "Pause" : "Go live")),
-    h("div", { class: "card", style: "margin-bottom:10px" }, keywordsBlock, defaultsBlock),
     h("div", { class: "builder" }, palette, wrap, inspector),
+    h("div", { class: "card", style: "margin-top:10px" }, keywordsBlock, defaultsBlock),
     h("div", { class: "card", style: "margin-top:10px" }, h("strong", {}, "Checks"), probBox),
   );
   status.textContent = campaign.status === "live" ? "Live" : cap(campaign.status);
@@ -278,7 +278,7 @@ async function builderScreen(page, api, campaignId, go) {
 
 function drawInspector(box, node, canvas) {
   if (!node) {
-    box.replaceChildren(h("h3", {}, "Campaign flow"), h("p", { class: "small muted" }, "Select a step to edit it. Drag from an output chip under a step onto another step to connect them. Select a line or step and press Delete to remove it."), h("p", { class: "small muted" }, "Texts can use {business}, {owner_name}, {service}, {booking_link}, {caller_first_name}, {hours}, {website}, {next_open_date}, {next_open_time}. Change their values in Placeholder defaults above."));
+    box.replaceChildren(h("h3", {}, "Campaign flow"), h("p", { class: "small muted" }, "Select a step to edit it. Drag from an output chip under a step onto another step to connect them. Select a line or step and press Delete to remove it."), h("p", { class: "small muted" }, "Texts can use {business}, {owner_name}, {service}, {booking_link}, {caller_first_name}, {hours}, {website}, {next_open_date}, {next_open_time}. Change their values in Placeholder defaults below."));
     return;
   }
   const t = NODE_TYPES[node.type];

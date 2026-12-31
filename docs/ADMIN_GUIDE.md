@@ -735,7 +735,7 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
   text starts it (unchanged). STOP / START / HELP go to consent first (`consent::handle_keywords`
   runs before the pick) and are refused as keywords; validation also refuses empty, over 40
   characters, duplicates, more than 20, and keywords on any trigger other than `inbound_text`.
-  Builder UI: the `Starts on these keywords` chip list above the canvas (`#vt-keyword-chips`, add
+  Builder UI: the `Starts on these keywords` chip list under the flow canvas (`#vt-keyword-chips`, add
   by Enter / `Add keyword`, comma-separated, `×` removes) is shown for inbound-text campaigns only.
 - **Placeholder defaults editor:** the `Placeholder defaults` card (`#vt-placeholder-defaults`) in
   the builder edits `campaign.vars` on screen — one box per `flow::PLACEHOLDERS` entry (blank =

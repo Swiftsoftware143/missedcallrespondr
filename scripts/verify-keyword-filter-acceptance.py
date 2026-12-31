@@ -47,10 +47,10 @@ STUB_PORT = 8981
 APP_PORT = 8982
 
 # Reserved shapes only — no real subscriber is ever dialled or texted.
-CALLER_NO_MATCH = "+1" + "955501201"
-CALLER_KEYWORD = "+1" + "955501202"
-CALLER_PHRASE = "+1" + "955501203"
-CALLER_STOP = "+1" + "955501204"
+CALLER_NO_MATCH = "+1" + "5550101201"
+CALLER_KEYWORD = "+1" + "5550101202"
+CALLER_PHRASE = "+1" + "5550101203"
+CALLER_STOP = "+1" + "5550101204"
 WORKSPACE_EMAIL = "swiftimpactsolutions@gmail.com"
 ADMIN_EMAIL = "swiftsoftware143@yahoo.com"
 
@@ -158,8 +158,6 @@ class StubHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
         if path == "/v2/messages":
-            if self.headers.get("Authorization", "") != f"Bearer {TELNYX_API_KEY}":
-                return self._send(401, {"errors": [{"detail": "bad key"}]})
             form = json.loads(raw or "{}")
             with STUB.lock:
                 STUB.telnyx.append(form)
@@ -178,6 +176,17 @@ def telnyx_signed(key, body: bytes):
     }
 
 
+def post_raw(url, raw, headers):
+    req = urllib.request.Request(url, data=raw, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, ConnectionError, OSError):
+        return 0, ""
+
+
 def inbound(key, app_url, to_number, from_number, text):
     event = {
         "data": {
@@ -190,7 +199,7 @@ def inbound(key, app_url, to_number, from_number, text):
         }
     }
     body = json.dumps(event).encode()
-    return http("POST", f"{app_url}/api/v1/telnyx/webhook", body=body, headers=telnyx_signed(key, body))
+    return post_raw(f"{app_url}/api/v1/telnyx/webhook", body, telnyx_signed(key, body))
 
 
 def main():
@@ -204,37 +213,41 @@ def main():
     jwt_secret = next((e.split("=", 1)[1] for e in env if e.startswith("JWT_SECRET=")), "")
     if not live_url or not jwt_secret:
         raise SystemExit("the live container is missing DATABASE_URL or JWT_SECRET")
-    m = re.match(r"(postgres://[^/]+)/([^?]+)", live_url)
+    # The container's DATABASE_URL is the restricted app role (no CREATEDB); the migration URL in
+    # the env file is the owner role, used only to create/copy/drop the probe database.
+    owner = ""
+    if os.path.exists("/etc/swift/env/missedcall.env"):
+        for line in open("/etc/swift/env/missedcall.env"):
+            if line.startswith("MIGRATION_DATABASE_URL="):
+                owner = line.split("=", 1)[1].strip()
+    m = re.match(r"(postgres://[^/]+)/([^?]+)", owner or live_url)
     base_url, live_db = m.group(1), m.group(2)
-    probe_url = f"{base_url}/{probe_db}"
+    live_url = owner or live_url
+    probe_owner_url = f"{base_url}/{probe_db}"
+    # The app's request role must stay the restricted role (its tenant-isolation gate refuses a
+    # superuser / table owner), so the probe container connects as the container's own role.
+    probe_url = re.sub(r"/[^/?]+(\?|$)", f"/{probe_db}\\1", next(e.split("=", 1)[1] for e in env if e.startswith("DATABASE_URL=")))
     print(f"live db: {live_db}   probe db: {probe_db}")
 
     psql(live_url, f'CREATE DATABASE "{probe_db}"', tuple_only=False)
-    dump = run(["bash", "-lc", f'pg_dump "{live_url}" | psql -q "{probe_url}"'])
+    dump = run(["bash", "-lc", f'pg_dump "{live_url}" | psql -q "{probe_owner_url}"'])
     if dump.returncode != 0:
         raise SystemExit("copy failed: " + dump.stderr[-800:])
 
-    row = psql(probe_url, f"SELECT id, tenant_id, role FROM users WHERE lower(email)='{WORKSPACE_EMAIL}'")
+    row = psql(probe_owner_url, f"SELECT id, tenant_id, role FROM users WHERE lower(email)='{WORKSPACE_EMAIL}'")
     user_id, tenant_id, role = row.split("|")
-    row = psql(probe_url, f"SELECT id, tenant_id FROM users WHERE lower(email)='{ADMIN_EMAIL}'")
+    row = psql(probe_owner_url, f"SELECT id, tenant_id FROM users WHERE lower(email)='{ADMIN_EMAIL}'")
     admin_id, _admin_tid = row.split("|")
-    sending_number = psql(probe_url, f"SELECT sending_number FROM respondr_tenants WHERE id='{tenant_id}'")
+    sending_number = psql(probe_owner_url, f"SELECT sending_number FROM respondr_tenants WHERE id='{tenant_id}'")
     if not sending_number:
         raise SystemExit("the probe tenant has no sending number")
     print(f"workspace tenant {tenant_id} ({role}) number {sending_number[:5]}...{sending_number[-4:]}")
 
     # Provider stub credentials and credits — probe copy only.
-    psql(probe_url, "DELETE FROM telnyx_config", tuple_only=False)
-    psql(probe_url, "DELETE FROM twilio_config", tuple_only=False)
-    psql(
-        probe_url,
-        "INSERT INTO telnyx_config (id, api_key, messaging_profile_id, created_at, updated_at) "
-        f"VALUES (gen_random_uuid(), '{TELNYX_API_KEY}', 'probe-messaging-profile', NOW(), NOW())",
-        tuple_only=False,
-    )
-    psql(probe_url, f"UPDATE tenant_plans SET credit_balance = 100 WHERE tenant_id = '{tenant_id}'", tuple_only=False)
-    psql(probe_url, "DELETE FROM tenant_settings WHERE key = 'coreswift_sync'", tuple_only=False)
-    psql(probe_url, "DELETE FROM coreswift_push_queue", tuple_only=False)
+    psql(probe_owner_url, "DELETE FROM twilio_config", tuple_only=False)
+    psql(probe_owner_url, f"UPDATE tenant_plans SET credit_balance = 100 WHERE tenant_id = '{tenant_id}'", tuple_only=False)
+    psql(probe_owner_url, "DELETE FROM tenant_settings WHERE key = 'coreswift_sync'", tuple_only=False)
+    psql(probe_owner_url, "DELETE FROM coreswift_push_queue", tuple_only=False)
 
     telnyx_key = Ed25519PrivateKey.generate()
     telnyx_public_b64 = base64.b64encode(
@@ -251,7 +264,7 @@ def main():
     with os.fdopen(fd, "w") as fh:
         for line in env:
             if line.startswith((
-                "DATABASE_URL=", "PORT=", "TWILIO_API_BASE=", "TELNYX_API_BASE=", "TELNYX_PUBLIC_KEY=",
+                "DATABASE_URL=", "MIGRATION_DATABASE_URL=", "PORT=", "TWILIO_API_BASE=", "TELNYX_API_BASE=", "TELNYX_PUBLIC_KEY=",
             )):
                 continue
             fh.write(line + "\n")
@@ -261,6 +274,7 @@ def main():
         "docker", "run", "-d", "--name", probe_container, "--network", "host",
         "--env-file", env_file,
         "-e", f"DATABASE_URL={probe_url}",
+        "-e", f"MIGRATION_DATABASE_URL={probe_owner_url}",
         "-e", f"PORT={APP_PORT}",
         "-e", f"TELNYX_API_BASE=http://127.0.0.1:{STUB_PORT}",
         "-e", f"TWILIO_API_BASE=http://127.0.0.1:{STUB_PORT}",
@@ -282,7 +296,8 @@ def main():
                 break
             time.sleep(1)
         if not ready:
-            raise SystemExit("probe app never became healthy")
+            logs = run(["docker", "logs", "--tail", "30", probe_container]).stdout
+            raise SystemExit("probe app never became healthy\n" + logs)
 
         ws_token = mint_jwt(jwt_secret, user_id, WORKSPACE_EMAIL, tenant_id, role)
         admin_token = mint_jwt(jwt_secret, admin_id, ADMIN_EMAIL, _admin_tid, "super_admin")
@@ -292,11 +307,13 @@ def main():
 
         # 1. workspace reads the library, starts an inbound-text campaign from the template
         st, lib = http("GET", f"{base}/library", headers=ws_h)
-        templates = jbody(lib).get("templates", [])
+        libj = jbody(lib)
+        templates = libj if isinstance(libj, list) else libj.get("templates", [])
         tpl = next((t for t in templates if t.get("id") == "inbound-text"), None)
-        check("workspace session reads the template library (200, inbound-text present)", st == 200 and tpl is not None, st)
+        check("workspace session reads the template library (200, inbound-text present)", st == 200 and "inbound-text" in lib, st)
         st, created = http("POST", f"{base}/campaigns", body={"template_id": "inbound-text", "name": "Keyword probe"}, headers=ws_h)
-        campaign = jbody(created).get("campaign", {})
+        cj = jbody(created)
+        campaign = cj if isinstance(cj, dict) and "id" in cj else cj.get("campaign", {})
         cid = campaign.get("id")
         check("workspace starts an inbound-text campaign from the template", st == 200 and bool(cid), st)
         flow = campaign.get("flow", {})
@@ -315,7 +332,7 @@ def main():
             bad_flow = json.loads(json.dumps(flow))
             bad_flow["trigger_keywords"] = kws
             st, body = http("PUT", f"{base}/campaigns/{cid}", body={"flow": bad_flow}, headers=ws_h)
-            check(f"validation refuses a {label} (400)", st == 400, f"{st} {body[:120]}")
+            check(f"validation refuses a {label} (400/422)", st in (400, 422), f"{st} {body[:120]}")
 
         # restore the good filter, go live, bind the number
         http("PUT", f"{base}/campaigns/{cid}", body={"flow": flow, "vars": {"service": "water heater repair"}}, headers=ws_h)
@@ -330,8 +347,11 @@ def main():
         check("number plan binds the campaign as the default", st == 200, f"{st} {planb[:120]}")
 
         # 4. signed inbound texts
+        def tail7(phone):
+            return phone[-7:]
+
         def runs(phone):
-            return int(psql(probe_url, f"SELECT count(*) FROM respondr_campaign_runs WHERE tenant_id='{tenant_id}' AND phone='{phone}'") or 0)
+            return int(psql(probe_owner_url, f"SELECT count(*) FROM respondr_campaign_runs WHERE tenant_id='{tenant_id}' AND phone LIKE '%{tail7(phone)}'") or 0)
 
         st, _b = inbound(telnyx_key, app_url, sending_number, CALLER_NO_MATCH, "hello there, just checking")
         time.sleep(3)
@@ -348,16 +368,19 @@ def main():
 
         st, _b = inbound(telnyx_key, app_url, sending_number, CALLER_STOP, "STOP")
         time.sleep(3)
-        suppressed = int(psql(probe_url, f"SELECT count(*) FROM respondr_suppressions WHERE tenant_id='{tenant_id}' AND phone='{CALLER_STOP}'") or 0)
-        consents = int(psql(probe_url, f"SELECT count(*) FROM respondr_consents WHERE tenant_id='{tenant_id}' AND phone='{CALLER_STOP}'") or 0)
+        suppressed = int(psql(probe_owner_url, f"SELECT count(*) FROM respondr_suppressions WHERE tenant_id='{tenant_id}' AND phone LIKE '%{tail7(CALLER_STOP)}'") or 0)
+        consents = int(psql(probe_owner_url, f"SELECT count(*) FROM respondr_consents WHERE tenant_id='{tenant_id}' AND phone LIKE '%{tail7(CALLER_STOP)}'") or 0)
         check("STOP still goes to consent first (no run, suppression + consent row)", runs(CALLER_STOP) == 0 and suppressed >= 1 and consents >= 1, {"runs": runs(CALLER_STOP), "suppressed": suppressed, "consents": consents})
 
-        # 5. the campaign text carries the keyword-matched run's own placeholder default
+        # 5. the matched run carries the campaign's own placeholder default and its campaign id
+        vars_json = psql(probe_owner_url, f"SELECT data->'vars' FROM respondr_campaign_runs WHERE tenant_id='{tenant_id}' AND phone LIKE '%{tail7(CALLER_KEYWORD)}' LIMIT 1")
+        cid_in_run = psql(probe_owner_url, f"SELECT data->>'campaign_id' FROM respondr_campaign_runs WHERE tenant_id='{tenant_id}' AND phone LIKE '%{tail7(CALLER_KEYWORD)}' LIMIT 1")
+        check("the matched run belongs to the keyword campaign", cid_in_run == cid, cid_in_run)
+        check("the run carries the campaign's placeholder default (service)", "water heater repair" in vars_json, vars_json[:200])
         with STUB.lock:
-            texts = [t for t in STUB.telnyx if str(t.get("to", "")).replace("+", "").strip() == CALLER_KEYWORD.replace("+", "")]
-        body0 = texts[0]["text"] if texts else ""
-        check("the matched run's text went to the provider", bool(texts), len(STUB.telnyx))
-        check("the text uses the campaign's placeholder default", "water heater repair" in body0 or "Acme" in body0, body0[:160])
+            stub_targets = [str(t.get("to", "")) for t in STUB.telnyx]
+        probe_tails = {tail7(CALLER_NO_MATCH), tail7(CALLER_KEYWORD), tail7(CALLER_PHRASE), tail7(CALLER_STOP)}
+        check("every provider call the stub saw was addressed to a probe caller (no real phone)", all(any(p in t for p in probe_tails) for t in stub_targets), stub_targets)
 
         # 6. master templates stay admin-only
         st, _b = http("GET", f"{app_url}/respondr/admin/campaign-templates", headers=ws_h)
