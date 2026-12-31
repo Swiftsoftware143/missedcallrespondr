@@ -33,6 +33,8 @@ struct AppHost {
     state: AppState,
     http: reqwest::Client,
     enabled: bool,
+    /// The app-wide sending switch. Live mode needs it; Watch mode does not.
+    use_on: bool,
     /// Full URL of CoreSwift's contact lookup door, or None until it exists.
     contact_lookup_url: Option<String>,
     internal_key: String,
@@ -45,6 +47,11 @@ fn env(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// One switch parser for both env switches: 1 / true / on / yes (case-insensitive).
+fn switch_on(name: &str) -> bool {
+    env(name).is_some_and(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "on" | "yes"))
+}
+
 #[async_trait]
 impl Host for AppHost {
     fn shield_enabled(&self) -> bool {
@@ -52,7 +59,11 @@ impl Host for AppHost {
     }
 
     fn not_wired(&self) -> Vec<&'static str> {
-        NOT_WIRED.to_vec()
+        let mut missing = NOT_WIRED.to_vec();
+        if !self.use_on {
+            missing.push("RESPONDR_USE_ENABLED is off");
+        }
+        missing
     }
 
     async fn line_for(&self, business_number: &str) -> Result<Option<Line>> {
@@ -342,11 +353,10 @@ fn build(state: &AppState) -> Result<Arc<Engine>> {
         http: reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(2))
             .build()?,
-        // Two switches, like the rest of the app: this one AND the app-wide use gate
-        // (`use_gate::enabled()` accepts 1/true/on — the package's first draft compared the raw
-        // env var to "true" only, which would miss RESPONDR_USE_ENABLED=1).
-        enabled: env("SPAM_SHIELD_ENABLED").as_deref() == Some("true")
-            && crate::use_gate::enabled(),
+        // Watch mode sends nothing, so it never needs the app-wide sending switch; Live mode is
+        // refused by the engine's `not_wired()` check while `use_on` is false (watch-mode-fix.md).
+        enabled: switch_on("SPAM_SHIELD_ENABLED"),
+        use_on: switch_on("RESPONDR_USE_ENABLED"),
         contact_lookup_url: env("SPAM_SHIELD_CONTACT_LOOKUP_URL"),
         internal_key: state.config.internal_sync_key.clone(),
     });
