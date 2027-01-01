@@ -286,6 +286,11 @@ pub fn fill_tokens(text: &str, business: &str, caller_first_name: &str) -> Strin
     text.replace("{business}", business)
         .replace("{caller_first_name}", caller_first_name)
         .replace("{caller_name}", caller_first_name)
+        // The library's booking tokens: on a DEMO there is no calendar or booking link to read,
+        // so the preview shows plain words instead of a raw {token}.
+        .replace("{next_open_time}", "10:30 AM")
+        .replace("{next_open_date}", "tomorrow")
+        .replace("{booking_link}", "our booking page")
 }
 
 #[cfg(test)]
@@ -330,5 +335,16 @@ mod tests {
             out,
             "Hi there, sorry we missed your call! This is Rivera Plumbing."
         );
+    }
+
+    #[test]
+    fn booking_tokens_never_reach_the_demo_screen_raw() {
+        let out = fill_tokens(
+            "grab {next_open_time} on {next_open_date}, or use {booking_link}",
+            "Rivera Plumbing",
+            "there",
+        );
+        assert!(!out.contains('{'), "a raw merge token leaked: {out}");
+        assert!(out.contains("10:30 AM"));
     }
 }
