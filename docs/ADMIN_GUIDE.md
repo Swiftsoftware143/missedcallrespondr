@@ -713,6 +713,7 @@ The campaign screens are the crate's own campaign app (`crates/respondr-voice-te
   more), three per niche — Apologize, With another client, Discount. Each is one short SMS (under
   160 characters); the `{business}`, `{caller_first_name}`, `{booking_link}`, `{next_open_date}`
   and `{next_open_time}` placeholders are filled in when the text goes out.
+- **Emoji picker + SMS counter (front-end, both consoles):** a small 😊 button beside every message field (Send Message composer, Message Templates, Response Rules, Campaign builder text steps) opens a searchable emoji picker (by name/keyword, categories, recents kept on the device, optional skin tone); inserting happens at the cursor. Under an SMS field a live counter shows GSM-7 (160/153) vs UCS-2 (70/67) — an emoji moves the text to UCS-2 and the segment count changes at once; Send warns before sending if that makes it 2+ segments. No route, no DB change; emoji are plain UTF-8 in the body.
 - **Campaign builder** (visual builder, flow canvas): drag steps from the palette, drag between output chips, edit the
   selected step on the right, `Fit to screen`, `Check` (validate), `Save`, `Go live` / `Pause`; the
   `Checks` card lists problems. Step types include `play_recording`, `menu`, `capture_voicemail`,

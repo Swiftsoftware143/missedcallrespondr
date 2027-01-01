@@ -4,6 +4,7 @@
 
 import { FlowCanvas, NODE_TYPES, GROUP_NAMES, quickCheck } from "./flow-canvas.js";
 import { renderDashboard } from "./analytics.js";
+import { emojiButton, smsCounterFor } from "./emoji-picker.js";
 
 export function makeApi(base, tenantId, headers = {}) {
   const t = `${base}/respondr/app/tenants/${encodeURIComponent(tenantId)}`;
@@ -292,18 +293,19 @@ function drawInspector(box, node, canvas) {
     case "menu": fields.push(...text("prompt", "What the caller hears", true), ...list("digits", "Keys"), ...num("timeout_secs", "Seconds to wait for a key", 3, 30)); break;
     case "capture_voicemail": fields.push(...text("prompt", "Prompt before the beep", true), ...num("max_secs", "Longest message, in seconds", 10, 300)); break;
     case "send_sms": {
-      const counter = h("div", { class: "small muted" });
-      const upd = (v) => { counter.textContent = `${v.length} characters, about ${Math.max(1, Math.ceil(v.length / 153))} text segment(s)`; };
-      const ta = h("textarea", { oninput: (e) => { set({ text: e.target.value }); upd(e.target.value); } }, node.text || "");
-      upd(node.text || "");
-      fields.push(h("label", {}, "Text"), ta, counter);
+      // Emoji picker + encoding-aware counter (GSM-7 160/153 vs UCS-2 70/67; an emoji switches the
+      // whole text to UCS-2 and the segment count moves the moment it is added).
+      const ta = h("textarea", { oninput: (e) => { set({ text: e.target.value }); } }, node.text || "");
+      const tools = h("div", { class: "small muted", style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" });
+      tools.append(emojiButton(ta), smsCounterFor(ta));
+      fields.push(h("label", {}, "Text"), ta, tools);
       break;
     }
     case "wait_for_reply": fields.push(...list("yes_words", "Counts as YES"), ...list("no_words", "Counts as NO"), ...num("wait_hours", "Hours to wait for a reply", 1, 336), h("p", { class: "small muted" }, "STOP and other opt-out words always stop texts and never count as YES or NO.")); break;
     case "offer_times": fields.push(...text("intro", "Line before the times", false), h("p", { class: "small muted" }, "The next three open times are read from the CoreSwift calendar when the text goes out. Replying 1, 2 or 3 books after checking the time is still free. If the calendar can't be read, the booking link goes instead.")); break;
-    case "send_booking_link": fields.push(...text("text", "Text (must include {booking_link})", true)); break;
-    case "offer_callback": fields.push(...text("text", "Text to the lead (optional)", true)); break;
-    case "notify_owner": fields.push(...text("text", "Alert to the owner", true)); break;
+    case "send_booking_link": { fields.push(...text("text", "Text (must include {booking_link})", true)); { const ta = fields[fields.length - 1]; const tools = h("div", { class: "small muted", style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }); tools.append(emojiButton(ta), smsCounterFor(ta)); fields.push(tools); } break; }
+    case "offer_callback": { fields.push(...text("text", "Text to the lead (optional)", true)); { const ta = fields[fields.length - 1]; const tools = h("div", { class: "small muted", style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }); tools.append(emojiButton(ta), smsCounterFor(ta)); fields.push(tools); } break; }
+    case "notify_owner": { fields.push(...text("text", "Alert to the owner", true)); { const ta = fields[fields.length - 1]; const tools = h("div", { class: "small muted", style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }); tools.append(emojiButton(ta), smsCounterFor(ta)); fields.push(tools); } break; }
     case "owner_summary": fields.push(...text("text", "Line in the owner's daily summary (no text goes out now)", true)); break;
     case "close_lead": fields.push(...text("reason", "Reason (for reports)", false)); break;
     case "transfer": fields.push(...text("announce", "Said before the transfer", false)); break;
