@@ -845,8 +845,11 @@ Call-screening add-on; **ships off** for every account.
 
 - Server switch: `SPAM_SHIELD_ENABLED=true` in `/etc/swift/env/missedcall.env`, with
   `SPAM_SHIELD_CONTACT_LOOKUP_URL=https://coreswiftcrm.com/api/v1/internal/contact-lookup`.
-- Per account: `spam_shield_settings.operator_released = true` for the tenant (row defaults `mode = 'off'`);
-  the owner then picks Off / Watch / On on their **Spam Shield** screen (sidebar → Call Screening).
+- Per account: **Spam Shield** in the admin console (Overview & Ops) → **Release** the workspace
+  (`spam_shield_settings.operator_released = true`, row defaults `mode = 'off'`); same screen sets Off / Watch / On
+  and Unrelease. The owner then picks Off / Watch / On on their **Spam Shield** screen (sidebar → Call Screening).
+- Routes: `GET /api/v1/admin/spam-shield`, `PUT /api/v1/admin/spam-shield/:tenant_id` `{operator_released?, mode?}`
+  (platform-admin only; live without release is refused 409).
 - **Watch** (observe) rings as usual and records what it would have done — sends nothing, no sending switch needed.
 - **On** (live) needs `RESPONDR_USE_ENABLED=1` (app-wide sending switch) and an empty `not_wired()` list.
 - Contact lookup uses the workspace's CoreSwift key from `provider_keys` (provider `coreswift`) as `workspace_key`.

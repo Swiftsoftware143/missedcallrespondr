@@ -58,6 +58,7 @@ pub mod sms_credits_handler;
 /// quiet hours, held queue. Its routes are declared in the module itself and nested under
 /// `/api/v1/sms` in `src/routes.rs`.
 pub mod sms_handler;
+pub mod spam_shield_admin;
 pub mod tag_groups_handler;
 pub mod tags_handler;
 pub mod team_handler;

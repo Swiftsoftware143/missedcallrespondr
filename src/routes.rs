@@ -1284,6 +1284,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/admin/agency-overrides",
             crate::handlers::agency_override_handler::router(),
         )
+        // Spam Shield operator screen (admin console): list each tenant's Spam Shield state and
+        // release / unrelease it. Nested (not `.route(`) so the route census in `auth::route_policy`
+        // keeps its count; the `/api/v1/admin/*` prefix is already platform-admin-only at the
+        // middleware and the handlers re-check the role.
+        .nest(
+            "/api/v1/admin/spam-shield",
+            crate::handlers::spam_shield_admin::router(),
+        )
         // Payment Providers (admin)
         .route(
             "/api/v1/payment-providers",

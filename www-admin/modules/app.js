@@ -40,6 +40,7 @@ import { Team } from './team.js';
 import { Onboarding } from './onboarding.js';
 import { MyPlan } from './my-plan.js';
 import { Feedback } from './feedback.js';
+import { SpamShieldAdmin } from './spam-shield-admin.js';
 import { ApiKeys } from './api-keys.js';
 import { Tags } from './tags.js';
 

@@ -20,7 +20,8 @@ export const ADMIN_PILLARS = [
     { id: 'dashboard', label: 'Dashboard', icon: '📊' },
     { id: 'site-config', label: 'Site Config', icon: '🌐', adminOnly: true },
     { id: 'demo-line', label: 'Demo Line', icon: '🎧', adminOnly: true },
-    { id: 'feedback', label: 'Feedback', icon: '💬', adminOnly: true }
+    { id: 'feedback', label: 'Feedback', icon: '💬', adminOnly: true },
+    { id: 'spam-shield-admin', label: 'Spam Shield', icon: '🛡️', adminOnly: true }
   ] },
   { id: 'pil-engagement', label: 'Campaigns & Engagement', items: [
     { id: 'campaigns', label: 'Campaigns', icon: '📣' },
