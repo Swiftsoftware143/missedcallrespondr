@@ -92,6 +92,22 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             "/api/v1/public/legal/:doc_key",
             get(crate::handlers::legal_handler::public_legal),
         )
+        // --- the pre-sales DEMO LINE (Claude design df365616, David approved 2027-01-01) --------
+        // ONE shared demo number, the public demo page's own config read, and the two simulated
+        // call steps. All three answer only while the admin switch `admin_settings.demo_line_calls`
+        // is ON (it ships OFF); none sends an SMS (pre-10DLC) and none can sell anything.
+        .route(
+            "/api/v1/public/demo/line",
+            get(crate::handlers::demo_handler::public_demo_line),
+        )
+        .route(
+            "/api/v1/public/demo/call",
+            post(crate::handlers::demo_handler::start_demo_call),
+        )
+        .route(
+            "/api/v1/public/demo/call/:id/miss",
+            post(crate::handlers::demo_handler::miss_demo_call),
+        )
         // A visitor who cannot sign in writes to the team (2026-11-06). Every "email support@…"
         // sentence this app printed named an address on a domain that publishes NO mail exchanger
         // (measured: MX = 0 for this app's domain and every sibling's, nothing on :25), so a
@@ -1222,6 +1238,13 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
             get(crate::handlers::billing_settings_handler::get_billing_settings)
                 .put(crate::handlers::billing_settings_handler::update_billing_settings),
         )
+        // THE DEMO LINE SWITCH (admin only). Ships OFF: a missing admin_settings row is OFF and
+        // the public page answers 404 until an operator turns it on here.
+        .route(
+            "/api/v1/admin/demo-line",
+            get(crate::handlers::demo_handler::get_demo_line)
+                .put(crate::handlers::demo_handler::put_demo_line),
+        )
         // DRAFT credit pricing v2 (kanban t_26081670, Duet 01MAWH2Y8JNDKW0JDGBYDET6C7): per-action
         // credit costs, packs, overage, caps, add-ons and the test-account simulator. Under
         // `/api/v1/admin/`, so the platform-admin gate closes every one of them to a workspace
@@ -1365,6 +1388,14 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         .route(
             "/legal/:doc_key",
             get(crate::handlers::legal_handler::shared_legal_page),
+        )
+        // The pre-sales demo page (Claude design df365616): /demo/plumbers, /demo/handyman,
+        // /demo/junk. Outside `/api/v1`, like /legal/:doc_key, so the credential boundary never
+        // sees it; the handler takes the SERVICE scope itself and answers 404 while the admin
+        // switch is OFF.
+        .route(
+            "/demo/:vertical",
+            get(crate::handlers::demo_handler::demo_page),
         )
         .merge(public_routes)
         .merge(protected_routes)

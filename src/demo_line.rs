@@ -1,0 +1,334 @@
+//! The pre-sales DEMO LINE (Claude design df365616, David approved 2027-01-01, Muse seq 12645).
+//!
+//! What it is, in David's words: ONE demo number, `/demo/plumbers` (also handyman, junk), the
+//! visitor types the last 4 digits of their phone, the page simulates ring -> miss and shows the
+//! text-back ON SCREEN — no SMS is sent because A2P 10DLC is not registered yet (pre-10DLC).
+//! A small calculator compares the two sides (do it yourself — no setup fee, plan price blank
+//! until you pick one — against managed by Swift Impact at $149/month + $299 setup) and the page
+//! carries NO purchase path (no checkout, no register link, no card form).
+//!
+//! Caps (all admin-editable, defaults fixed by the design): 45 seconds per demo call, 3 demo
+//! calls per visitor per day, 30-day demo window per visitor.
+//!
+//! The switch is ADMIN ONLY and SHIPS OFF: `admin_settings` key `demo_line_calls`, written from
+//! the admin console (Demo Line screen). A missing row is OFF — with the switch off the demo page
+//! answers 404 and the public API refuses, so shipping this code publishes nothing.
+//!
+//! Nothing existing changes: no plan row, no price, no template, no account, no billing setting is
+//! read or written by this module. Every demo session is recorded in `demo_line_calls` with
+//! `sms_sent = false`.
+
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+
+/// The `admin_settings` key holding the whole demo-line document.
+pub const SETTINGS_KEY: &str = "demo_line_calls";
+
+/// The three demo verticals, in the order the page tabs show them. `prefix` is the id prefix of
+/// the vertical text-back templates already in the library (`respondr_campaign_templates`).
+pub const VERTICALS: [(&str, &str, &str); 3] = [
+    ("plumbers", "Plumbers", "plumbing-"),
+    ("handyman", "Handyman", "handyman-"),
+    ("junk", "Junk Removal", "junk-removal-"),
+];
+
+/// Design defaults: 45 seconds a call, 3 calls a visitor a day, 30-day window. Managed price
+/// $149/month + $299 setup (David's ruling, managed side only — the DIY side has no setup fee).
+pub const DEFAULT_SECONDS: i64 = 45;
+pub const DEFAULT_PER_DAY: i64 = 3;
+pub const DEFAULT_WINDOW_DAYS: i64 = 30;
+pub const DEFAULT_MANAGED_MONTHLY: i64 = 149;
+pub const DEFAULT_MANAGED_SETUP: i64 = 299;
+
+/// The vertical's (slug, title, template-id-prefix) or None when the slug is not one of the three.
+pub fn vertical(slug: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    VERTICALS
+        .iter()
+        .find(|(s, _, _)| s.eq_ignore_ascii_case(slug.trim()))
+        .copied()
+}
+
+/// The whole demo-line document. `enabled` defaults to FALSE — a missing row or a missing field
+/// is the switch being off, never on.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DemoSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub demo_number: String,
+    #[serde(default)]
+    pub caps: Caps,
+    #[serde(default)]
+    pub managed: Managed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Caps {
+    #[serde(default = "default_seconds")]
+    pub seconds: i64,
+    #[serde(default = "default_per_day")]
+    pub per_day: i64,
+    #[serde(default = "default_window_days")]
+    pub window_days: i64,
+}
+
+impl Default for Caps {
+    fn default() -> Self {
+        Caps {
+            seconds: DEFAULT_SECONDS,
+            per_day: DEFAULT_PER_DAY,
+            window_days: DEFAULT_WINDOW_DAYS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Managed {
+    #[serde(default = "default_managed_monthly")]
+    pub monthly: i64,
+    #[serde(default = "default_managed_setup")]
+    pub setup: i64,
+}
+
+impl Default for Managed {
+    fn default() -> Self {
+        Managed {
+            monthly: DEFAULT_MANAGED_MONTHLY,
+            setup: DEFAULT_MANAGED_SETUP,
+        }
+    }
+}
+
+fn default_seconds() -> i64 {
+    DEFAULT_SECONDS
+}
+fn default_per_day() -> i64 {
+    DEFAULT_PER_DAY
+}
+fn default_window_days() -> i64 {
+    DEFAULT_WINDOW_DAYS
+}
+fn default_managed_monthly() -> i64 {
+    DEFAULT_MANAGED_MONTHLY
+}
+fn default_managed_setup() -> i64 {
+    DEFAULT_MANAGED_SETUP
+}
+
+/// Read the document. A missing row, an unreadable row or a malformed one all mean OFF with the
+/// design defaults — fail-closed on the switch, never a 500 on a public page.
+pub async fn load(pool: &PgPool) -> DemoSettings {
+    let raw: Option<String> =
+        sqlx::query_scalar("SELECT value::text FROM admin_settings WHERE key = 'demo_line_calls'")
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+    match raw {
+        Some(text) => serde_json::from_str::<DemoSettings>(&text).unwrap_or_default(),
+        None => DemoSettings::default(),
+    }
+}
+
+/// Save the document (admin console). The caps and prices are clamped to sane bounds so the
+/// console cannot store a 0-second call or a 100 000-call day.
+pub async fn save(pool: &PgPool, settings: &DemoSettings) -> Result<DemoSettings, String> {
+    let mut s = settings.clone();
+    s.demo_number = s
+        .demo_number
+        .chars()
+        .filter(|c| {
+            c.is_ascii_digit() || *c == '+' || *c == '-' || *c == ' ' || *c == '(' || *c == ')'
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if s.demo_number.chars().count() > 32 {
+        return Err("The demo number is too long.".to_string());
+    }
+    s.caps.seconds = s.caps.seconds.clamp(5, 600);
+    s.caps.per_day = s.caps.per_day.clamp(1, 100);
+    s.caps.window_days = s.caps.window_days.clamp(1, 365);
+    s.managed.monthly = s.managed.monthly.clamp(0, 10_000);
+    s.managed.setup = s.managed.setup.clamp(0, 100_000);
+    let body = serde_json::to_string(&s).map_err(|e| format!("bad settings: {e}"))?;
+    sqlx::query(
+        "INSERT INTO admin_settings (key, value, description, updated_at)
+         VALUES ('demo_line_calls', $1::text::jsonb,
+                 'Pre-sales demo line (one demo number, /demo/<vertical>, admin switch ships OFF)', NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()",
+    )
+    .bind(body)
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to save the demo line settings: {e}"))?;
+    Ok(s)
+}
+
+/// One on-screen text-back template for the demo.
+#[derive(Debug, Clone, Serialize)]
+pub struct DemoTemplate {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+}
+
+/// The three vertical text-back templates already in the library for this vertical, in id order.
+/// These are the shipped rows (`plumbing-apologize`, `plumbing-with-another-client`,
+/// `plumbing-discount`, …) — the demo never writes or edits a template.
+pub async fn templates_for(pool: &PgPool, prefix: &str) -> Vec<DemoTemplate> {
+    let like = format!("{prefix}%");
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, data->>'name', data->'script'->0->>'text'
+           FROM respondr_campaign_templates
+          WHERE id LIKE $1
+          ORDER BY id",
+    )
+    .bind(like)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    rows.into_iter()
+        .map(|(id, name, text)| DemoTemplate {
+            name: name.unwrap_or_else(|| id.clone()),
+            text: text.unwrap_or_default(),
+            id,
+        })
+        .collect()
+}
+
+/// The active self-serve (DIY) plans for the calculator's "do it yourself" column — the real
+/// `plans` rows, read-only. The agency plans are excluded (they are a different product).
+pub async fn diy_plans(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT name, to_char(price_monthly, 'FM999990.00')
+           FROM plans
+          WHERE is_active = true AND is_agency_plan = false
+          ORDER BY price_monthly",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+}
+
+/// The cap decision for one visitor.
+#[derive(Debug, Clone, Serialize)]
+pub struct CapDecision {
+    pub allowed: bool,
+    pub reason: String,
+    pub used_today: i64,
+    pub remaining_today: i64,
+    pub first_seen_days_ago: Option<i64>,
+}
+
+/// Decide whether this visitor may start another demo call.
+///
+/// * per-day cap: rows created in the last 24 hours for this visitor key < `caps.per_day`
+/// * window: the visitor's FIRST demo row must be younger than `caps.window_days` days
+pub async fn check_caps(pool: &PgPool, visitor_key: &str, caps: &Caps) -> CapDecision {
+    let used_today: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM demo_line_calls
+          WHERE visitor_key = $1 AND created_at > NOW() - interval '1 day'",
+    )
+    .bind(visitor_key)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+
+    let first_seen_days: Option<i64> = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM (NOW() - MIN(created_at)))::bigint / 86400
+           FROM demo_line_calls WHERE visitor_key = $1",
+    )
+    .bind(visitor_key)
+    .fetch_one(pool)
+    .await
+    .ok()
+    .flatten();
+
+    let remaining = (caps.per_day - used_today).max(0);
+    if used_today >= caps.per_day {
+        return CapDecision {
+            allowed: false,
+            reason: format!(
+                "That is {} demo calls today — the daily limit. Try again tomorrow.",
+                caps.per_day
+            ),
+            used_today,
+            remaining_today: 0,
+            first_seen_days_ago: first_seen_days,
+        };
+    }
+    if let Some(days) = first_seen_days {
+        if days >= caps.window_days {
+            return CapDecision {
+                allowed: false,
+                reason: format!(
+                    "This demo line is open for {} days from the first demo call — that window has ended.",
+                    caps.window_days
+                ),
+                used_today,
+                remaining_today: remaining,
+                first_seen_days_ago: first_seen_days,
+            };
+        }
+    }
+    CapDecision {
+        allowed: true,
+        reason: String::new(),
+        used_today,
+        remaining_today: remaining,
+        first_seen_days_ago: first_seen_days,
+    }
+}
+
+/// Replace the merge tokens with demo values so the on-screen text reads like a real text-back.
+pub fn fill_tokens(text: &str, business: &str, caller_first_name: &str) -> String {
+    text.replace("{business}", business)
+        .replace("{caller_first_name}", caller_first_name)
+        .replace("{caller_name}", caller_first_name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_off_and_the_design_caps() {
+        let d = DemoSettings::default();
+        assert!(!d.enabled, "the demo switch ships OFF");
+        assert_eq!(d.caps.seconds, 45);
+        assert_eq!(d.caps.per_day, 3);
+        assert_eq!(d.caps.window_days, 30);
+        assert_eq!(d.managed.monthly, 149);
+        assert_eq!(d.managed.setup, 299);
+    }
+
+    #[test]
+    fn a_missing_enabled_field_is_off() {
+        let s: DemoSettings = serde_json::from_str(r#"{"demo_number":"4075550100"}"#).unwrap();
+        assert!(!s.enabled);
+        assert_eq!(s.caps.seconds, 45);
+        assert_eq!(s.demo_number, "4075550100");
+    }
+
+    #[test]
+    fn verticals_are_the_three_templates() {
+        assert_eq!(vertical("plumbers").unwrap().2, "plumbing-");
+        assert_eq!(vertical("handyman").unwrap().2, "handyman-");
+        assert_eq!(vertical("junk").unwrap().2, "junk-removal-");
+        assert!(vertical("dentists").is_none());
+    }
+
+    #[test]
+    fn tokens_are_filled() {
+        let out = fill_tokens(
+            "Hi {caller_first_name}, sorry we missed your call! This is {business}.",
+            "Rivera Plumbing",
+            "there",
+        );
+        assert_eq!(
+            out,
+            "Hi there, sorry we missed your call! This is Rivera Plumbing."
+        );
+    }
+}

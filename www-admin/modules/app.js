@@ -24,6 +24,7 @@ import { CoreIntegration } from './core-integration.js';
 import { SmsCompliance } from './sms-compliance.js';
 import { OpsConsole, TenantsScreen, EmailProviderScreen } from './ops.js';
 import { SiteConfig } from './site-config.js';
+import { DemoLine } from './demo-line.js';
 import { Plans } from './plans.js';
 // Credit pricing v2 (DRAFT) — operator screen, kanban t_26081670.
 import { CreditPricingScreen } from './credit-pricing.js';
@@ -99,7 +100,7 @@ const App = () => {
   const pillarOpen = isPillarOpen(visiblePillars, S.view, S.adminPillar);
   const togglePillar = (p) => { S.adminPillar = pillarOpen(p) ? null : p.id; renderApp(); };
 
-  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, sms: SmsCompliance, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'credit-pricing': CreditPricingScreen, 'agency-overrides': AgencyOverridesScreen, 'campaign-templates': CampaignsAdmin, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys, onboarding: Onboarding };
+  const views = { dashboard: Dashboard, workspaces: Workspaces, portfolio: Portfolio, rules: ResponseRules, templates: Templates, contacts: Contacts, 'site-config': SiteConfig, 'demo-line': DemoLine, leads: Leads, deals: Deals, 'follow-ups': FollowUps, campaigns: Campaigns, tickets: Tickets, clients: Clients, calendar: CalendarView, lists: Lists, tags: Tags, core: CoreIntegration, sms: SmsCompliance, branding: Branding, 'email-templates': EmailTemplates, 'email-provider': EmailProviderScreen, 'ops': OpsConsole, plans: Plans, 'credit-pricing': CreditPricingScreen, 'agency-overrides': AgencyOverridesScreen, 'campaign-templates': CampaignsAdmin, 'my-plan': MyPlan, provisioning: Provisioning, tenants: TenantsScreen, team: Team, account: Account, mcp: Mcp, 'payment-providers': PaymentProviders, feedback: Feedback, 'api-keys': ApiKeys, onboarding: Onboarding };
   const CurrentView = views[S.view] || Dashboard;
 
   return html`<div class="flex w-full">

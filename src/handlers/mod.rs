@@ -23,6 +23,7 @@ pub mod coreswift_integration_handler;
 pub mod credit_pricing_handler;
 pub mod dashboard_handler;
 pub mod deals_handler;
+pub mod demo_handler;
 pub mod email_settings_handler;
 pub mod email_templates_handler;
 pub mod export_templates_handler;

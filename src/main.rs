@@ -23,6 +23,7 @@ mod config;
 mod credential_watch;
 mod credit_pricing;
 mod db;
+mod demo_line;
 // The outbound sender (card t_797826c8): envelope + `delivery_job` queue + the 30 s worker.
 mod delivery;
 mod email;

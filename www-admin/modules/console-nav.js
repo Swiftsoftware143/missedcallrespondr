@@ -19,6 +19,7 @@ export const ADMIN_PILLARS = [
     { id: 'ops', label: 'Operator Console', icon: '🛠', adminOnly: true },
     { id: 'dashboard', label: 'Dashboard', icon: '📊' },
     { id: 'site-config', label: 'Site Config', icon: '🌐', adminOnly: true },
+    { id: 'demo-line', label: 'Demo Line', icon: '🎧', adminOnly: true },
     { id: 'feedback', label: 'Feedback', icon: '💬', adminOnly: true }
   ] },
   { id: 'pil-engagement', label: 'Campaigns & Engagement', items: [

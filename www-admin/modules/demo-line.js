@@ -1,0 +1,111 @@
+// demo-line.js — the pre-sales DEMO LINE screen (admin only; the switch ships OFF).
+//
+// Claude design df365616, David approved 2027-01-01 (Muse seq 12645): ONE shared demo number,
+// /demo/plumbers (also handyman, junk), the visitor types the last 4 digits of their phone and the
+// page simulates ring -> miss and shows the text-back ON SCREEN — no SMS (pre-10DLC), no purchase.
+// Caps: 45 seconds a call, 3 calls a visitor per day, 30-day demo window.
+//
+// This screen is the ONLY place the switch is turned on. It reads/writes
+//   GET  /api/v1/admin/demo-line
+//   PUT  /api/v1/admin/demo-line
+// (both under /api/v1/admin/, so the platform-admin gate covers them).
+import { h, render, html, useState, useEffect, API } from './core.js';
+
+const DemoLine = () => {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [status, setStatus] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [number, setNumber] = useState('');
+  const [seconds, setSeconds] = useState(45);
+  const [perDay, setPerDay] = useState(3);
+  const [windowDays, setWindowDays] = useState(30);
+  const [monthly, setMonthly] = useState(149);
+  const [setup, setSetup] = useState(299);
+
+  const fill = (d) => {
+    setData(d);
+    setEnabled(!!d.enabled);
+    setNumber(d.demo_number || '');
+    setSeconds((d.caps && d.caps.seconds) || 45);
+    setPerDay((d.caps && d.caps.per_day) || 3);
+    setWindowDays((d.caps && d.caps.window_days) || 30);
+    setMonthly((d.managed && d.managed.monthly) || 0);
+    setSetup((d.managed && d.managed.setup) || 0);
+  };
+
+  useEffect(() => {
+    API.get('/admin/demo-line').then(fill).catch(e => setErr(e));
+  }, []);
+
+  if (err) return html`<div class="card"><h2 class="text-xl font-bold mb-4">Demo Line</h2><p class="text-red-500">Not available: ${String((err && err.message) || err)}</p></div>`;
+  if (!data) return html`<div class="card"><h2 class="text-xl font-bold mb-4">Demo Line</h2><p class="text-gray-500 text-sm">Loading...</p></div>`;
+
+  const num = (v, fallback) => { const n = parseInt(v, 10); return isNaN(n) ? fallback : n; };
+
+  const save = async (nextEnabled) => {
+    setStatus('Saving...');
+    try {
+      const r = await API.put('/admin/demo-line', {
+        enabled: nextEnabled === undefined ? enabled : nextEnabled,
+        demo_number: number,
+        caps: { seconds: num(seconds, 45), per_day: num(perDay, 3), window_days: num(windowDays, 30) },
+        managed: { monthly: num(monthly, 0), setup: num(setup, 0) }
+      });
+      fill(r);
+      setStatus(r && r.enabled ? 'Saved — the demo page is LIVE at /demo/plumbers' : 'Saved — the demo page is OFF (answers 404)');
+    } catch (e) {
+      setStatus('Not saved: ' + ((e && e.message) || 'request failed'));
+    }
+  };
+
+  return html`<div class="card">
+    <h2 class="text-xl font-bold mb-2">Demo Line</h2>
+    <p class="text-xs text-gray-500 mb-4">The pre-sales demo: one shared demo number, the demo pages below, a simulated ring → miss, the text-back shown ON SCREEN (no text is ever sent — pre-10DLC) and a two-sided price calculator. Nothing is sold on the demo page and no plan, price or customer is changed here.</p>
+
+    <div class="border rounded-lg p-4 mb-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-semibold">Demo line calls: <span style="color:${enabled ? '#16a34a' : '#dc2626'}">${enabled ? 'ON' : 'OFF'}</span></h3>
+          <p class="text-xs text-gray-500">Ships OFF. While OFF the demo pages answer 404 and the demo API refuses every call.</p>
+        </div>
+        <button class="btn" onClick=${() => save(!enabled)}>${enabled ? 'Switch demo line OFF' : 'Switch demo line ON'}</button>
+      </div>
+    </div>
+
+    <div class="border rounded-lg p-4 mb-4">
+      <h3 class="font-semibold mb-2">The one demo number</h3>
+      <p class="text-xs text-gray-400 mb-2">Shown on every demo page. Leave it blank and the page says "Not set yet" — nothing is dialed or texted from here.</p>
+      <input class="input" value=${number} onInput=${(e) => setNumber(e.target.value)} placeholder="e.g. (407) 555-0100" />
+    </div>
+
+    <div class="border rounded-lg p-4 mb-4">
+      <h3 class="font-semibold mb-2">Caps</h3>
+      <div class="grid grid-cols-3 gap-3">
+        <div><label class="block text-xs text-gray-600 mb-1">Seconds per demo call</label><input class="input" type="number" value=${seconds} onInput=${(e) => setSeconds(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Demo calls per visitor per day</label><input class="input" type="number" value=${perDay} onInput=${(e) => setPerDay(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Demo window (days)</label><input class="input" type="number" value=${windowDays} onInput=${(e) => setWindowDays(e.target.value)} /></div>
+      </div>
+    </div>
+
+    <div class="border rounded-lg p-4 mb-4">
+      <h3 class="font-semibold mb-2">Calculator — managed side</h3>
+      <p class="text-xs text-gray-400 mb-2">The "do it yourself" column is blank until the visitor picks a real plan; the managed column (Swift Impact) shows these two numbers, setup and monthly kept separate.</p>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block text-xs text-gray-600 mb-1">Managed monthly ($)</label><input class="input" type="number" value=${monthly} onInput=${(e) => setMonthly(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Managed setup ($, one-time)</label><input class="input" type="number" value=${setup} onInput=${(e) => setSetup(e.target.value)} /></div>
+      </div>
+    </div>
+
+    <button class="btn" onClick=${() => save()}>Save Demo Line settings</button>
+    <span class="text-sm ml-3">${status}</span>
+
+    <div class="border rounded-lg p-4 mt-4">
+      <h3 class="font-semibold mb-2">Demo pages</h3>
+      <p class="text-xs text-gray-500 mb-2">${data.page_paths.join(' · ')}</p>
+      <p class="text-xs text-gray-500">Demo calls recorded: ${data.calls_total} total · ${data.calls_today} in the last day · texts actually sent: ${data.sms_sent_total === 0 ? '0 (on-screen only)' : data.sms_sent_total}</p>
+    </div>
+  </div>`;
+};
+
+export { DemoLine };
