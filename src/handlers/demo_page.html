@@ -101,6 +101,9 @@ __NICHE_CARDS__
         <div><div class="lbl">Demo number</div><div class="num">__DEMO_NUMBER__</div></div>
         <div class="lbl">one shared line</div>
       </div>
+      <label for="bizName">Your business name (optional)</label>
+      <input id="bizName" type="text" maxlength="40" placeholder="e.g. Alvarez Plumbing" autocomplete="organization">
+      <p class="hint">Type it and the text-back answers as your own business.</p>
       <label for="last4">Last 4 digits of your phone</label>
       <input id="last4" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off">
       <label>Which text-back flow do you want to see?</label>
@@ -178,6 +181,7 @@ __NICHE_CARDS__
   var last4 = document.getElementById('last4');
   var tplpick = document.getElementById('tplpick');
   var pickedLine = document.getElementById('pickedLine');
+  var bizEl = document.getElementById('bizName');
 
   var planPick = document.getElementById('planPick');
   if (planPick) {
@@ -188,6 +192,13 @@ __NICHE_CARDS__
 
   function showError(msg) { errEl.textContent = msg || ''; }
   function setState(text, cls) { stateEl.textContent = text; stateEl.className = 'state ' + (cls || ''); }
+  function bizName() { return bizEl ? bizEl.value.trim() : ''; }
+  /* Visitor personalisation: their own business name replaces the demo business name. */
+  function personalize(text, n) {
+    var b = bizName();
+    if (!b || !n || !n.business) { return text; }
+    return text.split(n.business).join(b);
+  }
 
   function post(url, body) {
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -214,7 +225,7 @@ __NICHE_CARDS__
       b.textContent = t.name;
       span.appendChild(b);
       span.appendChild(document.createElement('br'));
-      span.appendChild(document.createTextNode(t.text));
+      span.appendChild(document.createTextNode(personalize(t.text, n)));
       lab.appendChild(inp);
       lab.appendChild(span);
       tplpick.appendChild(lab);
@@ -243,6 +254,10 @@ __NICHE_CARDS__
   }
   if (picked) { pickNiche(picked); }
 
+  if (bizEl) {
+    bizEl.addEventListener('input', function () { renderFlow(picked); });
+  }
+
   btn.addEventListener('click', function () {
     var digits = (last4.value || '').replace(/\D/g, '');
     if (digits.length !== 4) { showError('Enter the last 4 digits of your phone.'); last4.focus(); return; }
@@ -259,7 +274,7 @@ __NICHE_CARDS__
       })
       .then(function (res) {
         setState('Missed call', 'missed');
-        return post('/api/v1/public/demo/call/' + res.id + '/miss', { template_id: templateId });
+        return post('/api/v1/public/demo/call/' + res.id + '/miss', { template_id: templateId, business: bizName() || null });
       })
       .then(function (res) {
         var b = document.createElement('div');

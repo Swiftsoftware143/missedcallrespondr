@@ -48,6 +48,10 @@ pub struct Niche {
     pub icon: &'static str,
     pub prefix: &'static str,
     pub business: &'static str,
+    /// Default "average job value" for the clone calculator (swiftimpactsolutions.com's
+    /// "What are missed calls costing you?" card, Muse seq 12677: Home Services $350, ...,
+    /// Generic $500). Editable on the page.
+    pub job_value: &'static str,
 }
 
 /// The niche cards, in page order: HOME SERVICES first, a few other niches, then GENERIC /
@@ -61,6 +65,7 @@ pub static NICHES: [Niche; 6] = [
         icon: "🏠",
         prefix: "home-services-",
         business: "Rivera & Sons",
+        job_value: "350",
     },
     Niche {
         slug: "plumbing",
@@ -69,6 +74,7 @@ pub static NICHES: [Niche; 6] = [
         icon: "🚿",
         prefix: "plumbing-",
         business: "Rivera & Sons",
+        job_value: "350",
     },
     Niche {
         slug: "hvac",
@@ -77,6 +83,7 @@ pub static NICHES: [Niche; 6] = [
         icon: "❄️",
         prefix: "hvac-",
         business: "Northgate Air",
+        job_value: "600",
     },
     Niche {
         slug: "handyman",
@@ -85,6 +92,7 @@ pub static NICHES: [Niche; 6] = [
         icon: "🛠️",
         prefix: "handyman-",
         business: "Cornerstone Home Repair",
+        job_value: "250",
     },
     Niche {
         slug: "junk-removal",
@@ -93,6 +101,7 @@ pub static NICHES: [Niche; 6] = [
         icon: "🚚",
         prefix: "junk-removal-",
         business: "ClearOut",
+        job_value: "300",
     },
     Niche {
         slug: "generic",
@@ -101,7 +110,53 @@ pub static NICHES: [Niche; 6] = [
         icon: "✨",
         prefix: "general-",
         business: "Summit Services",
+        job_value: "500",
     },
+];
+
+/// The SwiftImpact Solutions managed-service demo page (David's final demo build, Muse seq
+/// 12662): the managed side is a CLONE of the swiftimpactsolutions.com MissedCallRespondr page
+/// (same brand, same "What are missed calls costing you?" calculator, same managed plan card,
+/// same FAQ), with the demo line and the onboarding on it.
+///
+/// The 6-step onboarding is the managed path only (swiftimpact-ceo terms, seq 12666/12677):
+/// step 2 is the niche intake ("Which trades and service area?"). The callback books into the
+/// SwiftImpact Solutions booking destination — the same link the live SwiftImpact page uses,
+/// so the button is never a dead link.
+pub const CAL_CALLBACK_URL: &str = "https://chat.swiftimpactsolutions.com/c/sofia-e5ad4";
+pub const CAL_CALLBACK_LABEL: &str = "Book your onboarding call — pick a time";
+
+/// The hero the managed clone clones verbatim from the swiftimpactsolutions.com
+/// MissedCallRespondr page (h1 + hero sub).
+pub const MANAGED_HEADING: &str = "MissedCall Respondr: Automatic Text Backs for Missed Calls";
+pub const MANAGED_LEDE: &str = "A personalized text reply goes back automatically when you miss a call, so you can pick up the conversation.";
+
+/// The six onboarding steps (managed side only): (title, detail).
+pub const ONBOARDING_STEPS: [(&str, &str); 6] = [
+    (
+        "Book your onboarding call",
+        "Pick a time on the calendar. A SwiftImpact Solutions person calls you back at that time.",
+    ),
+    (
+        "Niche intake",
+        "Which trades and service area do you cover? Tell us what you do and where you work.",
+    ),
+    (
+        "Your text-back copy",
+        "We write the missed-call reply for your business. You read it and approve the wording.",
+    ),
+    (
+        "Your business number",
+        "We connect your business number and set the missed-call text-back on it.",
+    ),
+    (
+        "We switch it on",
+        "SwiftImpact Solutions configures and tests everything, then turns your line live.",
+    ),
+    (
+        "You're live — hands off",
+        "We monitor and support it month to month. You just answer the customers who text back.",
+    ),
 ];
 
 /// The two side-specific demo pages: the SaaS do-it-yourself page and the managed-service
@@ -629,6 +684,25 @@ pub async fn check_caps(pool: &PgPool, visitor_key: &str, caps: &Caps) -> CapDec
     }
 }
 
+/// The visitor's own business name for the on-screen text-back (optional personalisation,
+/// Demo v2): trimmed, control characters dropped, capped at 60 chars. Empty -> None, so the
+/// niche's demo business name is used.
+pub fn clean_business(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(60)
+        .collect();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 /// Replace the merge tokens with demo values so the on-screen text reads like a real text-back.
 pub fn fill_tokens(text: &str, business: &str, caller_first_name: &str) -> String {
     text.replace("{business}", business)
@@ -849,5 +923,44 @@ mod tests {
         );
         assert!(!out.contains('{'), "a raw merge token leaked: {out}");
         assert!(out.contains("10:30 AM"));
+    }
+
+    #[test]
+    fn the_visitor_business_name_is_cleaned_and_capped() {
+        assert_eq!(clean_business(None), None);
+        assert_eq!(clean_business(Some("   ")), None);
+        assert_eq!(
+            clean_business(Some("  Alvarez Plumbing ")),
+            Some("Alvarez Plumbing".to_string())
+        );
+        assert_eq!(
+            clean_business(Some("A\u{0}B\nC")),
+            Some("ABC".to_string()),
+            "control characters are dropped"
+        );
+        assert_eq!(
+            clean_business(Some(&"x".repeat(80))).unwrap().len(),
+            60,
+            "the name is capped"
+        );
+    }
+
+    #[test]
+    fn every_niche_carries_a_calculator_job_value_and_six_onboarding_steps() {
+        for n in &NICHES {
+            assert!(
+                n.job_value.parse::<u32>().is_ok(),
+                "{} has a numeric job value for the clone calculator",
+                n.slug
+            );
+        }
+        assert_eq!(ONBOARDING_STEPS.len(), 6);
+        assert!(ONBOARDING_STEPS[1]
+            .0
+            .to_lowercase()
+            .contains("niche intake"));
+        assert!(ONBOARDING_STEPS
+            .iter()
+            .all(|(t, d)| !t.is_empty() && !d.is_empty()));
     }
 }

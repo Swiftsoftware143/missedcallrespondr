@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>__PAGE_TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* SwiftImpact Solutions brand layer — the same tokens the swiftimpactsolutions.com
+   MissedCallRespondr page uses (assets/css/brand.css). Inlined so the page stands alone. */
+:root {
+  --si-red:#de0a07; --si-deep:#a30705; --si-black:#1b2830; --si-white:#ffffff;
+  --si-font-heading:'Oswald', sans-serif; --si-font-body:'Roboto', sans-serif;
+  --si-surface:#22323d; --si-surface-2:#16212a; --si-line:rgba(255,255,255,.12);
+  --si-muted:rgba(255,255,255,.76); --si-radius:12px;
+}
+*, *::before, *::after { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+html, body { margin:0; padding:0; background:var(--si-black); color:var(--si-white); }
+body { font-family:var(--si-font-body); font-size:17px; line-height:1.65; overflow-x:hidden; }
+img { max-width:100%; height:auto; display:block; }
+a { color:var(--si-white); }
+a:hover { color:var(--si-red); }
+p { margin:0 0 1rem; }
+h1,h2,h3,h4 { font-family:var(--si-font-heading); }
+.container { max-width:1140px; margin-left:auto; margin-right:auto; padding-left:20px; padding-right:20px; width:100%; }
+
+/* header */
+.site-head { position:sticky; top:0; z-index:10; background:var(--si-surface-2); border-bottom:1px solid var(--si-line); }
+.head-inner { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding-top:12px; padding-bottom:12px; }
+.brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; color:var(--si-white); }
+.brand img { width:44px; height:44px; border-radius:8px; }
+.brand-word { font-family:var(--si-font-heading); font-size:1.15rem; letter-spacing:.06em; text-transform:uppercase; line-height:1.05; white-space:nowrap; }
+.brand-word span { color:var(--si-red); }
+.demo-badge { font-family:var(--si-font-heading); font-size:.78rem; letter-spacing:.06em; text-transform:uppercase; color:var(--si-red); border:1px solid var(--si-line); border-radius:999px; padding:5px 12px; }
+
+/* buttons */
+.btn-gradient { display:inline-block; background:linear-gradient(135deg, var(--si-red), var(--si-deep)); color:var(--si-white); border:0; border-radius:10px; padding:15px 28px; font-family:var(--si-font-heading); text-transform:uppercase; letter-spacing:.5px; text-decoration:none; transition:.2s; cursor:pointer; font-size:1rem; }
+.btn-gradient:hover { filter:brightness(1.08); color:var(--si-white); }
+.btn-gradient:disabled { opacity:.5; cursor:not-allowed; }
+.btn-ghost { display:inline-block; padding:14px 26px; border-radius:10px; border:1px solid var(--si-line); background:linear-gradient(135deg, rgba(222,10,7,.16), rgba(163,7,5,.16)); color:var(--si-white); font-family:var(--si-font-heading); text-transform:uppercase; letter-spacing:.5px; font-size:.95rem; text-decoration:none; transition:.2s; }
+.btn-ghost:hover { color:var(--si-white); border-color:var(--si-red); background:linear-gradient(135deg, rgba(222,10,7,.32), rgba(163,7,5,.32)); }
+
+/* hero */
+.hero { background:radial-gradient(1100px 460px at 12% -10%, rgba(222,10,7,.30), transparent 62%), linear-gradient(160deg, var(--si-surface-2), var(--si-black) 70%); border-bottom:1px solid var(--si-line); }
+.hero-inner { padding-top:56px; padding-bottom:56px; }
+.hero h1 { font-size:clamp(1.85rem, 5vw, 3rem); line-height:1.14; margin:0 0 14px; text-transform:uppercase; letter-spacing:.01em; }
+.hero h1::after { content:""; display:block; width:74px; height:5px; margin-top:18px; border-radius:3px; background:linear-gradient(90deg, var(--si-red), var(--si-deep)); }
+.hero-sub { font-size:clamp(1.02rem, 2.2vw, 1.2rem); color:var(--si-muted); max-width:62ch; margin:0 0 22px; }
+.hero-cta { display:flex; flex-wrap:wrap; gap:12px; margin:0; }
+
+/* sections */
+.section { padding:52px 0; border-bottom:1px solid var(--si-line); }
+.section-alt { background:var(--si-surface-2); }
+.section h2 { font-size:clamp(1.35rem, 3.2vw, 1.9rem); line-height:1.22; margin:0 0 14px; text-transform:uppercase; letter-spacing:.01em; }
+.lede { color:var(--si-muted); max-width:70ch; margin:0 0 26px; }
+.grid-tiered { display:grid; grid-template-columns:1fr; gap:24px; }
+@media (min-width:640px) { .grid-tiered { grid-template-columns:repeat(2,1fr); } }
+@media (min-width:960px) { .grid-tiered { grid-template-columns:repeat(3,1fr); } }
+.card { background:var(--si-surface); border:1px solid var(--si-line); border-top:3px solid var(--si-red); border-radius:var(--si-radius); padding:22px 20px; }
+.card h3 { font-size:1.1rem; margin:0 0 8px; text-transform:uppercase; letter-spacing:.02em; }
+.card p { margin:0; color:var(--si-muted); font-size:.97rem; }
+
+/* the demo widget */
+.panel { background:var(--si-surface); border:1px solid var(--si-line); border-top:3px solid var(--si-red); border-radius:var(--si-radius); padding:22px 20px; }
+.panel h3 { font-size:1.1rem; margin:0 0 10px; text-transform:uppercase; letter-spacing:.02em; }
+.hint { font-size:.88rem; color:var(--si-muted); margin:0 0 12px; }
+.demo-grid { display:grid; grid-template-columns:1.1fr .9fr; gap:24px; margin-top:20px; }
+@media (max-width:900px) { .demo-grid { grid-template-columns:1fr; } }
+.demo-number { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; background:var(--si-surface-2); border:1px dashed var(--si-red); border-radius:12px; margin-bottom:6px; }
+.demo-number .num { font-family:var(--si-font-heading); font-size:1.35rem; font-weight:700; letter-spacing:.5px; }
+.demo-number .lbl { font-size:.72rem; color:var(--si-muted); text-transform:uppercase; letter-spacing:.08em; }
+.field { display:block; font-family:var(--si-font-heading); text-transform:uppercase; letter-spacing:.04em; font-size:.9rem; margin:14px 0 6px; }
+input[type="text"], input[type="number"], select { width:100%; padding:11px 13px; font-family:var(--si-font-heading); font-size:1.05rem; color:var(--si-white); background:var(--si-surface-2); border:1px solid var(--si-line); border-radius:10px; -webkit-appearance:none; appearance:none; }
+input:focus, select:focus { outline:2px solid var(--si-red); outline-offset:2px; }
+.tplpick { display:grid; gap:8px; margin-top:4px; }
+.tplpick label { display:flex; gap:8px; align-items:flex-start; font-weight:500; font-size:.9rem; color:var(--si-white); border:1px solid var(--si-line); border-radius:10px; padding:8px 10px; margin:0; cursor:pointer; background:var(--si-surface-2); }
+.tplpick input { width:auto; margin-top:3px; }
+.primary { display:block; width:100%; margin-top:14px; text-align:center; }
+.caps { font-size:.8rem; color:var(--si-muted); margin-top:10px; }
+.err { color:#ff8a80; font-size:.88rem; margin-top:8px; min-height:1em; }
+.phone { background:var(--si-surface-2); border:1px solid var(--si-line); border-radius:22px; padding:14px; display:flex; }
+.phone .screen { background:var(--si-black); border:1px solid var(--si-line); border-radius:16px; flex:1; padding:16px; display:flex; flex-direction:column; gap:12px; min-height:300px; }
+.phone .who { font-size:.78rem; color:var(--si-muted); text-align:center; }
+.phone .state { text-align:center; font-family:var(--si-font-heading); font-weight:700; font-size:1.1rem; letter-spacing:.04em; text-transform:uppercase; }
+.ring { color:var(--si-red); animation:pulse 1s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+.missed { color:#ff8a80; }
+.bubble { align-self:flex-start; background:var(--si-surface); border:1px solid var(--si-line); border-left:3px solid var(--si-red); color:var(--si-white); padding:10px 12px; border-radius:14px 14px 14px 4px; font-size:.92rem; line-height:1.45; max-width:92%; }
+.bubble .tpl { display:block; font-family:var(--si-font-heading); font-size:.72rem; letter-spacing:.04em; color:var(--si-muted); margin-top:6px; }
+.nosms { font-size:.8rem; color:var(--si-muted); border:1px dashed var(--si-line); border-radius:10px; padding:8px 10px; }
+
+/* the niche picker: FLIP CARDS (brand palette) */
+.nichegrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; }
+.flip { perspective:900px; background:none; border:0; padding:0; height:132px; cursor:pointer; text-align:center; font:inherit; color:var(--si-white); }
+.flip .turn { position:relative; display:block; width:100%; height:100%; transition:transform .5s; transform-style:preserve-3d; }
+.flip:hover .turn, .flip:focus-visible .turn, .flip.selected .turn { transform:rotateY(180deg); }
+.flip .face { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; border-radius:14px; border:1px solid var(--si-line); background:var(--si-surface); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:10px; }
+.flip .ico { font-size:26px; line-height:1; }
+.flip .name { font-family:var(--si-font-heading); font-weight:600; font-size:1rem; letter-spacing:.02em; text-transform:uppercase; }
+.flip .blurb { font-size:.72rem; color:var(--si-muted); line-height:1.3; }
+.flip .back { transform:rotateY(180deg); background:var(--si-surface-2); border-color:var(--si-red); }
+.flip .flow { font-size:.78rem; font-weight:700; color:var(--si-white); }
+.flip .flows { font-size:.72rem; color:var(--si-muted); line-height:1.35; }
+.flip.selected .face.front { border-color:var(--si-red); }
+.flip .pick { font-family:var(--si-font-heading); font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; color:var(--si-red); font-weight:700; }
+.picked { margin-top:12px; font-size:.88rem; color:var(--si-white); background:var(--si-surface-2); border:1px solid var(--si-line); border-left:3px solid var(--si-red); border-radius:10px; padding:8px 10px; }
+
+/* the cloned "What are missed calls costing you?" calculator */
+.mcc { background:var(--si-surface); border:1px solid var(--si-line); border-top:3px solid var(--si-red); border-radius:var(--si-radius); padding:24px 22px; }
+.mcc-grid { display:grid; grid-template-columns:1fr; gap:20px; }
+@media (min-width:760px) { .mcc-grid { grid-template-columns:1fr 1fr; gap:20px 32px; } .mcc-wide { grid-column:1 / -1; } }
+.mcc-field label { display:block; font-family:var(--si-font-heading); text-transform:uppercase; letter-spacing:.04em; line-height:1.3; font-size:.95rem; margin-bottom:12px; }
+.mcc-warn { margin:8px 0 0; font-size:.88rem; color:#ff8a80; }
+.mcc-warn[hidden] { display:none; }
+.mcc-result { margin-top:22px; padding-top:20px; border-top:1px solid var(--si-line); }
+.mcc-result-line { margin:0 0 8px; font-size:1.05rem; }
+.mcc-result-line strong { font-family:var(--si-font-heading); font-size:1.35rem; color:var(--si-red); }
+.mcc-note { margin:0; font-size:.88rem; color:var(--si-muted); }
+.mcc-cta { margin:20px 0 0; }
+
+/* managed plan card */
+.grid-plans { display:grid; grid-template-columns:minmax(0,1fr); max-width:640px; margin:0 auto; gap:20px; }
+.plan { position:relative; display:flex; flex-direction:column; background:var(--si-surface); border:1px solid var(--si-line); border-radius:var(--si-radius); padding:26px 22px; }
+.plan-popular { border-color:var(--si-red); box-shadow:0 18px 40px rgba(222,10,7,.22); }
+.plan-badge { position:absolute; top:-13px; left:22px; background:linear-gradient(135deg, var(--si-red), var(--si-deep)); color:var(--si-white); font-family:var(--si-font-heading); text-transform:uppercase; letter-spacing:.08em; font-size:.7rem; padding:5px 12px; border-radius:20px; margin:0; }
+.plan h3 { margin:0 0 4px; font-size:1.3rem; text-transform:uppercase; letter-spacing:.04em; }
+.plan-scope { margin:0 0 14px; font-size:.85rem; color:var(--si-muted); text-transform:uppercase; letter-spacing:.06em; }
+.plan-price { margin:0 0 12px; }
+.plan-amount { font-family:var(--si-font-heading); font-size:2.4rem; line-height:1; color:var(--si-white); }
+.plan-period { color:var(--si-red); font-size:.95rem; text-transform:uppercase; letter-spacing:.05em; }
+.mcr-mo { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; }
+.mcr-plus { font-family:var(--si-font-heading); font-size:1.4rem; color:var(--si-muted); }
+.plan-blurb { font-size:.95rem; color:var(--si-muted); }
+.plan-cta { margin:auto 0 0; padding-top:16px; }
+.plan-cta .btn-gradient { width:100%; text-align:center; padding:13px 18px; font-size:.9rem; }
+.plan .inc { margin-top:6px; font-size:.95rem; font-weight:600; color:var(--si-white); }
+.plan .pack { margin-top:8px; font-size:.92rem; color:var(--si-white); background:var(--si-surface-2); border:1px solid var(--si-line); border-radius:10px; padding:8px 10px; }
+.plan .offer { margin-top:10px; background:rgba(222,10,7,.16); border:1px solid var(--si-red); color:var(--si-white); border-radius:10px; padding:8px 10px; font-size:.92rem; }
+.mcr-fineprint { margin:18px auto 0; max-width:640px; font-size:.88rem; color:var(--si-muted); }
+
+/* six-step onboarding */
+.steps { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr; gap:16px; }
+@media (min-width:700px) { .steps { grid-template-columns:1fr 1fr; gap:18px 24px; } }
+.steps .step { display:flex; gap:14px; align-items:flex-start; background:var(--si-surface); border:1px solid var(--si-line); border-radius:var(--si-radius); padding:18px 18px; }
+.steps .num { flex:0 0 38px; width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-family:var(--si-font-heading); font-size:1.05rem; font-weight:700; color:var(--si-white); background:linear-gradient(135deg, var(--si-red), var(--si-deep)); }
+.steps h3 { margin:2px 0 4px; font-size:1.02rem; text-transform:uppercase; letter-spacing:.02em; }
+.steps p { margin:0; font-size:.93rem; color:var(--si-muted); }
+
+/* faq */
+.faq-row { background:var(--si-surface); border:1px solid var(--si-line); border-radius:var(--si-radius); padding:16px 20px; margin-bottom:12px; }
+.faq-row summary { cursor:pointer; font-family:var(--si-font-heading); font-size:1.05rem; letter-spacing:.02em; list-style:none; }
+.faq-row summary::-webkit-details-marker { display:none; }
+.faq-row summary::after { content:" +"; color:var(--si-red); }
+.faq-row[open] summary::after { content:" \2013"; }
+.faq-row p { margin:12px 0 0; color:var(--si-muted); }
+
+/* cta band + footer */
+.section-cta { background:radial-gradient(900px 320px at 80% 0%, rgba(222,10,7,.28), transparent 60%), var(--si-surface-2); }
+.cta-inner { text-align:center; }
+.cta-inner .lede { margin-left:auto; margin-right:auto; }
+.cta-inner .hero-cta { justify-content:center; }
+.site-foot { background:var(--si-surface-2); padding-top:44px; }
+.foot-grid { display:grid; grid-template-columns:1fr; gap:28px; padding-bottom:28px; }
+@media (min-width:720px) { .foot-grid { grid-template-columns:1.4fr 1fr; } }
+.foot-blurb { color:var(--si-muted); font-size:.92rem; margin:14px 0 0; }
+.foot-blurb a { color:var(--si-red); text-decoration:none; }
+.foot-h { font-size:.9rem; text-transform:uppercase; letter-spacing:.1em; margin:0 0 12px; color:var(--si-red); }
+.foot-list { list-style:none; margin:0; padding:0; font-size:.93rem; }
+.foot-list li { margin-bottom:8px; }
+.foot-list a { text-decoration:none; color:var(--si-muted); }
+.foot-list a:hover { color:var(--si-white); }
+.foot-legal { border-top:1px solid var(--si-line); padding-top:18px; padding-bottom:26px; font-size:.85rem; color:var(--si-muted); }
+.foot-legal p { margin:0 0 .5rem; }
+
+@media (max-width:640px) {
+  body { font-size:16px; }
+  .hero-inner { padding-top:38px; padding-bottom:38px; }
+  .section { padding:38px 0; }
+  .plan-amount { font-size:2.1rem; }
+  .btn-gradient, .btn-ghost { width:100%; text-align:center; }
+  .hero-cta { gap:10px; }
+}
+</style>
+</head>
+<body>
+<header class="site-head">
+  <div class="container head-inner">
+    <a class="brand" href="#top">
+      <img src="https://media.clicksites.ai/clicksites/uploads/288/1726771349431_SIS%20favicon.png" alt="SwiftImpact Solutions" width="44" height="44">
+      <span class="brand-word">SwiftImpact <span>Solutions</span></span>
+    </a>
+    <span class="demo-badge">MissedCall Respondr demo · onboarding calendar inside</span>
+  </div>
+</header>
+<main id="top">
+  <section class="hero">
+    <div class="container hero-inner">
+      <h1>__HEADING__</h1>
+      <p class="hero-sub">__LEDE__</p>
+      <p class="hero-cta"><a class="btn-gradient" href="__CAL_URL__">__CAL_LABEL__</a><a class="btn-ghost" href="#demo">Try the demo line</a></p>
+    </div>
+  </section>
+
+  <section class="section" id="demo">
+    <div class="container">
+      <h2>See it work — pick your niche</h2>
+      <p class="lede">Tap a card — it flips to show the flow template built for that niche. The text-back below and the demo call follow the niche you picked.</p>
+      <div class="nichegrid" id="nicheGrid" role="radiogroup" aria-label="Pick your niche">
+__NICHE_CARDS__
+      </div>
+      <div class="picked" id="pickedLine" aria-live="polite">__PICKED_LINE__</div>
+
+      <div class="demo-grid">
+        <div class="panel">
+          <h3>The demo line</h3>
+          <div class="demo-number">
+            <div><div class="lbl">Demo number</div><div class="num">__DEMO_NUMBER__</div></div>
+            <div class="lbl">one shared line</div>
+          </div>
+          <label class="field" for="bizName">Your business name (optional)</label>
+          <input id="bizName" type="text" maxlength="40" placeholder="e.g. Alvarez Plumbing" autocomplete="organization">
+          <p class="hint">Type it and the text-back answers as your own business.</p>
+          <label class="field" for="last4">Last 4 digits of your phone</label>
+          <input id="last4" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off">
+          <label class="field">Which text-back flow do you want to see?</label>
+          <div class="tplpick" id="tplpick">__TEMPLATE_PICKS__</div>
+          <button class="btn-gradient primary" id="callBtn" type="button">Call the demo line</button>
+          <div class="err" id="err" role="alert"></div>
+          <div class="caps">Caps on this demo line: __CAPS_SECONDS__ seconds a call · __CAPS_PER_DAY__ demo calls a day · __CAPS_WINDOW__-day demo window.</div>
+        </div>
+
+        <div class="phone" aria-live="polite">
+          <div class="screen">
+            <div class="who">Calling <span id="whoNum">__DEMO_NUMBER__</span> · <span id="whoBiz">__BUSINESS__</span></div>
+            <div class="state" id="state">Ready</div>
+            <div id="thread"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="missed-call-calculator">
+    <div class="container">
+      <h2>What are missed calls costing you?</h2>
+      <p class="lede">Enter your numbers. See what unanswered calls add up to every month.</p>
+      <div class="mcc">
+        <div class="mcc-grid">
+          <div class="mcc-field">
+            <label for="mcc-missed">Missed calls per day</label>
+            <input id="mcc-missed" type="number" inputmode="numeric" min="0" step="1" value="11">
+          </div>
+          <div class="mcc-field">
+            <label for="mcc-converted">Converted calls per day</label>
+            <input id="mcc-converted" type="number" inputmode="numeric" min="0" step="1" value="3" max="11" aria-describedby="mcc-clamp-msg">
+            <p class="mcc-warn" id="mcc-clamp-msg" hidden>Can't exceed missed calls per day.</p>
+          </div>
+          <div class="mcc-field">
+            <label for="mcc-value">Average job value ($)</label>
+            <input id="mcc-value" type="number" inputmode="numeric" min="0" step="50" value="__CALC_JOB_VALUE__">
+          </div>
+          <div class="mcc-field">
+            <label for="mcc-days">Days open per month</label>
+            <input id="mcc-days" type="number" inputmode="numeric" min="1" max="31" step="1" value="25">
+          </div>
+        </div>
+        <p class="mcc-cta"><button class="btn-gradient" id="mcc-calc" type="button">Get estimate</button></p>
+        <div class="mcc-result">
+          <p class="mcc-result-line" role="status" aria-live="polite">Estimated revenue lost to missed calls: <strong id="mcc-month">$22,500</strong> per month and <strong id="mcc-year">$270,000</strong> per year.</p>
+          <p class="mcc-note" id="mcc-note">Assumes 25 days a month. This is a rough estimate based on the numbers you enter.</p>
+        </div>
+        <noscript><p class="mcc-note">Turn on JavaScript to use the calculator.</p></noscript>
+        <p class="mcc-cta"><a class="btn-gradient" href="__CAL_URL__">Find out how to recover it</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2>Automated Missed Call Responses Help You Follow Up Faster</h2>
+      <div class="grid-tiered">
+        <article class="card">
+          <h3>Instant Engagement</h3>
+          <p>MissedCall Respondr automatically sends a personalized text message to every missed caller, engaging them immediately and preventing them from going cold.</p>
+        </article>
+        <article class="card">
+          <h3>Capture Valuable Leads</h3>
+          <p>The automated message can gather crucial information like names, emails and inquiries, converting missed calls into valuable leads for your business.</p>
+        </article>
+        <article class="card">
+          <h3>Boost Conversions</h3>
+          <p>By responding promptly and providing helpful information, MissedCall Respondr increases the likelihood of potential customers engaging, leading to higher conversion rates.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-alt">
+    <div class="container">
+      <h2>MissedCall Respondr Services</h2>
+      <div class="grid-tiered">
+        <article class="card">
+          <h3>Automated Text Responses</h3>
+          <p>Respond instantly to missed calls with personalized messages.</p>
+        </article>
+        <article class="card">
+          <h3>Lead Capture &amp; Nurturing</h3>
+          <p>Capture valuable leads and nurture them with automated follow-up messages.</p>
+        </article>
+        <article class="card">
+          <h3>Customizable Templates &amp; Branding</h3>
+          <p>Create personalized text templates that match your brand and messaging.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pricing">
+    <div class="container">
+      <h2>Managed plan</h2>
+      <p class="lede">MissedCall Respondr is a managed service. We set it up, run it, and keep it working for you.</p>
+      <div class="grid-plans">
+        <article class="plan plan-popular">
+          <p class="plan-badge">Managed</p>
+          <h3>MissedCall Respondr</h3>
+          <p class="plan-scope">Managed by SwiftImpact Solutions</p>
+          <p class="plan-price"><span class="plan-amount">$__MANAGED_SETUP__</span> <span class="plan-period">setup</span></p>
+          <p class="plan-price mcr-mo"><span class="mcr-plus" aria-hidden="true">+</span> <span class="plan-amount">$__MANAGED_MONTHLY__</span> <span class="plan-period">/mo</span></p>
+          <p class="plan-blurb">We configure your missed-call text-back, the message copy and your numbers for you, then keep it running month to month.</p>
+          __MANAGED_INCLUSIONS__
+          __MANAGED_PACK__
+          __MANAGED_OFFER__
+          <p class="plan-cta"><a class="btn-gradient" href="__CAL_URL__">Get started</a></p>
+        </article>
+      </div>
+      <p class="mcr-fineprint">Managed service only — SwiftImpact Solutions sets it up and runs it for you. Included usage resets each month. Prices shown for the demo only — nothing is bought on this page.</p>
+    </div>
+  </section>
+
+  <section class="section section-alt" id="onboarding">
+    <div class="container">
+      <h2>How onboarding works — six steps, done for you</h2>
+      <p class="lede">SwiftImpact Solutions onboards you on a call. You do not configure anything — we complete the six steps with you.</p>
+      <ol class="steps">
+__ONBOARDING_STEPS__
+      </ol>
+      <p class="hero-cta" style="margin-top:26px"><a class="btn-gradient" href="__CAL_URL__">__CAL_LABEL__</a></p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <h2>Frequently asked questions</h2>
+      <details class="faq-row">
+        <summary>What types of businesses can benefit from MissedCall Respondr?</summary>
+        <p>Any business that receives a high volume of calls and needs timely communication — service providers, healthcare professionals, home services, and local retail among them.</p>
+      </details>
+      <details class="faq-row">
+        <summary>Can MissedCall Respondr handle multiple missed calls simultaneously?</summary>
+        <p>Yes. It is designed to handle multiple missed calls at the same time, so every caller gets a response without delay.</p>
+      </details>
+      <details class="faq-row">
+        <summary>How quickly does MissedCall Respondr send a response after a missed call?</summary>
+        <p>Almost immediately after a missed call is detected — typically within a few seconds.</p>
+      </details>
+      <details class="faq-row">
+        <summary>What happens if a caller replies to the automated response?</summary>
+        <p>You receive their message and can follow up as needed. MissedCall Respondr does not automate replies to incoming messages.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="section section-cta">
+    <div class="container cta-inner">
+      <h2>Stop missing out on important conversations!</h2>
+      <p class="lede">Get MissedCall Respondr and follow up with missed callers automatically.</p>
+      <p class="hero-cta">
+        <a class="btn-gradient" href="__CAL_URL__">__CAL_LABEL__</a>
+        <a class="btn-ghost" href="#pricing">See pricing</a>
+      </p>
+    </div>
+  </section>
+</main>
+<footer class="site-foot">
+  <div class="container foot-grid">
+    <div>
+      <a class="brand" href="#top">
+        <img src="https://media.clicksites.ai/clicksites/uploads/288/1726771349431_SIS%20favicon.png" alt="SwiftImpact Solutions" width="40" height="40">
+        <span class="brand-word">SwiftImpact <span>Solutions</span></span>
+      </a>
+      <p class="foot-blurb">Client acquisition systems: lead generation, automation and CRM that turn attention into revenue.</p>
+      <p class="foot-blurb"><a href="__CAL_URL__">info@swiftimpactsolutions.com</a></p>
+    </div>
+    <div>
+      <h3 class="foot-h">MissedCall Respondr</h3>
+      <ul class="foot-list">
+        <li><a href="#demo">Try the demo line</a></li>
+        <li><a href="#missed-call-calculator">What are missed calls costing you?</a></li>
+        <li><a href="#pricing">Managed plan</a></li>
+        <li><a href="#onboarding">How onboarding works</a></li>
+        <li><a href="https://l.swiftimpactsolutions.com/privacy">SwiftImpact Solutions Privacy Policy</a></li>
+        <li><a href="https://l.swiftimpactsolutions.com/terms">SwiftImpact Solutions Terms of Service</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="container foot-legal">
+    <p>On-screen preview only: no text message is sent from this demo, because A2P 10DLC registration is not live yet. Nothing here is a purchase.</p>
+    <p>&copy; 2026 SwiftImpact Solutions. All rights reserved.</p>
+  </div>
+</footer>
+<script id="demo-config" type="application/json">__CONFIG_JSON__</script>
+<script>
+(function () {
+  var cfg = {};
+  try { cfg = JSON.parse(document.getElementById('demo-config').textContent); } catch (e) {}
+  var niches = cfg.niches || [];
+  var bySlug = {};
+  niches.forEach(function (n) { bySlug[n.slug] = n; });
+  var picked = cfg.niche || cfg.vertical || (niches[0] && niches[0].slug) || '';
+  var btn = document.getElementById('callBtn');
+  var stateEl = document.getElementById('state');
+  var thread = document.getElementById('thread');
+  var errEl = document.getElementById('err');
+  var last4 = document.getElementById('last4');
+  var tplpick = document.getElementById('tplpick');
+  var pickedLine = document.getElementById('pickedLine');
+  var bizEl = document.getElementById('bizName');
+  var whoBiz = document.getElementById('whoBiz');
+
+  function showError(msg) { errEl.textContent = msg || ''; }
+  function setState(text, cls) { stateEl.textContent = text; stateEl.className = 'state ' + (cls || ''); }
+  function bizName() { return bizEl ? bizEl.value.trim() : ''; }
+
+  /* Visitor personalisation: their own business name replaces the demo business name. */
+  function personalize(text, n) {
+    var b = bizName();
+    if (!b || !n || !n.business) { return text; }
+    return text.split(n.business).join(b);
+  }
+
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status)); } return j; }); });
+  }
+
+  function renderFlow(slug) {
+    var n = bySlug[slug];
+    tplpick.innerHTML = '';
+    if (whoBiz && n) { whoBiz.textContent = bizName() || n.business; }
+    if (!n || !n.templates || !n.templates.length) {
+      tplpick.innerHTML = '<div class="hint">No text-back template is loaded for this niche yet.</div>';
+      pickedLine.textContent = 'No flow template is loaded for ' + (n ? n.title : slug) + ' yet.';
+      return;
+    }
+    n.templates.forEach(function (t, i) {
+      var lab = document.createElement('label');
+      var inp = document.createElement('input');
+      inp.type = 'radio';
+      inp.name = 'tpl';
+      inp.value = t.id;
+      if (i === 0) { inp.checked = true; }
+      var span = document.createElement('span');
+      var b = document.createElement('b');
+      b.textContent = t.name;
+      span.appendChild(b);
+      span.appendChild(document.createElement('br'));
+      span.appendChild(document.createTextNode(personalize(t.text, n)));
+      lab.appendChild(inp);
+      lab.appendChild(span);
+      tplpick.appendChild(lab);
+    });
+    pickedLine.textContent = n.title + ' → flow template “' + n.templates[0].name + '” (' + n.templates.length + ' flows in the library for this niche).';
+  }
+
+  function pickNiche(slug) {
+    if (!bySlug[slug]) { return; }
+    picked = slug;
+    var cards = document.querySelectorAll('.flip');
+    for (var i = 0; i < cards.length; i++) {
+      var on = cards[i].getAttribute('data-niche') === slug;
+      if (on) { cards[i].classList.add('selected'); } else { cards[i].classList.remove('selected'); }
+      cards[i].setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    if (bySlug[slug].job_value) {
+      var v = document.getElementById('mcc-value');
+      if (v) { v.value = bySlug[slug].job_value; }
+    }
+    renderFlow(slug);
+  }
+
+  var cards = document.querySelectorAll('.flip');
+  for (var i = 0; i < cards.length; i++) {
+    cards[i].addEventListener('click', function () { pickNiche(this.getAttribute('data-niche')); });
+    cards[i].addEventListener('keydown', function (e) {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pickNiche(this.getAttribute('data-niche')); }
+    });
+  }
+  if (picked) { pickNiche(picked); }
+
+  if (bizEl) {
+    bizEl.addEventListener('input', function () { renderFlow(picked); });
+  }
+
+  btn.addEventListener('click', function () {
+    var digits = (last4.value || '').replace(/\D/g, '');
+    if (digits.length !== 4) { showError('Enter the last 4 digits of your phone.'); last4.focus(); return; }
+    showError('');
+    btn.disabled = true;
+    thread.innerHTML = '';
+    var pick = document.querySelector('input[name="tpl"]:checked');
+    var templateId = pick ? pick.value : '';
+    setState('Calling…', 'ring');
+    post('/api/v1/public/demo/call', { vertical: picked, last4: digits, template_id: templateId })
+      .then(function (res) {
+        setState('Ringing…', 'ring');
+        return new Promise(function (resolve) { setTimeout(function () { resolve(res); }, (res.ring_seconds || 3) * 1000); });
+      })
+      .then(function (res) {
+        setState('Missed call', 'missed');
+        return post('/api/v1/public/demo/call/' + res.id + '/miss', { template_id: templateId, business: bizName() || null });
+      })
+      .then(function (res) {
+        var b = document.createElement('div');
+        b.className = 'bubble';
+        b.textContent = res.text;
+        var t = document.createElement('span');
+        t.className = 'tpl';
+        t.textContent = (res.template_name || 'Text-back') + ' — shown on screen, no SMS sent';
+        b.appendChild(t);
+        thread.appendChild(b);
+        var n = document.createElement('div');
+        n.className = 'nosms';
+        n.textContent = 'No message was sent to a phone. This demo line shows the reply on screen (pre-10DLC).';
+        thread.appendChild(n);
+        setState('Texted back (on screen)', '');
+      })
+      .catch(function (e) { setState('Not available', 'missed'); showError(String((e && e.message) || e)); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  last4.addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 4); });
+})();
+</script>
+<script>
+/* "What are missed calls costing you?" — the swiftimpactsolutions.com calculator, clone */
+(function () {
+  var missed = document.getElementById('mcc-missed');
+  var converted = document.getElementById('mcc-converted');
+  var value = document.getElementById('mcc-value');
+  var days = document.getElementById('mcc-days');
+  var btn = document.getElementById('mcc-calc');
+  if (!missed || !converted || !value || !days || !btn) return;
+  var monthOut = document.getElementById('mcc-month');
+  var yearOut = document.getElementById('mcc-year');
+  var note = document.getElementById('mcc-note');
+  var warn = document.getElementById('mcc-clamp-msg');
+  var fields = [missed, converted, value, days];
+  function intOf(el, fallback) {
+    var n = parseInt(el.value, 10);
+    return isNaN(n) ? fallback : n;
+  }
+  function money(n) { return '$' + Math.round(n).toLocaleString('en-US'); }
+  function readClamp() {
+    var m = intOf(missed, 0); if (m < 0) m = 0;
+    converted.max = String(m);
+    var c = intOf(converted, 0); if (c < 0) c = 0;
+    var capped = c > m;
+    if (capped) c = m;
+    return { m: m, c: c, capped: capped };
+  }
+  var clampWarned = false;
+  function onEdit() {
+    if (missed.value === '') { clampWarned = false; if (warn) warn.hidden = true; return; }
+    var p = readClamp();
+    if (missed.value !== String(p.m)) missed.value = String(p.m);
+    if (p.capped) { clampWarned = true; converted.value = String(p.c); }
+    else if (p.c < p.m) { clampWarned = false; }
+    if (warn) warn.hidden = !clampWarned;
+  }
+  function onDaysChange() {
+    if (days.value === '') return;
+    var d = intOf(days, 1); if (d < 1) d = 1; if (d > 31) d = 31;
+    days.value = String(d);
+  }
+  function estimate() {
+    var p = readClamp();
+    missed.value = String(p.m);
+    converted.value = String(p.c);
+    var j = intOf(value, 0); if (j < 0) j = 0;
+    value.value = String(j);
+    var d = intOf(days, 1); if (d < 1) d = 1; if (d > 31) d = 31;
+    days.value = String(d);
+    var month = p.c * j * d;
+    var year = month * 12;
+    if (monthOut) monthOut.textContent = money(month);
+    if (yearOut) yearOut.textContent = money(year);
+    if (note) note.textContent = 'Assumes ' + d + (d === 1 ? ' day' : ' days') + ' a month. This is a rough estimate based on the numbers you enter.';
+  }
+  missed.addEventListener('input', onEdit);
+  missed.addEventListener('change', onEdit);
+  converted.addEventListener('input', onEdit);
+  converted.addEventListener('change', onEdit);
+  days.addEventListener('change', onDaysChange);
+  for (var i = 0; i < fields.length; i++) {
+    fields[i].addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); estimate(); }
+    });
+  }
+  btn.addEventListener('click', estimate);
+})();
+</script>
+</body>
+</html>

@@ -131,6 +131,7 @@ fn niches_json(rows: &[(&demo_line::Niche, Vec<demo_line::DemoTemplate>)]) -> Va
                     "blurb": n.blurb,
                     "icon": n.icon,
                     "business": n.business,
+                    "job_value": n.job_value,
                     "templates": templates
                         .iter()
                         .map(|t| {
@@ -145,6 +146,23 @@ fn niches_json(rows: &[(&demo_line::Niche, Vec<demo_line::DemoTemplate>)]) -> Va
             })
             .collect(),
     )
+}
+
+/// The 6-step onboarding (managed side only), one list item per step.
+fn onboarding_steps() -> String {
+    demo_line::ONBOARDING_STEPS
+        .iter()
+        .enumerate()
+        .map(|(i, (title, detail))| {
+            format!(
+                "        <li class=\"step\"><span class=\"num\">{}</span><div><h3>{}</h3><p>{}</p></div></li>",
+                i + 1,
+                html_escape(title),
+                html_escape(detail)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 async fn demo_page_inner(state: AppState, slug: String) -> Response {
@@ -167,27 +185,43 @@ async fn demo_page_inner(state: AppState, slug: String) -> Response {
     // One page template serves the combined page and the two side pages: `keep_blocks` keeps
     // only the pricing blocks that page shows, so the SaaS page never mentions the managed side
     // and the managed page never mentions SaaS.
-    let (page_title, heading, pricing_heading, keep): (String, String, String, Vec<&str>) =
-        match side {
-            Some(demo_line::Side::Saas) => (
-                "MissedCall Respondr demo — see it work".to_string(),
-                "See it work — pick your niche".to_string(),
-                "What it costs — do it yourself".to_string(),
-                vec!["saas", "cta-saas"],
-            ),
-            Some(demo_line::Side::Managed) => (
-                "MissedCall Respondr demo — managed by SwiftImpact Solutions".to_string(),
-                "See it work — managed by SwiftImpact Solutions".to_string(),
-                "What it costs — managed by SwiftImpact Solutions".to_string(),
-                vec!["managed", "cta-managed"],
-            ),
-            None => (
-                format!("{} demo — MissedCall Respondr", initial.title),
-                format!("{}: what one missed call turns into", initial.title),
-                "What it costs — two separate sides, never mixed".to_string(),
-                vec!["saas", "managed", "note-both"],
-            ),
-        };
+    //
+    // The MANAGED side is a CLONE of the swiftimpactsolutions.com MissedCallRespondr page
+    // (David's final demo build, Muse seq 12662): its own template (demo_managed.html) carries
+    // the SwiftImpact Solutions brand, the cloned "What are missed calls costing you?"
+    // calculator, the same managed plan card and FAQ, the 6-step onboarding and the calendar
+    // callback. The SaaS page and the combined page keep demo_page.html.
+    const DEMO_LEDE: &str = "Type the last 4 digits of your phone, press call, and watch the demo line ring, go unanswered, and send the text back — on this screen.";
+    let (page_title, heading, lede, pricing_heading, keep): (
+        String,
+        String,
+        &str,
+        String,
+        Vec<&str>,
+    ) = match side {
+        Some(demo_line::Side::Saas) => (
+            "MissedCall Respondr demo — see it work".to_string(),
+            "See it work — pick your niche".to_string(),
+            DEMO_LEDE,
+            "What it costs — do it yourself".to_string(),
+            vec!["saas", "cta-saas"],
+        ),
+        Some(demo_line::Side::Managed) => (
+            "MissedCall Respondr: Automatic Text Backs for Missed Calls — SwiftImpact Solutions"
+                .to_string(),
+            demo_line::MANAGED_HEADING.to_string(),
+            demo_line::MANAGED_LEDE,
+            "What it costs — managed by SwiftImpact Solutions".to_string(),
+            vec!["managed", "cta-managed"],
+        ),
+        None => (
+            format!("{} demo — MissedCall Respondr", initial.title),
+            format!("{}: what one missed call turns into", initial.title),
+            DEMO_LEDE,
+            "What it costs — two separate sides, never mixed".to_string(),
+            vec!["saas", "managed", "note-both"],
+        ),
+    };
 
     let cards = niche_cards(&rows, initial.slug);
     let initial_templates: &[demo_line::DemoTemplate] = rows
@@ -245,15 +279,21 @@ async fn demo_page_inner(state: AppState, slug: String) -> Response {
         .unwrap_or_else(|_| "{}".to_string())
         .replace('<', "\\u003c");
 
-    let template = include_str!("demo_page.html");
-    let kept = demo_line::keep_blocks(template, &keep);
+    let managed_clone = side == Some(demo_line::Side::Managed);
+    let template = if managed_clone {
+        include_str!("demo_managed.html")
+    } else {
+        include_str!("demo_page.html")
+    };
+    let kept = if managed_clone {
+        template.to_string()
+    } else {
+        demo_line::keep_blocks(template, &keep)
+    };
     let page = kept
         .replace("__PAGE_TITLE__", &html_escape(&page_title))
         .replace("__HEADING__", &html_escape(&heading))
-        .replace(
-            "__LEDE__",
-            "Type the last 4 digits of your phone, press call, and watch the demo line ring, go unanswered, and send the text back — on this screen.",
-        )
+        .replace("__LEDE__", lede)
         .replace("__NICHE_CARDS__", &cards)
         .replace("__PICKED_LINE__", &picked_line)
         .replace("__DEMO_NUMBER__", &demo_number)
@@ -265,7 +305,11 @@ async fn demo_page_inner(state: AppState, slug: String) -> Response {
         .replace("__PRICING_HEADING__", &pricing_heading)
         .replace(
             "__CALC_CLASS__",
-            if side.is_some() { "calc single" } else { "calc" },
+            if side.is_some() {
+                "calc single"
+            } else {
+                "calc"
+            },
         )
         .replace("__MANAGED_MONTHLY__", &settings.managed.monthly.to_string())
         .replace("__MANAGED_SETUP__", &settings.managed.setup.to_string())
@@ -278,7 +322,14 @@ async fn demo_page_inner(state: AppState, slug: String) -> Response {
             "__MANAGED_OFFER__",
             &demo_line::offer_line(&settings.managed),
         )
-        .replace("__CONFIG_JSON__", &config_json);
+        .replace("__CONFIG_JSON__", &config_json)
+        // Managed clone only (no-op on the other templates): the demo business name, the
+        // calculator's niche default job value, the 6-step onboarding and the calendar callback.
+        .replace("__BUSINESS__", &html_escape(initial.business))
+        .replace("__CALC_JOB_VALUE__", initial.job_value)
+        .replace("__ONBOARDING_STEPS__", &onboarding_steps())
+        .replace("__CAL_URL__", &html_escape(demo_line::CAL_CALLBACK_URL))
+        .replace("__CAL_LABEL__", &html_escape(demo_line::CAL_CALLBACK_LABEL));
 
     (StatusCode::OK, Html(page)).into_response()
 }
@@ -433,6 +484,9 @@ pub async fn start_demo_call(
 #[derive(Deserialize)]
 pub struct MissBody {
     pub template_id: Option<String>,
+    /// The visitor's own business name typed on the demo page (optional): the text-back reads
+    /// as their business instead of the niche's demo name. Cleaned, never stored.
+    pub business: Option<String>,
 }
 
 /// POST /api/v1/public/demo/call/:id/miss — the ring ends unanswered. Records the miss and
@@ -504,17 +558,18 @@ pub async fn miss_demo_call(
     .await
     .map_err(|e| AppError::Internal(format!("demo call not updated: {e}")))?;
 
+    // The visitor's own business name (optional) personalises the on-screen text-back.
+    let business = demo_line::clean_business(body.business.as_deref());
+    let biz = business.as_deref().unwrap_or(n.business);
+
     let (template_name, text) = match chosen {
         Some(t) => (
             t.name.clone(),
-            demo_line::fill_tokens(&t.text, n.business, "there"),
+            demo_line::fill_tokens(&t.text, biz, "there"),
         ),
         None => (
             "Text-back".to_string(),
-            format!(
-                "Hi there, sorry we missed your call! This is {}.",
-                n.business
-            ),
+            format!("Hi there, sorry we missed your call! This is {biz}."),
         ),
     };
 
@@ -681,7 +736,10 @@ mod tests {
     /// David's two-sides ruling (Muse seq 12646) + the demo UI refinement (Muse seq 12675): the
     /// page template carries the niche FLIP CARDS and both pricing sides; keep_blocks decides
     /// which pricing blocks each of the three demo pages (combined / saas / managed) shows.
+    /// The MANAGED side is its own template: a CLONE of the swiftimpactsolutions.com
+    /// MissedCallRespondr page (David's final demo build, Muse seq 12662).
     const PAGE: &str = include_str!("demo_page.html");
+    const MANAGED_PAGE: &str = include_str!("demo_managed.html");
 
     fn combined() -> String {
         keep_blocks(PAGE, &["saas", "managed", "note-both"])
@@ -690,7 +748,7 @@ mod tests {
         keep_blocks(PAGE, &["saas", "cta-saas"])
     }
     fn managed_page() -> String {
-        keep_blocks(PAGE, &["managed", "cta-managed"])
+        MANAGED_PAGE.to_string()
     }
 
     #[test]
@@ -752,20 +810,93 @@ mod tests {
     }
 
     #[test]
-    fn the_managed_page_shows_only_the_managed_side_and_its_callback() {
+    fn the_managed_page_is_the_swiftimpact_clone_and_carries_no_saas_side() {
         let p = managed_page();
+        // The clone of swiftimpactsolutions.com's MissedCallRespondr page: brand, the hero, the
+        // "What are missed calls costing you?" calculator, the managed plan card and the FAQ.
+        assert!(
+            p.contains("SwiftImpact <span>Solutions</span>"),
+            "the SwiftImpact Solutions brand is on the clone"
+        );
+        assert!(p.contains("__HEADING__"));
+        assert_eq!(
+            demo_line::MANAGED_HEADING,
+            "MissedCall Respondr: Automatic Text Backs for Missed Calls"
+        );
+        assert!(demo_line::MANAGED_LEDE.contains("personalized text reply"));
+        assert!(p.contains("What are missed calls costing you?"));
+        assert!(p.contains("id=\"mcc-calc\""));
+        assert!(p.contains("Frequently asked questions"));
         assert!(p.contains("Managed by SwiftImpact Solutions"));
-        assert!(p.contains("<b>$__MANAGED_SETUP__ one-time setup</b>"));
+        assert!(p.contains("$__MANAGED_SETUP__"));
+        assert!(p.contains("$__MANAGED_MONTHLY__"));
         assert!(p.contains("__MANAGED_INCLUSIONS__"));
         assert!(p.contains("__MANAGED_PACK__"));
         assert!(p.contains("__MANAGED_OFFER__"));
+        assert!(
+            !p.contains("Swift Impact"),
+            "the customer-facing name is the one-word SwiftImpact Solutions"
+        );
+        // The visitor's own business name personalises the text-back (Demo v2).
+        assert!(p.contains("id=\"bizName\""));
+        // The SaaS side never appears on the managed page: no signup redirect, no SaaS words.
         assert!(
             !p.contains("SaaS") && !p.contains("do it yourself") && !p.contains("side diy"),
             "the managed demo page never cross-references the SaaS page"
         );
         assert!(!p.contains("app.missedcallrespondr.com/register"));
-        assert!(p.contains("chat.swiftimpactsolutions.com"));
+        assert!(
+            p.contains("__CAL_URL__"),
+            "the callback destination is filled by the handler with the live SwiftImpact link"
+        );
         assert!(!p.contains("<!--"));
+    }
+
+    #[test]
+    fn the_managed_page_carries_the_six_step_onboarding_and_the_calendar_callback() {
+        let p = managed_page();
+        assert!(p.contains("__ONBOARDING_STEPS__"));
+        assert!(p.contains("six steps"));
+        assert!(p.contains("__CAL_URL__"));
+        assert!(p.contains("__CAL_LABEL__"));
+        assert_eq!(demo_line::ONBOARDING_STEPS.len(), 6);
+        assert!(
+            demo_line::ONBOARDING_STEPS[1]
+                .0
+                .to_lowercase()
+                .contains("niche intake"),
+            "step 2 is the niche intake (swiftimpact-ceo, seq 12677)"
+        );
+        let html = onboarding_steps();
+        assert_eq!(html.matches("class=\"step\"").count(), 6);
+        for (i, (title, _)) in demo_line::ONBOARDING_STEPS.iter().enumerate() {
+            assert!(
+                html.contains(&format!(">{}</h3>", html_escape(title))),
+                "step {} renders: {}",
+                i + 1,
+                title
+            );
+        }
+        // The calendar callback is the live SwiftImpact booking link — never a dead link.
+        assert!(
+            demo_line::CAL_CALLBACK_URL.starts_with("https://chat.swiftimpactsolutions.com/"),
+            "the callback destination must be the live SwiftImpact booking link"
+        );
+    }
+
+    #[test]
+    fn the_visitor_business_name_personalises_the_managed_page_flow() {
+        let p = managed_page();
+        assert!(p.contains("bizName"));
+        assert!(
+            p.contains("personalize("),
+            "the page personalises the template text"
+        );
+        assert!(
+            p.contains("business: bizName() || null"),
+            "the typed business name rides the miss call to the server"
+        );
+        assert_ne!(demo_line::clean_business(None), Some(String::new()));
     }
 
     #[test]
