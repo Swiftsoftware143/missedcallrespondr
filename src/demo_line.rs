@@ -3,9 +3,12 @@
 //! What it is, in David's words: ONE demo number, `/demo/plumbers` (also handyman, junk), the
 //! visitor types the last 4 digits of their phone, the page simulates ring -> miss and shows the
 //! text-back ON SCREEN — no SMS is sent because A2P 10DLC is not registered yet (pre-10DLC).
-//! A small calculator compares the two sides (do it yourself — no setup fee, plan price blank
-//! until you pick one — against managed by Swift Impact at $149/month + $299 setup) and the page
-//! carries NO purchase path (no checkout, no register link, no card form).
+//! A small calculator compares the two sides (SaaS do-it-yourself — no setup fee, plan price
+//! blank until you pick one — against managed by SwiftImpact Solutions at $149/month + $299
+//! one-time setup). David's two-sides ruling (Muse seq 12646): the copy keeps the sides separate
+//! and never blurs them — the setup fee and the $100-off-setup offer exist on the MANAGED side
+//! only, the SaaS side has no setup fee at all. The page carries NO purchase path (no checkout,
+//! no register link, no card form).
 //!
 //! Caps (all admin-editable, defaults fixed by the design): 45 seconds per demo call, 3 demo
 //! calls per visitor per day, 30-day demo window per visitor.
@@ -39,6 +42,12 @@ pub const DEFAULT_PER_DAY: i64 = 3;
 pub const DEFAULT_WINDOW_DAYS: i64 = 30;
 pub const DEFAULT_MANAGED_MONTHLY: i64 = 149;
 pub const DEFAULT_MANAGED_SETUP: i64 = 299;
+/// The managed-side-only setup offer (David yes, Muse seq 12664 / 12666): $100 off setup, first 5
+/// clients, 7-day window. SaaS DIY has no setup fee, so it never carries this offer.
+pub const DEFAULT_OFFER_ENABLED: bool = true;
+pub const DEFAULT_OFFER_AMOUNT: i64 = 100;
+pub const DEFAULT_OFFER_FIRST_N: i64 = 5;
+pub const DEFAULT_OFFER_DAYS: i64 = 7;
 
 /// The vertical's (slug, title, template-id-prefix) or None when the slug is not one of the three.
 pub fn vertical(slug: &str) -> Option<(&'static str, &'static str, &'static str)> {
@@ -88,6 +97,16 @@ pub struct Managed {
     pub monthly: i64,
     #[serde(default = "default_managed_setup")]
     pub setup: i64,
+    /// The managed-only setup offer. A stored document written before the offer existed reads
+    /// the offer as ON with the approved terms ($100 off, first 5 clients, 7 days).
+    #[serde(default = "default_offer_enabled")]
+    pub offer_enabled: bool,
+    #[serde(default = "default_offer_amount")]
+    pub offer_amount: i64,
+    #[serde(default = "default_offer_first_n")]
+    pub offer_first_n: i64,
+    #[serde(default = "default_offer_days")]
+    pub offer_days: i64,
 }
 
 impl Default for Managed {
@@ -95,8 +114,52 @@ impl Default for Managed {
         Managed {
             monthly: DEFAULT_MANAGED_MONTHLY,
             setup: DEFAULT_MANAGED_SETUP,
+            offer_enabled: DEFAULT_OFFER_ENABLED,
+            offer_amount: DEFAULT_OFFER_AMOUNT,
+            offer_first_n: DEFAULT_OFFER_FIRST_N,
+            offer_days: DEFAULT_OFFER_DAYS,
         }
     }
+}
+
+/// Keep the managed numbers, and the managed-only offer, inside sane bounds. The discount can
+/// never exceed the setup fee and a zeroed term switches the offer off rather than printing it.
+pub fn clamp_managed(m: &mut Managed) {
+    m.monthly = m.monthly.clamp(0, 10_000);
+    m.setup = m.setup.clamp(0, 100_000);
+    m.offer_amount = m.offer_amount.clamp(0, m.setup);
+    m.offer_first_n = m.offer_first_n.clamp(0, 100);
+    m.offer_days = m.offer_days.clamp(0, 365);
+    if m.offer_amount == 0 || m.offer_first_n == 0 || m.offer_days == 0 || m.offer_amount >= m.setup
+    {
+        m.offer_enabled = false;
+    }
+}
+
+/// The MANAGED-side-only offer line for the pricing copy. Empty when the offer is off. Never
+/// shown on the SaaS side — that side has no setup fee, so there is nothing to discount.
+pub fn offer_line(m: &Managed) -> String {
+    if !m.offer_enabled || m.offer_amount <= 0 || m.offer_first_n <= 0 || m.offer_days <= 0 {
+        return String::new();
+    }
+    let after = (m.setup - m.offer_amount).max(0);
+    format!(
+        "<div class=\"offer\"><b>${} off setup</b> — first {} clients, {} days · setup becomes ${} · managed side only</div>",
+        m.offer_amount, m.offer_first_n, m.offer_days, after
+    )
+}
+
+fn default_offer_enabled() -> bool {
+    DEFAULT_OFFER_ENABLED
+}
+fn default_offer_amount() -> i64 {
+    DEFAULT_OFFER_AMOUNT
+}
+fn default_offer_first_n() -> i64 {
+    DEFAULT_OFFER_FIRST_N
+}
+fn default_offer_days() -> i64 {
+    DEFAULT_OFFER_DAYS
 }
 
 fn default_seconds() -> i64 {
@@ -149,8 +212,7 @@ pub async fn save(pool: &PgPool, settings: &DemoSettings) -> Result<DemoSettings
     s.caps.seconds = s.caps.seconds.clamp(5, 600);
     s.caps.per_day = s.caps.per_day.clamp(1, 100);
     s.caps.window_days = s.caps.window_days.clamp(1, 365);
-    s.managed.monthly = s.managed.monthly.clamp(0, 10_000);
-    s.managed.setup = s.managed.setup.clamp(0, 100_000);
+    clamp_managed(&mut s.managed);
     let body = serde_json::to_string(&s).map_err(|e| format!("bad settings: {e}"))?;
     sqlx::query(
         "INSERT INTO admin_settings (key, value, description, updated_at)
@@ -335,6 +397,50 @@ mod tests {
             out,
             "Hi there, sorry we missed your call! This is Rivera Plumbing."
         );
+    }
+
+    #[test]
+    fn the_setup_offer_is_managed_only_and_defaults_on() {
+        // An admin_settings document saved before the offer existed still reads the offer ON.
+        let m: Managed = serde_json::from_str(r#"{"monthly":149,"setup":299}"#).unwrap();
+        assert!(m.offer_enabled);
+        assert_eq!(m.offer_amount, 100);
+        assert_eq!(m.offer_first_n, 5);
+        assert_eq!(m.offer_days, 7);
+        let line = offer_line(&m);
+        assert!(line.contains("$100 off setup"), "{line}");
+        assert!(line.contains("first 5 clients"), "{line}");
+        assert!(line.contains("7 days"), "{line}");
+        assert!(
+            line.contains("$199"),
+            "the discounted setup is shown: {line}"
+        );
+        assert!(line.contains("managed side only"), "{line}");
+    }
+
+    #[test]
+    fn a_zeroed_term_switches_the_offer_off_and_discount_never_exceeds_setup() {
+        let mut m = Managed {
+            offer_amount: 500,
+            ..Managed::default()
+        };
+        clamp_managed(&mut m);
+        assert_eq!(
+            m.offer_amount, 299,
+            "the discount cannot exceed the setup fee"
+        );
+        assert_eq!(
+            offer_line(&m),
+            "",
+            "a full discount leaves nothing to quote"
+        );
+
+        let mut off = Managed {
+            offer_enabled: false,
+            ..Managed::default()
+        };
+        clamp_managed(&mut off);
+        assert_eq!(offer_line(&off), "");
     }
 
     #[test]

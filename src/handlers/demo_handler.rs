@@ -148,6 +148,10 @@ async fn demo_page_inner(state: AppState, vertical: String) -> Response {
         .replace("__CAPS_WINDOW__", &settings.caps.window_days.to_string())
         .replace("__MANAGED_MONTHLY__", &settings.managed.monthly.to_string())
         .replace("__MANAGED_SETUP__", &settings.managed.setup.to_string())
+        .replace(
+            "__MANAGED_OFFER__",
+            &demo_line::offer_line(&settings.managed),
+        )
         .replace("__CONFIG_JSON__", &config_json);
 
     (StatusCode::OK, Html(page)).into_response()
@@ -432,6 +436,10 @@ pub struct CapsBody {
 pub struct ManagedBody {
     pub monthly: Option<i64>,
     pub setup: Option<i64>,
+    pub offer_enabled: Option<bool>,
+    pub offer_amount: Option<i64>,
+    pub offer_first_n: Option<i64>,
+    pub offer_days: Option<i64>,
 }
 
 /// PUT /api/v1/admin/demo-line — save the switch, the ONE demo number, the caps and the managed
@@ -465,6 +473,18 @@ pub async fn put_demo_line(
         if let Some(v) = m.setup {
             next.managed.setup = v;
         }
+        if let Some(v) = m.offer_enabled {
+            next.managed.offer_enabled = v;
+        }
+        if let Some(v) = m.offer_amount {
+            next.managed.offer_amount = v;
+        }
+        if let Some(v) = m.offer_first_n {
+            next.managed.offer_first_n = v;
+        }
+        if let Some(v) = m.offer_days {
+            next.managed.offer_days = v;
+        }
     }
     let saved = demo_line::save(&state.pool, &next)
         .await
@@ -476,4 +496,33 @@ pub async fn put_demo_line(
         "caps": saved.caps,
         "managed": saved.managed,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    /// David's two-sides ruling (Muse seq 12646): the pricing copy names each side and never
+    /// blurs them. SaaS DIY = no setup fee, no offer slot. Managed = SwiftImpact Solutions,
+    /// one-time setup + monthly, and the setup offer sits on the managed side ONLY.
+    const PAGE: &str = include_str!("demo_page.html");
+
+    #[test]
+    fn pricing_copy_keeps_the_two_sides_separate() {
+        assert!(PAGE.contains("SaaS — do it yourself"));
+        assert!(PAGE.contains("<b>no setup fee</b>"));
+        assert!(PAGE.contains("Managed by SwiftImpact Solutions"));
+        assert!(PAGE.contains("<b>$__MANAGED_SETUP__ one-time setup</b>"));
+        assert!(
+            !PAGE.contains("Swift Impact"),
+            "the customer-facing name is the full one-word SwiftImpact Solutions"
+        );
+        assert_eq!(PAGE.matches("__MANAGED_OFFER__").count(), 1);
+        let diy_at = PAGE.find("class=\"side diy\"").unwrap();
+        let managed_at = PAGE.find("class=\"side managed\"").unwrap();
+        let offer_at = PAGE.find("__MANAGED_OFFER__").unwrap();
+        assert!(diy_at < managed_at && managed_at < offer_at);
+        assert!(
+            PAGE.contains("__MANAGED_OFFER__\n      </div>"),
+            "the offer placeholder sits inside the managed column"
+        );
+    }
 }
