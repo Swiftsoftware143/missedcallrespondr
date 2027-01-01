@@ -22,6 +22,13 @@ const DemoLine = () => {
   const [windowDays, setWindowDays] = useState(30);
   const [monthly, setMonthly] = useState(149);
   const [setup, setSetup] = useState(299);
+  const [mgTexts, setMgTexts] = useState(1500);
+  const [mgMinutes, setMgMinutes] = useState(300);
+  const [mgNumbers, setMgNumbers] = useState(1);
+  const [packEnabled, setPackEnabled] = useState(true);
+  const [packTexts, setPackTexts] = useState(1000);
+  const [packMinutes, setPackMinutes] = useState(200);
+  const [packPrice, setPackPrice] = useState(26);
   const [offerEnabled, setOfferEnabled] = useState(true);
   const [offerAmount, setOfferAmount] = useState(100);
   const [offerFirstN, setOfferFirstN] = useState(5);
@@ -36,6 +43,13 @@ const DemoLine = () => {
     setWindowDays((d.caps && d.caps.window_days) || 30);
     setMonthly((d.managed && d.managed.monthly) || 0);
     setSetup((d.managed && d.managed.setup) || 0);
+    setMgTexts(d.managed && typeof d.managed.texts === 'number' ? d.managed.texts : 1500);
+    setMgMinutes(d.managed && typeof d.managed.minutes === 'number' ? d.managed.minutes : 300);
+    setMgNumbers(d.managed && typeof d.managed.numbers === 'number' ? d.managed.numbers : 1);
+    setPackEnabled(!(d.managed && d.managed.pack) || !!d.managed.pack.enabled);
+    setPackTexts((d.managed && d.managed.pack && d.managed.pack.texts) || 1000);
+    setPackMinutes((d.managed && d.managed.pack && d.managed.pack.minutes) || 200);
+    setPackPrice((d.managed && d.managed.pack && d.managed.pack.price) || 26);
     setOfferEnabled(!!(d.managed && d.managed.offer_enabled));
     setOfferAmount((d.managed && d.managed.offer_amount) || 0);
     setOfferFirstN((d.managed && d.managed.offer_first_n) || 0);
@@ -58,7 +72,7 @@ const DemoLine = () => {
         enabled: nextEnabled === undefined ? enabled : nextEnabled,
         demo_number: number,
         caps: { seconds: num(seconds, 45), per_day: num(perDay, 3), window_days: num(windowDays, 30) },
-        managed: { monthly: num(monthly, 0), setup: num(setup, 0), offer_enabled: offerEnabled, offer_amount: num(offerAmount, 0), offer_first_n: num(offerFirstN, 0), offer_days: num(offerDays, 0) }
+        managed: { monthly: num(monthly, 0), setup: num(setup, 0), texts: num(mgTexts, 0), minutes: num(mgMinutes, 0), numbers: num(mgNumbers, 0), pack_enabled: packEnabled, pack_texts: num(packTexts, 0), pack_minutes: num(packMinutes, 0), pack_price: num(packPrice, 0), offer_enabled: offerEnabled, offer_amount: num(offerAmount, 0), offer_first_n: num(offerFirstN, 0), offer_days: num(offerDays, 0) }
       });
       fill(r);
       setStatus(r && r.enabled ? 'Saved — the demo page is LIVE at /demo/plumbers' : 'Saved — the demo page is OFF (answers 404)');
@@ -102,6 +116,21 @@ const DemoLine = () => {
       <div class="grid grid-cols-2 gap-3">
         <div><label class="block text-xs text-gray-600 mb-1">Managed monthly ($)</label><input class="input" type="number" value=${monthly} onInput=${(e) => setMonthly(e.target.value)} /></div>
         <div><label class="block text-xs text-gray-600 mb-1">Managed setup ($, one-time)</label><input class="input" type="number" value=${setup} onInput=${(e) => setSetup(e.target.value)} /></div>
+      </div>
+      <h3 class="font-semibold mt-4 mb-2">Managed default plan inclusions</h3>
+      <p class="text-xs text-gray-400 mb-2">The managed default: 1,500 texts, 300 call minutes and 1 phone number a month. Shown inside the managed column only — no plan, add-on or customer row is changed.</p>
+      <div class="grid grid-cols-3 gap-3">
+        <div><label class="block text-xs text-gray-600 mb-1">Texts a month</label><input class="input" type="number" value=${mgTexts} onInput=${(e) => setMgTexts(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Call minutes a month</label><input class="input" type="number" value=${mgMinutes} onInput=${(e) => setMgMinutes(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Phone numbers</label><input class="input" type="number" value=${mgNumbers} onInput=${(e) => setMgNumbers(e.target.value)} /></div>
+      </div>
+      <h3 class="font-semibold mt-4 mb-2">Managed add-on pack</h3>
+      <p class="text-xs text-gray-400 mb-2">1,000 texts + 200 minutes a month for $26 — managed side only. Untick or zero any term and the pack line disappears. The SaaS credit packs are a different product and are not changed here.</p>
+      <label class="inline-flex items-center gap-2 text-sm mb-3"><input type="checkbox" checked=${packEnabled} onChange=${(e) => setPackEnabled(e.target.checked)} /> Pack is ON</label>
+      <div class="grid grid-cols-3 gap-3">
+        <div><label class="block text-xs text-gray-600 mb-1">Pack texts</label><input class="input" type="number" value=${packTexts} onInput=${(e) => setPackTexts(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Pack minutes</label><input class="input" type="number" value=${packMinutes} onInput=${(e) => setPackMinutes(e.target.value)} /></div>
+        <div><label class="block text-xs text-gray-600 mb-1">Pack price ($/month)</label><input class="input" type="number" value=${packPrice} onInput=${(e) => setPackPrice(e.target.value)} /></div>
       </div>
       <h3 class="font-semibold mt-4 mb-2">Managed-side setup offer</h3>
       <p class="text-xs text-gray-400 mb-2">Shown on the managed column only. Switch it off (or zero any term) and the badge disappears — the SaaS side never has a setup fee to discount.</p>

@@ -149,6 +149,11 @@ async fn demo_page_inner(state: AppState, vertical: String) -> Response {
         .replace("__MANAGED_MONTHLY__", &settings.managed.monthly.to_string())
         .replace("__MANAGED_SETUP__", &settings.managed.setup.to_string())
         .replace(
+            "__MANAGED_INCLUSIONS__",
+            &demo_line::inclusions_line(&settings.managed),
+        )
+        .replace("__MANAGED_PACK__", &demo_line::pack_line(&settings.managed))
+        .replace(
             "__MANAGED_OFFER__",
             &demo_line::offer_line(&settings.managed),
         )
@@ -436,6 +441,13 @@ pub struct CapsBody {
 pub struct ManagedBody {
     pub monthly: Option<i64>,
     pub setup: Option<i64>,
+    pub texts: Option<i64>,
+    pub minutes: Option<i64>,
+    pub numbers: Option<i64>,
+    pub pack_enabled: Option<bool>,
+    pub pack_texts: Option<i64>,
+    pub pack_minutes: Option<i64>,
+    pub pack_price: Option<i64>,
     pub offer_enabled: Option<bool>,
     pub offer_amount: Option<i64>,
     pub offer_first_n: Option<i64>,
@@ -472,6 +484,27 @@ pub async fn put_demo_line(
         }
         if let Some(v) = m.setup {
             next.managed.setup = v;
+        }
+        if let Some(v) = m.texts {
+            next.managed.texts = v;
+        }
+        if let Some(v) = m.minutes {
+            next.managed.minutes = v;
+        }
+        if let Some(v) = m.numbers {
+            next.managed.numbers = v;
+        }
+        if let Some(v) = m.pack_enabled {
+            next.managed.pack.enabled = v;
+        }
+        if let Some(v) = m.pack_texts {
+            next.managed.pack.texts = v;
+        }
+        if let Some(v) = m.pack_minutes {
+            next.managed.pack.minutes = v;
+        }
+        if let Some(v) = m.pack_price {
+            next.managed.pack.price = v;
         }
         if let Some(v) = m.offer_enabled {
             next.managed.offer_enabled = v;
@@ -523,6 +556,24 @@ mod tests {
         assert!(
             PAGE.contains("__MANAGED_OFFER__\n      </div>"),
             "the offer placeholder sits inside the managed column"
+        );
+        // The managed default inclusions and the add-on pack live on the MANAGED side only.
+        assert_eq!(PAGE.matches("__MANAGED_INCLUSIONS__").count(), 1);
+        assert_eq!(PAGE.matches("__MANAGED_PACK__").count(), 1);
+        let inc_at = PAGE.find("__MANAGED_INCLUSIONS__").unwrap();
+        let pack_at = PAGE.find("__MANAGED_PACK__").unwrap();
+        let diy_end = PAGE
+            .find("</div>\n      <div class=\"side managed\">")
+            .unwrap();
+        assert!(
+            diy_end < inc_at && diy_end < pack_at,
+            "the managed inclusions and the pack sit after the SaaS column, on the managed side"
+        );
+        assert!(
+            PAGE.contains(
+                "__MANAGED_INCLUSIONS__\n        __MANAGED_PACK__\n        __MANAGED_OFFER__"
+            ),
+            "inclusions, pack and offer are stacked in the managed column"
         );
     }
 }

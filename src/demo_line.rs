@@ -5,7 +5,9 @@
 //! text-back ON SCREEN — no SMS is sent because A2P 10DLC is not registered yet (pre-10DLC).
 //! A small calculator compares the two sides (SaaS do-it-yourself — no setup fee, plan price
 //! blank until you pick one — against managed by SwiftImpact Solutions at $149/month + $299
-//! one-time setup). David's two-sides ruling (Muse seq 12646): the copy keeps the sides separate
+//! one-time setup, with the managed default inclusions 1,500 texts / 300 call minutes / 1 phone
+//! number a month and the managed-only add-on pack 1,000 texts + 200 minutes for $26 a month;
+//! David's ruling, Muse seq 12653). David's two-sides ruling (Muse seq 12646): the copy keeps the sides separate
 //! and never blurs them — the setup fee and the $100-off-setup offer exist on the MANAGED side
 //! only, the SaaS side has no setup fee at all. The page carries NO purchase path (no checkout,
 //! no register link, no card form).
@@ -48,6 +50,21 @@ pub const DEFAULT_OFFER_ENABLED: bool = true;
 pub const DEFAULT_OFFER_AMOUNT: i64 = 100;
 pub const DEFAULT_OFFER_FIRST_N: i64 = 5;
 pub const DEFAULT_OFFER_DAYS: i64 = 7;
+
+/// The managed DEFAULT plan (David's ruling, Muse seq 12653): SwiftImpact Solutions sets it up
+/// and runs it — 1,500 texts, 300 call minutes, 1 phone number a month, $149/month + $299
+/// one-time setup. The SAME inclusions as the Starter row, but managed: this is the managed-side
+/// document only and NEVER touches a `plans`, `plan_addons` or customer row.
+pub const DEFAULT_MANAGED_TEXTS: i64 = 1500;
+pub const DEFAULT_MANAGED_MINUTES: i64 = 300;
+pub const DEFAULT_MANAGED_NUMBERS: i64 = 1;
+/// The managed-side ADD-ON PACK: 1,000 texts + 200 minutes for $26 a month. Managed side only —
+/// the SaaS credit packs in `admin_settings.sms_credit_packs` are a different product and stay
+/// untouched.
+pub const DEFAULT_PACK_ENABLED: bool = true;
+pub const DEFAULT_PACK_TEXTS: i64 = 1000;
+pub const DEFAULT_PACK_MINUTES: i64 = 200;
+pub const DEFAULT_PACK_PRICE: i64 = 26;
 
 /// The vertical's (slug, title, template-id-prefix) or None when the slug is not one of the three.
 pub fn vertical(slug: &str) -> Option<(&'static str, &'static str, &'static str)> {
@@ -97,6 +114,18 @@ pub struct Managed {
     pub monthly: i64,
     #[serde(default = "default_managed_setup")]
     pub setup: i64,
+    /// The managed default plan inclusions: 1,500 texts, 300 call minutes, 1 phone number a month.
+    /// A stored document written before these existed reads the approved managed default.
+    #[serde(default = "default_managed_texts")]
+    pub texts: i64,
+    #[serde(default = "default_managed_minutes")]
+    pub minutes: i64,
+    #[serde(default = "default_managed_numbers")]
+    pub numbers: i64,
+    /// The managed-side add-on pack (1,000 texts + 200 minutes for $26 a month). Managed only —
+    /// never shown on the SaaS side and never a `plan_addons` row.
+    #[serde(default)]
+    pub pack: Pack,
     /// The managed-only setup offer. A stored document written before the offer existed reads
     /// the offer as ON with the approved terms ($100 off, first 5 clients, 7 days).
     #[serde(default = "default_offer_enabled")]
@@ -109,11 +138,39 @@ pub struct Managed {
     pub offer_days: i64,
 }
 
+/// The managed-side add-on pack: extra texts and extra call minutes for one monthly price.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pack {
+    #[serde(default = "default_pack_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_pack_texts")]
+    pub texts: i64,
+    #[serde(default = "default_pack_minutes")]
+    pub minutes: i64,
+    #[serde(default = "default_pack_price")]
+    pub price: i64,
+}
+
+impl Default for Pack {
+    fn default() -> Self {
+        Pack {
+            enabled: DEFAULT_PACK_ENABLED,
+            texts: DEFAULT_PACK_TEXTS,
+            minutes: DEFAULT_PACK_MINUTES,
+            price: DEFAULT_PACK_PRICE,
+        }
+    }
+}
+
 impl Default for Managed {
     fn default() -> Self {
         Managed {
             monthly: DEFAULT_MANAGED_MONTHLY,
             setup: DEFAULT_MANAGED_SETUP,
+            texts: DEFAULT_MANAGED_TEXTS,
+            minutes: DEFAULT_MANAGED_MINUTES,
+            numbers: DEFAULT_MANAGED_NUMBERS,
+            pack: Pack::default(),
             offer_enabled: DEFAULT_OFFER_ENABLED,
             offer_amount: DEFAULT_OFFER_AMOUNT,
             offer_first_n: DEFAULT_OFFER_FIRST_N,
@@ -122,11 +179,21 @@ impl Default for Managed {
     }
 }
 
-/// Keep the managed numbers, and the managed-only offer, inside sane bounds. The discount can
-/// never exceed the setup fee and a zeroed term switches the offer off rather than printing it.
+/// Keep the managed numbers, the inclusions, the pack and the managed-only offer inside sane
+/// bounds. The discount can never exceed the setup fee, and a zeroed term switches the offer (or
+/// the pack) off rather than printing a half-empty line.
 pub fn clamp_managed(m: &mut Managed) {
     m.monthly = m.monthly.clamp(0, 10_000);
     m.setup = m.setup.clamp(0, 100_000);
+    m.texts = m.texts.clamp(0, 10_000_000);
+    m.minutes = m.minutes.clamp(0, 10_000_000);
+    m.numbers = m.numbers.clamp(0, 100);
+    m.pack.texts = m.pack.texts.clamp(0, 10_000_000);
+    m.pack.minutes = m.pack.minutes.clamp(0, 10_000_000);
+    m.pack.price = m.pack.price.clamp(0, 10_000);
+    if m.pack.texts == 0 || m.pack.minutes == 0 || m.pack.price == 0 {
+        m.pack.enabled = false;
+    }
     m.offer_amount = m.offer_amount.clamp(0, m.setup);
     m.offer_first_n = m.offer_first_n.clamp(0, 100);
     m.offer_days = m.offer_days.clamp(0, 365);
@@ -134,6 +201,59 @@ pub fn clamp_managed(m: &mut Managed) {
     {
         m.offer_enabled = false;
     }
+}
+
+/// 1500 -> "1,500" (the pricing copy reads in thousands, never "1500").
+pub fn thousands(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
+/// The managed default plan inclusions, as they appear INSIDE the managed column only:
+/// "1,500 texts a month · 300 call minutes · 1 phone number". Empty when every inclusion is 0.
+pub fn inclusions_line(m: &Managed) -> String {
+    if m.texts <= 0 && m.minutes <= 0 && m.numbers <= 0 {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    if m.texts > 0 {
+        parts.push(format!("{} texts a month", thousands(m.texts)));
+    }
+    if m.minutes > 0 {
+        parts.push(format!("{} call minutes", thousands(m.minutes)));
+    }
+    if m.numbers > 0 {
+        parts.push(format!(
+            "{} phone number{}",
+            thousands(m.numbers),
+            if m.numbers == 1 { "" } else { "s" }
+        ));
+    }
+    format!("<div class=\"inc\">{}</div>", parts.join(" · "))
+}
+
+/// The managed add-on pack line. Empty when the pack is off or any term is zero. Managed only.
+pub fn pack_line(m: &Managed) -> String {
+    if !m.pack.enabled || m.pack.texts <= 0 || m.pack.minutes <= 0 || m.pack.price <= 0 {
+        return String::new();
+    }
+    format!(
+        "<div class=\"pack\"><b>Add-on pack</b> — {} texts + {} minutes a month for ${}/month</div>",
+        thousands(m.pack.texts),
+        thousands(m.pack.minutes),
+        thousands(m.pack.price)
+    )
 }
 
 /// The MANAGED-side-only offer line for the pricing copy. Empty when the offer is off. Never
@@ -176,6 +296,27 @@ fn default_managed_monthly() -> i64 {
 }
 fn default_managed_setup() -> i64 {
     DEFAULT_MANAGED_SETUP
+}
+fn default_managed_texts() -> i64 {
+    DEFAULT_MANAGED_TEXTS
+}
+fn default_managed_minutes() -> i64 {
+    DEFAULT_MANAGED_MINUTES
+}
+fn default_managed_numbers() -> i64 {
+    DEFAULT_MANAGED_NUMBERS
+}
+fn default_pack_enabled() -> bool {
+    DEFAULT_PACK_ENABLED
+}
+fn default_pack_texts() -> i64 {
+    DEFAULT_PACK_TEXTS
+}
+fn default_pack_minutes() -> i64 {
+    DEFAULT_PACK_MINUTES
+}
+fn default_pack_price() -> i64 {
+    DEFAULT_PACK_PRICE
 }
 
 /// Read the document. A missing row, an unreadable row or a malformed one all mean OFF with the
@@ -368,6 +509,71 @@ mod tests {
         assert_eq!(d.caps.window_days, 30);
         assert_eq!(d.managed.monthly, 149);
         assert_eq!(d.managed.setup, 299);
+        assert_eq!(d.managed.texts, 1500);
+        assert_eq!(d.managed.minutes, 300);
+        assert_eq!(d.managed.numbers, 1);
+        assert!(d.managed.pack.enabled);
+        assert_eq!(d.managed.pack.texts, 1000);
+        assert_eq!(d.managed.pack.minutes, 200);
+        assert_eq!(d.managed.pack.price, 26);
+    }
+
+    #[test]
+    fn managed_default_and_pack_lines_read_as_approved() {
+        // Muse seq 12653: new managed default 1,500 texts / 300 min / 1 number, setup $299,
+        // $149/mo; add-on pack 1,000 texts + 200 minutes for $26. Managed column only.
+        let m = Managed::default();
+        let inc = inclusions_line(&m);
+        assert!(inc.contains("1,500 texts a month"), "{inc}");
+        assert!(inc.contains("300 call minutes"), "{inc}");
+        assert!(inc.contains("1 phone number"), "{inc}");
+        assert!(!inc.contains("1 phone numbers"), "{inc}");
+        let pack = pack_line(&m);
+        assert!(pack.contains("Add-on pack"), "{pack}");
+        assert!(pack.contains("1,000 texts + 200 minutes"), "{pack}");
+        assert!(pack.contains("$26/month"), "{pack}");
+        assert_eq!(thousands(1500), "1,500");
+        assert_eq!(thousands(300), "300");
+        assert_eq!(thousands(26), "26");
+    }
+
+    #[test]
+    fn a_stored_managed_document_without_inclusions_reads_the_new_default() {
+        // The stored admin_settings row today is {"monthly":149,"setup":299} — it must read the
+        // managed default inclusions and pack, never zeros.
+        let m: Managed = serde_json::from_str(r#"{"monthly":149,"setup":299}"#).unwrap();
+        assert_eq!(m.texts, 1500);
+        assert_eq!(m.minutes, 300);
+        assert_eq!(m.numbers, 1);
+        assert!(m.pack.enabled);
+        assert_eq!(m.pack.price, 26);
+        assert!(inclusions_line(&m).contains("1,500 texts a month"));
+        assert!(pack_line(&m).contains("$26/month"));
+    }
+
+    #[test]
+    fn a_zeroed_pack_term_hides_the_pack_and_clamp_bounds_the_inclusions() {
+        let mut off = Managed {
+            pack: Pack {
+                price: 0,
+                ..Pack::default()
+            },
+            ..Managed::default()
+        };
+        clamp_managed(&mut off);
+        assert!(!off.pack.enabled, "a zeroed term switches the pack off");
+        assert_eq!(pack_line(&off), "");
+
+        let mut big = Managed {
+            texts: -5,
+            numbers: 500,
+            ..Managed::default()
+        };
+        clamp_managed(&mut big);
+        assert_eq!(big.texts, 0);
+        assert_eq!(big.numbers, 100);
+        let inc = inclusions_line(&big);
+        assert!(inc.contains("100 phone numbers"), "{inc}");
     }
 
     #[test]
