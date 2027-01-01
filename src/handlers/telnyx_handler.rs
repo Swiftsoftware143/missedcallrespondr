@@ -771,6 +771,12 @@ pub async fn webhook(
         return Ok(status.into_response());
     }
     let response = process_webhook_event(&state, &payload).await?;
+    // ConsentLayer feed (kanban t_b1e9c375): relay the verified inbound text — exact bytes and
+    // the provider's own signature headers — so ConsentLayer's Ed25519 check runs on the genuine
+    // delivery. Spawned and time-boxed: it can never delay or fail this receiver.
+    if payload.pointer("/data/event_type").and_then(Value::as_str) == Some("message.received") {
+        crate::consent_relay::forward_text(&headers, &body);
+    }
     // Only now — with the effect landed, because any `?` above returned early — is the delivery
     // remembered, so a delivery whose first attempt failed on the database stays retryable.
     telnyx_signature::replay_guard().ack(&delivery.signature, now, tolerance);

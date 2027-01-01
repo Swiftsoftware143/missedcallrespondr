@@ -20,6 +20,7 @@ mod checkout_rails;
 mod compliance;
 mod compliance_events;
 mod config;
+mod consent_relay;
 mod credential_watch;
 mod credit_pricing;
 mod db;
