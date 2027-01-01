@@ -289,7 +289,7 @@ pub fn fill_tokens(text: &str, business: &str, caller_first_name: &str) -> Strin
         // The library's booking tokens: on a DEMO there is no calendar or booking link to read,
         // so the preview shows plain words instead of a raw {token}.
         .replace("{next_open_time}", "10:30 AM")
-        .replace("{next_open_date}", "tomorrow")
+        .replace("{next_open_date}", "Tuesday")
         .replace("{booking_link}", "our booking page")
 }
 

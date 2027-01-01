@@ -31,10 +31,13 @@ const RING_SECONDS: i64 = 3;
 
 /// A friendly demo business name per vertical, so the on-screen text reads like a real text-back.
 fn demo_business(vertical: &str) -> &'static str {
+    // The library templates already carry the trade word after {business} in two verticals
+    // ("this is {business} Plumbing", "This is {business} Junk Removal"), so the demo name must
+    // NOT repeat it.
     match vertical {
-        "plumbers" => "Rivera Plumbing",
-        "handyman" => "Cornerstone Handyman",
-        "junk" => "ClearOut Junk Removal",
+        "plumbers" => "Rivera & Sons",
+        "handyman" => "Cornerstone Home Repair",
+        "junk" => "ClearOut",
         _ => "Demo business",
     }
 }
@@ -94,7 +97,7 @@ async fn demo_page_inner(state: AppState, vertical: String) -> Response {
                     html_escape(&t.id),
                     if i == 0 { " checked" } else { "" },
                     html_escape(&t.name),
-                    html_escape(&t.text)
+                    html_escape(&demo_line::fill_tokens(&t.text, demo_business(slug), "there"))
                 )
             })
             .collect::<Vec<_>>()
