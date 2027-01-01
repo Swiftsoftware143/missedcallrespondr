@@ -213,6 +213,7 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><a href="#campaigns-templates-builder-schedule-split-tests">Campaigns &mdash; templates, builder, schedule and split tests</a></li>
     <li><a href="#campaign-analytics">Campaign analytics</a></li>
     <li><a href="#campaign-templates-operator">Campaign Templates (operator)</a></li>
+    <li><a href="#spam-shield-operator">Spam Shield (operator)</a></li>
     <li><a href="#monitoring">Monitoring &mdash; is it working?</a></li>
     <li><a href="#cleaning-up-test-rows-the-fleet-dry-run-tool">Cleaning up test rows</a></li>
     <li><a href="#a-company-can-close-its-own-account">A company closing its own account</a></li>
@@ -997,6 +998,29 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><strong>By campaign</strong> and <strong>By schedule</strong> tables &mdash; people, replies,
       YES answers, bookings, voicemails and credits for each campaign and each time slot, with reply
       and booking rates. Column headings sort the table.</li>
+  </ul>
+
+  <h2 id="spam-shield-operator">Spam Shield (operator)</h2>
+  <p>
+    Spam Shield is a call-screening add-on and it <strong>ships off</strong> for every account.
+    Server-wide: <code>SPAM_SHIELD_ENABLED=true</code> in <code>/etc/swift/env/missedcall.env</code>
+    (plus <code>SPAM_SHIELD_CONTACT_LOOKUP_URL=https://coreswiftcrm.com/api/v1/internal/contact-lookup</code>).
+    Per account: release its tenant in <code>spam_shield_settings</code>
+    (<code>operator_released = true</code>; the row starts <code>mode = 'off'</code>). The owner then
+    picks Off / Watch / On on their own <em>Spam Shield</em> screen (sidebar → Call Screening).
+  </p>
+  <ul>
+    <li><strong>Off</strong> — calls work as before. <strong>Watch</strong> (observe) — rings as usual
+      and records what it would have done; sends nothing and needs no sending switch.</li>
+    <li><strong>On</strong> (live) — unknown callers talk to the assistant first; known CoreSwift
+      contacts ring straight through. Live is refused while <code>RESPONDR_USE_ENABLED</code> is off
+      (app-wide sending switch) or while any <code>not_wired()</code> item is missing.</li>
+    <li>Owner screen: three tabs — Calls (Spam/Real feedback), Report, Settings — on
+      <code>/api/v1/spam-shield/{settings,calls,calls/:id/feedback,numbers,report}</code>.</li>
+    <li>Contact lookup sends the workspace's CoreSwift key (the one in <code>provider_keys</code>,
+      provider <code>coreswift</code>) as <code>workspace_key</code>; a workspace with no CoreSwift
+      connection treats every caller as unknown.</li>
+    <li>Spam Shield never records audio; transcription stops before the owner is connected.</li>
   </ul>
 
   <h2 id="campaign-templates-operator">Campaign Templates (operator)</h2>

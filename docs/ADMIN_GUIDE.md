@@ -838,3 +838,17 @@ re-derived against the live rows first, a changed row refuses the whole batch, a
 JSON backup + receipt under `/opt/swift/audits/remove-test-rows/`.
 
 Full guide: `/opt/swift/docs/fleet-remove-test-rows-dry-run-2026-12-06.md`.
+
+## Spam Shield (operator)
+
+Call-screening add-on; **ships off** for every account.
+
+- Server switch: `SPAM_SHIELD_ENABLED=true` in `/etc/swift/env/missedcall.env`, with
+  `SPAM_SHIELD_CONTACT_LOOKUP_URL=https://coreswiftcrm.com/api/v1/internal/contact-lookup`.
+- Per account: `spam_shield_settings.operator_released = true` for the tenant (row defaults `mode = 'off'`);
+  the owner then picks Off / Watch / On on their **Spam Shield** screen (sidebar → Call Screening).
+- **Watch** (observe) rings as usual and records what it would have done — sends nothing, no sending switch needed.
+- **On** (live) needs `RESPONDR_USE_ENABLED=1` (app-wide sending switch) and an empty `not_wired()` list.
+- Contact lookup uses the workspace's CoreSwift key from `provider_keys` (provider `coreswift`) as `workspace_key`.
+- Endpoints: `/api/v1/spam-shield/{settings,calls,calls/:id/feedback,numbers,report}` (owner screen calls all of them).
+- Never records audio (transcription stops before the owner connects).
