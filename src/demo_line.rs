@@ -1,8 +1,15 @@
 //! The pre-sales DEMO LINE (Claude design df365616, David approved 2027-01-01, Muse seq 12645).
 //!
-//! What it is, in David's words: ONE demo number, `/demo/plumbers` (also handyman, junk), the
-//! visitor types the last 4 digits of their phone, the page simulates ring -> miss and shows the
+//! What it is, in David's words: ONE demo number, the visitor picks a NICHE from FLIP CARDS
+//! (Home Services first, a few other niches, then Generic / Other — Muse seq 12675), types the
+//! last 4 digits of their phone, and the page simulates ring -> miss and shows the
 //! text-back ON SCREEN — no SMS is sent because A2P 10DLC is not registered yet (pre-10DLC).
+//! The picked niche selects its own flow template(s) from the template library
+//! (`respondr_campaign_templates`, by template-id prefix; Generic / Other uses the generic
+//! `general-*` template). `/demo/:niche` is the combined page; `/demo/saas` and `/demo/managed`
+//! are the two side pages (SaaS do-it-yourself with the signup redirect, managed with the
+//! SwiftImpact Solutions onboarding callback) — the same flip cards on all of them, no
+//! cross-reference between the two side pages.
 //! A small calculator compares the two sides (SaaS do-it-yourself — no setup fee, plan price
 //! blank until you pick one — against managed by SwiftImpact Solutions at $149/month + $299
 //! one-time setup, with the managed default inclusions 1,500 texts / 300 call minutes / 1 phone
@@ -29,13 +36,149 @@ use sqlx::PgPool;
 /// The `admin_settings` key holding the whole demo-line document.
 pub const SETTINGS_KEY: &str = "demo_line_calls";
 
-/// The three demo verticals, in the order the page tabs show them. `prefix` is the id prefix of
-/// the vertical text-back templates already in the library (`respondr_campaign_templates`).
-pub const VERTICALS: [(&str, &str, &str); 3] = [
-    ("plumbers", "Plumbers", "plumbing-"),
-    ("handyman", "Handyman", "handyman-"),
-    ("junk", "Junk Removal", "junk-removal-"),
+/// One niche flip card on the demo page (David's demo UI refinement, Muse seq 12675): the page
+/// shows the niche as a FLIP CARD, and the picked niche selects its own flow template(s) from
+/// the library. `prefix` is the id prefix of the niche's rows in `respondr_campaign_templates`;
+/// `business` is the demo business name the on-screen text-back is filled with.
+#[derive(Debug, Clone, Copy)]
+pub struct Niche {
+    pub slug: &'static str,
+    pub title: &'static str,
+    pub blurb: &'static str,
+    pub icon: &'static str,
+    pub prefix: &'static str,
+    pub business: &'static str,
+}
+
+/// The niche cards, in page order: HOME SERVICES first, a few other niches, then GENERIC /
+/// OTHER last (the `general-*` generic fallback flow template). Each prefix above has its own
+/// three library templates (apologize / discount / with-another-client), read-only.
+pub static NICHES: [Niche; 6] = [
+    Niche {
+        slug: "home-services",
+        title: "Home Services",
+        blurb: "Plumbing · HVAC · electrical · repairs",
+        icon: "🏠",
+        prefix: "home-services-",
+        business: "Rivera & Sons",
+    },
+    Niche {
+        slug: "plumbing",
+        title: "Plumbing",
+        blurb: "Leaks · drain clogs · water heaters",
+        icon: "🚿",
+        prefix: "plumbing-",
+        business: "Rivera & Sons",
+    },
+    Niche {
+        slug: "hvac",
+        title: "HVAC",
+        blurb: "AC out · heating · no-cool calls",
+        icon: "❄️",
+        prefix: "hvac-",
+        business: "Northgate Air",
+    },
+    Niche {
+        slug: "handyman",
+        title: "Handyman",
+        blurb: "Repairs · installs · odd jobs",
+        icon: "🛠️",
+        prefix: "handyman-",
+        business: "Cornerstone Home Repair",
+    },
+    Niche {
+        slug: "junk-removal",
+        title: "Junk Removal",
+        blurb: "Hauling · cleanouts · debris",
+        icon: "🚚",
+        prefix: "junk-removal-",
+        business: "ClearOut",
+    },
+    Niche {
+        slug: "generic",
+        title: "Generic / Other",
+        blurb: "Any other trade or business",
+        icon: "✨",
+        prefix: "general-",
+        business: "Summit Services",
+    },
 ];
+
+/// The two side-specific demo pages: the SaaS do-it-yourself page and the managed-service
+/// (SwiftImpact Solutions) page. Both carry the SAME niche flip cards; each shows its own
+/// pricing side only and never cross-references the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Saas,
+    Managed,
+}
+
+impl Side {
+    pub fn slug(self) -> &'static str {
+        match self {
+            Side::Saas => "saas",
+            Side::Managed => "managed",
+        }
+    }
+}
+
+/// `/demo/saas` and `/demo/managed` are the two side pages; every other demo slug is a niche.
+pub fn side_of(slug: &str) -> Option<Side> {
+    match slug.trim().to_ascii_lowercase().as_str() {
+        "saas" => Some(Side::Saas),
+        "managed" => Some(Side::Managed),
+        _ => None,
+    }
+}
+
+/// The niche the side pages open on (and the first card in the grid).
+pub fn landing_niche() -> &'static Niche {
+    &NICHES[0]
+}
+
+/// The niche for a slug, with the v1 slugs kept as aliases so every old `/demo/...` link still
+/// answers: `plumbers` -> plumbing, `junk` -> junk-removal, `other` -> generic.
+pub fn niche(slug: &str) -> Option<&'static Niche> {
+    let raw = slug.trim().to_ascii_lowercase();
+    let canonical: &str = match raw.as_str() {
+        "plumbers" | "plumber" => "plumbing",
+        "junk" => "junk-removal",
+        "other" => "generic",
+        other => other,
+    };
+    NICHES.iter().find(|n| n.slug == canonical)
+}
+
+/// Keep only the `<!--BEGIN name--> ... <!--END name-->` blocks whose name is in `keep`, and
+/// drop every block (and every marker line) that is not kept. The markers never reach the
+/// browser, so one page template serves the combined page and the two side pages without any
+/// cross-reference between them.
+pub fn keep_blocks(html: &str, keep: &[&str]) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut skipping: Option<String> = None;
+    for line in html.split_inclusive('\n') {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("<!--BEGIN ") {
+            let name = rest.trim_end_matches("-->").trim().to_string();
+            if !keep.contains(&name.as_str()) {
+                skipping = Some(name);
+            }
+            continue;
+        }
+        if t.starts_with("<!--END ") {
+            if let Some(open) = skipping.clone() {
+                if t == format!("<!--END {open}-->") {
+                    skipping = None;
+                }
+            }
+            continue;
+        }
+        if skipping.is_none() {
+            out.push_str(line);
+        }
+    }
+    out
+}
 
 /// Design defaults: 45 seconds a call, 3 calls a visitor a day, 30-day window. Managed price
 /// $149/month + $299 setup (David's ruling, managed side only — the DIY side has no setup fee).
@@ -65,14 +208,6 @@ pub const DEFAULT_PACK_ENABLED: bool = true;
 pub const DEFAULT_PACK_TEXTS: i64 = 1000;
 pub const DEFAULT_PACK_MINUTES: i64 = 200;
 pub const DEFAULT_PACK_PRICE: i64 = 26;
-
-/// The vertical's (slug, title, template-id-prefix) or None when the slug is not one of the three.
-pub fn vertical(slug: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    VERTICALS
-        .iter()
-        .find(|(s, _, _)| s.eq_ignore_ascii_case(slug.trim()))
-        .copied()
-}
 
 /// The whole demo-line document. `enabled` defaults to FALSE — a missing row or a missing field
 /// is the switch being off, never on.
@@ -400,6 +535,16 @@ pub async fn templates_for(pool: &PgPool, prefix: &str) -> Vec<DemoTemplate> {
         .collect()
 }
 
+/// Every niche card with the flow templates its prefix selects from the library, in page order.
+/// Read-only: the demo never writes or edits a template row.
+pub async fn niche_templates(pool: &PgPool) -> Vec<(&'static Niche, Vec<DemoTemplate>)> {
+    let mut out = Vec::with_capacity(NICHES.len());
+    for n in NICHES.iter() {
+        out.push((n, templates_for(pool, n.prefix).await));
+    }
+    out
+}
+
 /// The active self-serve (DIY) plans for the calculator's "do it yourself" column — the real
 /// `plans` rows, read-only. The agency plans are excluded (they are a different product).
 pub async fn diy_plans(pool: &PgPool) -> Vec<(String, String)> {
@@ -585,11 +730,57 @@ mod tests {
     }
 
     #[test]
-    fn verticals_are_the_three_templates() {
-        assert_eq!(vertical("plumbers").unwrap().2, "plumbing-");
-        assert_eq!(vertical("handyman").unwrap().2, "handyman-");
-        assert_eq!(vertical("junk").unwrap().2, "junk-removal-");
-        assert!(vertical("dentists").is_none());
+    fn niches_are_home_services_others_and_generic() {
+        // Muse seq 12675: HOME SERVICES first, a few other niches, then GENERIC / OTHER.
+        assert_eq!(NICHES[0].slug, "home-services");
+        assert_eq!(NICHES[0].prefix, "home-services-");
+        let last = NICHES.last().unwrap();
+        assert_eq!(last.slug, "generic");
+        assert_eq!(last.prefix, "general-");
+        assert!(last.title.contains("Generic") && last.title.contains("Other"));
+        // A few other niches between them, each with its own library template prefix.
+        assert!(
+            NICHES.len() >= 5,
+            "expected a few niches beyond Home Services"
+        );
+        for n in &NICHES {
+            assert!(
+                n.prefix.ends_with('-'),
+                "{} must select its flow template by a template-id prefix",
+                n.slug
+            );
+            assert!(!n.business.is_empty());
+        }
+        assert!(NICHES.iter().any(|n| n.prefix == "plumbing-"));
+        assert!(NICHES.iter().any(|n| n.prefix == "hvac-"));
+        // v1 slugs keep answering through the aliases.
+        assert_eq!(niche("plumbers").unwrap().prefix, "plumbing-");
+        assert_eq!(niche("junk").unwrap().prefix, "junk-removal-");
+        assert_eq!(niche("handyman").unwrap().prefix, "handyman-");
+        assert_eq!(niche("other").unwrap().slug, "generic");
+        assert!(niche("dentists").is_none());
+    }
+
+    #[test]
+    fn the_two_side_pages_are_saas_and_managed() {
+        assert_eq!(side_of("saas"), Some(Side::Saas));
+        assert_eq!(side_of("Managed"), Some(Side::Managed));
+        assert_eq!(side_of("home-services"), None);
+        assert_eq!(landing_niche().slug, "home-services");
+    }
+
+    #[test]
+    fn keep_blocks_serves_one_template_to_the_combined_and_the_two_side_pages() {
+        let html = "top\n<!--BEGIN saas-->\nSAAS ONLY\n<!--END saas-->\n<!--BEGIN managed-->\nMANAGED ONLY\n<!--END managed-->\nbottom\n";
+        let saas = keep_blocks(html, &["saas"]);
+        assert!(saas.contains("SAAS ONLY"));
+        assert!(!saas.contains("MANAGED ONLY"));
+        assert!(!saas.contains("<!--"), "markers never reach the browser");
+        let managed = keep_blocks(html, &["managed"]);
+        assert!(managed.contains("MANAGED ONLY") && !managed.contains("SAAS ONLY"));
+        let both = keep_blocks(html, &["saas", "managed"]);
+        assert!(both.contains("SAAS ONLY") && both.contains("MANAGED ONLY"));
+        assert!(both.starts_with("top\n") && both.ends_with("bottom\n"));
     }
 
     #[test]

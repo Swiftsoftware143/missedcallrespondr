@@ -29,19 +29,10 @@ use uuid::Uuid;
 /// screen-share, not a real call): 3 seconds.
 const RING_SECONDS: i64 = 3;
 
-/// A friendly demo business name per vertical, so the on-screen text reads like a real text-back.
-fn demo_business(vertical: &str) -> &'static str {
-    // The library templates already carry the trade word after {business} in two verticals
-    // ("this is {business} Plumbing", "This is {business} Junk Removal"), so the demo name must
-    // NOT repeat it.
-    match vertical {
-        "plumbers" => "Rivera & Sons",
-        "handyman" => "Cornerstone Home Repair",
-        "junk" => "ClearOut",
-        _ => "Demo business",
-    }
-}
-
+/// A friendly demo business name per niche lives on the niche row (`demo_line::Niche::business`):
+/// the library templates already carry the trade word after {business} in three niches
+/// ("this is {business} Plumbing", "This is {business} Junk Removal"), so the demo name must NOT
+/// repeat it.
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -56,52 +47,166 @@ fn not_found_page() -> Response {
     (StatusCode::NOT_FOUND, Html(html.to_string())).into_response()
 }
 
-/// GET /demo/:vertical — the demo page, served only while the admin switch is ON.
+/// GET /demo/:slug — the demo page, served only while the admin switch is ON.
+/// `/demo/saas` and `/demo/managed` are the two side pages (SaaS do-it-yourself and the managed
+/// service); any other slug is a niche, kept for old links. ALL of them carry the niche FLIP
+/// CARDS and the picked niche selects its own flow template.
 pub async fn demo_page(State(state): State<AppState>, Path(vertical): Path<String>) -> Response {
     crate::db::service_scope(demo_page_inner(state, vertical)).await
 }
 
-async fn demo_page_inner(state: AppState, vertical: String) -> Response {
-    let Some((slug, title, prefix)) = demo_line::vertical(&vertical) else {
-        return not_found_page();
+/// The flip-card grid: one button per niche. The front names the niche; the back lists the flow
+/// templates the library holds for that niche (the picked niche selects them).
+fn niche_cards(
+    rows: &[(&demo_line::Niche, Vec<demo_line::DemoTemplate>)],
+    selected: &str,
+) -> String {
+    rows.iter()
+        .map(|(n, templates)| {
+            let on = n.slug == selected;
+            let flows = if templates.is_empty() {
+                "No flow template loaded for this niche yet".to_string()
+            } else {
+                templates
+                    .iter()
+                    .map(|t| html_escape(short_kind(&t.name)))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            format!(
+                "      <button type=\"button\" class=\"flip{}\" role=\"radio\" aria-checked=\"{}\" data-niche=\"{}\" aria-label=\"Pick {} — {}\">\n        <span class=\"turn\">\n          <span class=\"face front\">\n            <span class=\"ico\" aria-hidden=\"true\">{}</span>\n            <span class=\"name\">{}</span>\n            <span class=\"blurb\">{}</span>\n            <span class=\"pick\">Pick this niche</span>\n          </span>\n          <span class=\"face back\">\n            <span class=\"flow\">{} flow template{} for this niche</span>\n            <span class=\"flows\">{}</span>\n            <span class=\"pick\">Selected ✓</span>\n          </span>\n        </span>\n      </button>",
+                if on { " selected" } else { "" },
+                if on { "true" } else { "false" },
+                n.slug,
+                html_escape(n.title),
+                html_escape(n.blurb),
+                n.icon,
+                html_escape(n.title),
+                html_escape(n.blurb),
+                templates.len(),
+                if templates.len() == 1 { "" } else { "s" },
+                flows,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The short flow kind after the em dash ("Apologize", "Discount", "With another client").
+fn short_kind(name: &str) -> &str {
+    name.rsplit_once(" — ").map(|(_, k)| k).unwrap_or(name)
+}
+
+/// The radio list of the picked niche's flow templates, each with its filled on-screen text.
+fn template_picks(templates: &[demo_line::DemoTemplate], business: &str) -> String {
+    if templates.is_empty() {
+        return "<div class=\"muted\">No text-back template is loaded for this niche yet.</div>"
+            .to_string();
+    }
+    templates
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            format!(
+                "<label><input type=\"radio\" name=\"tpl\" value=\"{}\"{}><span><b>{}</b><br>{}</span></label>",
+                html_escape(&t.id),
+                if i == 0 { " checked" } else { "" },
+                html_escape(&t.name),
+                html_escape(&demo_line::fill_tokens(&t.text, business, "there"))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// The page config: every niche with its own library flow templates (already filled), so the
+/// flip cards can switch the template list without another request.
+fn niches_json(rows: &[(&demo_line::Niche, Vec<demo_line::DemoTemplate>)]) -> Value {
+    Value::Array(
+        rows.iter()
+            .map(|(n, templates)| {
+                json!({
+                    "slug": n.slug,
+                    "title": n.title,
+                    "blurb": n.blurb,
+                    "icon": n.icon,
+                    "business": n.business,
+                    "templates": templates
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "id": t.id,
+                                "name": t.name,
+                                "text": demo_line::fill_tokens(&t.text, n.business, "there"),
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+async fn demo_page_inner(state: AppState, slug: String) -> Response {
+    let side = demo_line::side_of(&slug);
+    let initial: &'static demo_line::Niche = match side {
+        Some(_) => demo_line::landing_niche(),
+        None => match demo_line::niche(&slug) {
+            Some(n) => n,
+            None => return not_found_page(),
+        },
     };
     let settings = demo_line::load(&state.pool).await;
     if !settings.enabled {
         // The switch ships OFF and the page is private until the admin turns it on.
         return not_found_page();
     }
-    let templates = demo_line::templates_for(&state.pool, prefix).await;
+    let rows = demo_line::niche_templates(&state.pool).await;
     let plans = demo_line::diy_plans(&state.pool).await;
 
-    let tabs = demo_line::VERTICALS
-        .iter()
-        .map(|(s, t, _)| {
-            format!(
-                "<a href=\"/demo/{s}\" class=\"{}\">{t}</a>",
-                if *s == slug { "on" } else { "" }
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("");
+    // One page template serves the combined page and the two side pages: `keep_blocks` keeps
+    // only the pricing blocks that page shows, so the SaaS page never mentions the managed side
+    // and the managed page never mentions SaaS.
+    let (page_title, heading, pricing_heading, keep): (String, String, String, Vec<&str>) =
+        match side {
+            Some(demo_line::Side::Saas) => (
+                "MissedCall Respondr demo — see it work".to_string(),
+                "See it work — pick your niche".to_string(),
+                "What it costs — do it yourself".to_string(),
+                vec!["saas", "cta-saas"],
+            ),
+            Some(demo_line::Side::Managed) => (
+                "MissedCall Respondr demo — managed by SwiftImpact Solutions".to_string(),
+                "See it work — managed by SwiftImpact Solutions".to_string(),
+                "What it costs — managed by SwiftImpact Solutions".to_string(),
+                vec!["managed", "cta-managed"],
+            ),
+            None => (
+                format!("{} demo — MissedCall Respondr", initial.title),
+                format!("{}: what one missed call turns into", initial.title),
+                "What it costs — two separate sides, never mixed".to_string(),
+                vec!["saas", "managed", "note-both"],
+            ),
+        };
 
-    let picks = if templates.is_empty() {
-        "<div class=\"muted\">No text-back template is loaded for this vertical yet.</div>"
-            .to_string()
-    } else {
-        templates
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                format!(
-                    "<label><input type=\"radio\" name=\"tpl\" value=\"{}\"{}><span><b>{}</b><br>{}</span></label>",
-                    html_escape(&t.id),
-                    if i == 0 { " checked" } else { "" },
-                    html_escape(&t.name),
-                    html_escape(&demo_line::fill_tokens(&t.text, demo_business(slug), "there"))
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("")
+    let cards = niche_cards(&rows, initial.slug);
+    let initial_templates: &[demo_line::DemoTemplate] = rows
+        .iter()
+        .find(|(n, _)| n.slug == initial.slug)
+        .map(|(_, t)| t.as_slice())
+        .unwrap_or(&[]);
+    let picks = template_picks(initial_templates, initial.business);
+    let picked_line = match initial_templates.first() {
+        Some(t) => format!(
+            "{} → flow template “{}” ({} flows in the library for this niche).",
+            html_escape(initial.title),
+            html_escape(&t.name),
+            initial_templates.len()
+        ),
+        None => format!(
+            "No flow template is loaded for {} yet.",
+            html_escape(initial.title)
+        ),
     };
 
     let plan_options = plans
@@ -124,28 +229,44 @@ async fn demo_page_inner(state: AppState, vertical: String) -> Response {
     };
 
     let config = json!({
-        "vertical": slug,
+        "side": side.map(|s| s.slug()),
+        "niche": initial.slug,
+        "vertical": initial.slug,
         "demo_number": settings.demo_number.trim(),
         "caps": {
             "seconds": settings.caps.seconds,
             "per_day": settings.caps.per_day,
             "window_days": settings.caps.window_days
-        }
+        },
+        "niches": niches_json(&rows),
     });
     // Escaped for embedding inside a <script> block.
     let config_json = serde_json::to_string(&config)
         .unwrap_or_else(|_| "{}".to_string())
         .replace('<', "\\u003c");
 
-    let page = include_str!("demo_page.html")
-        .replace("__VTITLE__", title)
-        .replace("__TABS__", &tabs)
+    let template = include_str!("demo_page.html");
+    let kept = demo_line::keep_blocks(template, &keep);
+    let page = kept
+        .replace("__PAGE_TITLE__", &html_escape(&page_title))
+        .replace("__HEADING__", &html_escape(&heading))
+        .replace(
+            "__LEDE__",
+            "Type the last 4 digits of your phone, press call, and watch the demo line ring, go unanswered, and send the text back — on this screen.",
+        )
+        .replace("__NICHE_CARDS__", &cards)
+        .replace("__PICKED_LINE__", &picked_line)
         .replace("__DEMO_NUMBER__", &demo_number)
         .replace("__TEMPLATE_PICKS__", &picks)
         .replace("__PLAN_OPTIONS__", &plan_options)
         .replace("__CAPS_SECONDS__", &settings.caps.seconds.to_string())
         .replace("__CAPS_PER_DAY__", &settings.caps.per_day.to_string())
         .replace("__CAPS_WINDOW__", &settings.caps.window_days.to_string())
+        .replace("__PRICING_HEADING__", &pricing_heading)
+        .replace(
+            "__CALC_CLASS__",
+            if side.is_some() { "calc single" } else { "calc" },
+        )
         .replace("__MANAGED_MONTHLY__", &settings.managed.monthly.to_string())
         .replace("__MANAGED_SETUP__", &settings.managed.setup.to_string())
         .replace(
@@ -164,10 +285,11 @@ async fn demo_page_inner(state: AppState, vertical: String) -> Response {
 
 #[derive(Deserialize)]
 pub struct VerticalQuery {
+    pub niche: Option<String>,
     pub vertical: Option<String>,
 }
 
-/// GET /api/v1/public/demo/line?vertical=plumbers — the demo page's own config read.
+/// GET /api/v1/public/demo/line?niche=home-services — the demo page's own config read.
 /// Answers `{"enabled": false}` while the switch is OFF and leaks nothing else.
 pub async fn public_demo_line(
     State(state): State<AppState>,
@@ -177,19 +299,30 @@ pub async fn public_demo_line(
     if !settings.enabled {
         return Ok(Json(json!({ "enabled": false })));
     }
-    let slug = q.vertical.unwrap_or_else(|| "plumbers".to_string());
-    let Some((slug, title, prefix)) = demo_line::vertical(&slug) else {
-        return Err(AppError::NotFound("Unknown demo vertical.".to_string()));
+    let want = q
+        .niche
+        .or(q.vertical)
+        .unwrap_or_else(|| demo_line::landing_niche().slug.to_string());
+    let Some(n) = demo_line::niche(&want) else {
+        return Err(AppError::NotFound("Unknown demo niche.".to_string()));
     };
-    let templates = crate::db::service_scope(demo_line::templates_for(&state.pool, prefix)).await;
+    let rows = crate::db::service_scope(demo_line::niche_templates(&state.pool)).await;
+    let templates = rows
+        .iter()
+        .find(|(x, _)| x.slug == n.slug)
+        .map(|(_, t)| t.clone())
+        .unwrap_or_default();
     let plans = demo_line::diy_plans(&state.pool).await;
     Ok(Json(json!({
         "enabled": true,
-        "vertical": slug,
-        "title": title,
+        "niche": n.slug,
+        "vertical": n.slug,
+        "title": n.title,
+        "business": n.business,
         "demo_number": settings.demo_number,
         "caps": settings.caps,
         "managed": settings.managed,
+        "niches": niches_json(&rows),
         "templates": templates,
         "diy_plans": plans,
         "sms": false,
@@ -199,6 +332,8 @@ pub async fn public_demo_line(
 
 #[derive(Deserialize)]
 pub struct StartCallBody {
+    /// The picked niche card's slug (`niche` accepted as an alias).
+    #[serde(alias = "niche")]
     pub vertical: String,
     pub last4: String,
     pub template_id: Option<String>,
@@ -241,9 +376,10 @@ pub async fn start_demo_call(
             "The demo line is not switched on.".to_string(),
         ));
     }
-    let Some((slug, _title, prefix)) = demo_line::vertical(&body.vertical) else {
-        return Err(AppError::BadRequest("Unknown demo vertical.".to_string()));
+    let Some(n) = demo_line::niche(&body.vertical) else {
+        return Err(AppError::BadRequest("Unknown demo niche.".to_string()));
     };
+    let slug = n.slug;
     let last4: String = body.last4.chars().filter(|c| c.is_ascii_digit()).collect();
     if last4.chars().count() != 4 {
         return Err(AppError::BadRequest(
@@ -258,8 +394,8 @@ pub async fn start_demo_call(
         return Err(AppError::Forbidden(decision.reason));
     }
 
-    // Only a template that really is one of this vertical's templates is recorded.
-    let templates = crate::db::service_scope(demo_line::templates_for(&state.pool, prefix)).await;
+    // Only a template that really is one of this niche's templates is recorded.
+    let templates = crate::db::service_scope(demo_line::templates_for(&state.pool, n.prefix)).await;
     let chosen = body
         .template_id
         .as_deref()
@@ -286,6 +422,7 @@ pub async fn start_demo_call(
     Ok(Json(json!({
         "id": id,
         "vertical": slug,
+        "niche": slug,
         "ring_seconds": RING_SECONDS,
         "max_seconds": caps.seconds,
         "remaining_today": decision.remaining_today.saturating_sub(1),
@@ -328,11 +465,11 @@ pub async fn miss_demo_call(
             "This demo call already ended.".to_string(),
         ));
     }
-    let Some((slug, _title, prefix)) = demo_line::vertical(&vertical) else {
-        return Err(AppError::Internal("Unknown demo vertical.".to_string()));
+    let Some(n) = demo_line::niche(&vertical) else {
+        return Err(AppError::Internal("Unknown demo niche.".to_string()));
     };
 
-    let templates = crate::db::service_scope(demo_line::templates_for(&state.pool, prefix)).await;
+    let templates = crate::db::service_scope(demo_line::templates_for(&state.pool, n.prefix)).await;
     let chosen = body
         .template_id
         .as_deref()
@@ -370,13 +507,13 @@ pub async fn miss_demo_call(
     let (template_name, text) = match chosen {
         Some(t) => (
             t.name.clone(),
-            demo_line::fill_tokens(&t.text, demo_business(slug), "there"),
+            demo_line::fill_tokens(&t.text, n.business, "there"),
         ),
         None => (
             "Text-back".to_string(),
             format!(
                 "Hi there, sorry we missed your call! This is {}.",
-                demo_business(slug)
+                n.business
             ),
         ),
     };
@@ -417,8 +554,13 @@ pub async fn get_demo_line(State(state): State<AppState>) -> ApiResult<Json<Valu
         "calls_today": calls_today,
         "calls_total": calls_total,
         "sms_sent_total": sms_sent,
-        "verticals": demo_line::VERTICALS.iter().map(|(s, t, _)| json!({"slug": s, "title": t})).collect::<Vec<_>>(),
-        "page_paths": demo_line::VERTICALS.iter().map(|(s, _, _)| format!("/demo/{s}")).collect::<Vec<_>>(),
+        "niches": demo_line::NICHES.iter().map(|n| json!({"slug": n.slug, "title": n.title, "prefix": n.prefix})).collect::<Vec<_>>(),
+        "verticals": demo_line::NICHES.iter().map(|n| json!({"slug": n.slug, "title": n.title})).collect::<Vec<_>>(),
+        "page_paths": demo_line::NICHES
+            .iter()
+            .map(|n| format!("/demo/{}", n.slug))
+            .chain(["/demo/saas".to_string(), "/demo/managed".to_string()])
+            .collect::<Vec<_>>(),
     })))
 }
 
@@ -533,47 +675,174 @@ pub async fn put_demo_line(
 
 #[cfg(test)]
 mod tests {
-    /// David's two-sides ruling (Muse seq 12646): the pricing copy names each side and never
-    /// blurs them. SaaS DIY = no setup fee, no offer slot. Managed = SwiftImpact Solutions,
-    /// one-time setup + monthly, and the setup offer sits on the managed side ONLY.
+    use super::*;
+    use crate::demo_line::{keep_blocks, NICHES};
+
+    /// David's two-sides ruling (Muse seq 12646) + the demo UI refinement (Muse seq 12675): the
+    /// page template carries the niche FLIP CARDS and both pricing sides; keep_blocks decides
+    /// which pricing blocks each of the three demo pages (combined / saas / managed) shows.
     const PAGE: &str = include_str!("demo_page.html");
+
+    fn combined() -> String {
+        keep_blocks(PAGE, &["saas", "managed", "note-both"])
+    }
+    fn saas_page() -> String {
+        keep_blocks(PAGE, &["saas", "cta-saas"])
+    }
+    fn managed_page() -> String {
+        keep_blocks(PAGE, &["managed", "cta-managed"])
+    }
 
     #[test]
     fn pricing_copy_keeps_the_two_sides_separate() {
-        assert!(PAGE.contains("SaaS — do it yourself"));
-        assert!(PAGE.contains("<b>no setup fee</b>"));
-        assert!(PAGE.contains("Managed by SwiftImpact Solutions"));
-        assert!(PAGE.contains("<b>$__MANAGED_SETUP__ one-time setup</b>"));
+        let p = combined();
+        assert!(p.contains("SaaS — do it yourself"));
+        assert!(p.contains("<b>no setup fee</b>"));
+        assert!(p.contains("Managed by SwiftImpact Solutions"));
+        assert!(p.contains("<b>$__MANAGED_SETUP__ one-time setup</b>"));
         assert!(
-            !PAGE.contains("Swift Impact"),
+            !p.contains("Swift Impact"),
             "the customer-facing name is the full one-word SwiftImpact Solutions"
         );
-        assert_eq!(PAGE.matches("__MANAGED_OFFER__").count(), 1);
-        let diy_at = PAGE.find("class=\"side diy\"").unwrap();
-        let managed_at = PAGE.find("class=\"side managed\"").unwrap();
-        let offer_at = PAGE.find("__MANAGED_OFFER__").unwrap();
+        assert_eq!(p.matches("__MANAGED_OFFER__").count(), 1);
+        let diy_at = p.find("class=\"side diy\"").unwrap();
+        let managed_at = p.find("class=\"side managed\"").unwrap();
+        let offer_at = p.find("__MANAGED_OFFER__").unwrap();
         assert!(diy_at < managed_at && managed_at < offer_at);
         assert!(
-            PAGE.contains("__MANAGED_OFFER__\n      </div>"),
+            p.contains("__MANAGED_OFFER__\n      </div>"),
             "the offer placeholder sits inside the managed column"
         );
         // The managed default inclusions and the add-on pack live on the MANAGED side only.
-        assert_eq!(PAGE.matches("__MANAGED_INCLUSIONS__").count(), 1);
-        assert_eq!(PAGE.matches("__MANAGED_PACK__").count(), 1);
-        let inc_at = PAGE.find("__MANAGED_INCLUSIONS__").unwrap();
-        let pack_at = PAGE.find("__MANAGED_PACK__").unwrap();
-        let diy_end = PAGE
-            .find("</div>\n      <div class=\"side managed\">")
+        assert_eq!(p.matches("__MANAGED_INCLUSIONS__").count(), 1);
+        assert_eq!(p.matches("__MANAGED_PACK__").count(), 1);
+        let inc_at = p.find("__MANAGED_INCLUSIONS__").unwrap();
+        let pack_at = p.find("__MANAGED_PACK__").unwrap();
+        let diy_end = p
+            .find("class=\"side diy\"")
+            .and_then(|i| p[i..].find("</div>\n").map(|j| i + j))
             .unwrap();
         assert!(
             diy_end < inc_at && diy_end < pack_at,
             "the managed inclusions and the pack sit after the SaaS column, on the managed side"
         );
         assert!(
-            PAGE.contains(
+            p.contains(
                 "__MANAGED_INCLUSIONS__\n        __MANAGED_PACK__\n        __MANAGED_OFFER__"
             ),
             "inclusions, pack and offer are stacked in the managed column"
+        );
+        assert!(!p.contains("<!--"), "block markers never reach the browser");
+    }
+
+    #[test]
+    fn the_saas_page_shows_only_the_saas_side_and_its_signup_redirect() {
+        let p = saas_page();
+        assert!(p.contains("SaaS — do it yourself"));
+        assert!(p.contains("<b>no setup fee</b>"));
+        assert!(
+            !p.contains("SwiftImpact") && !p.contains("Managed by"),
+            "the SaaS demo page never cross-references the managed page"
+        );
+        assert!(!p.contains("__MANAGED_"));
+        assert!(p.contains("__PLAN_OPTIONS__"));
+        assert!(p.contains("https://app.missedcallrespondr.com/register/"));
+        assert!(!p.contains("chat.swiftimpactsolutions.com"));
+        assert!(!p.contains("<!--"));
+    }
+
+    #[test]
+    fn the_managed_page_shows_only_the_managed_side_and_its_callback() {
+        let p = managed_page();
+        assert!(p.contains("Managed by SwiftImpact Solutions"));
+        assert!(p.contains("<b>$__MANAGED_SETUP__ one-time setup</b>"));
+        assert!(p.contains("__MANAGED_INCLUSIONS__"));
+        assert!(p.contains("__MANAGED_PACK__"));
+        assert!(p.contains("__MANAGED_OFFER__"));
+        assert!(
+            !p.contains("SaaS") && !p.contains("do it yourself") && !p.contains("side diy"),
+            "the managed demo page never cross-references the SaaS page"
+        );
+        assert!(!p.contains("app.missedcallrespondr.com/register"));
+        assert!(p.contains("chat.swiftimpactsolutions.com"));
+        assert!(!p.contains("<!--"));
+    }
+
+    #[test]
+    fn both_demo_pages_carry_the_flip_card_niche_picker() {
+        for (name, p) in [
+            ("saas", saas_page()),
+            ("managed", managed_page()),
+            ("combined", combined()),
+        ] {
+            assert!(p.contains("class=\"nichegrid\""), "{name}: flip-card grid");
+            assert!(p.contains("__NICHE_CARDS__"), "{name}: cards slot");
+            assert!(p.contains("perspective:900px"), "{name}: 3d flip");
+            assert!(p.contains("rotateY(180deg)"), "{name}: flip turns the card");
+            assert!(
+                p.contains("data-niche"),
+                "{name}: the picker script keys the cards by niche"
+            );
+            assert!(
+                p.contains("role=\"radiogroup\""),
+                "{name}: picker is a radio group"
+            );
+            // The v1 text tabs and the old template picker are gone.
+            assert!(!p.contains("nav class=\"tabs\""), "{name}: no v1 tabs");
+            assert!(!p.contains("__TABS__"), "{name}: no tabs slot");
+            assert!(!p.contains("__VTITLE__"), "{name}: no v1 title slot");
+            // Picking a card drives the flow template list.
+            assert!(
+                p.contains("tplpick"),
+                "{name}: template list follows the pick"
+            );
+        }
+    }
+
+    #[test]
+    fn the_niche_cards_are_home_services_others_then_generic() {
+        let rows: Vec<(&demo_line::Niche, Vec<demo_line::DemoTemplate>)> =
+            NICHES.iter().map(|n| (n, Vec::new())).collect();
+        let html = niche_cards(&rows, "home-services");
+        assert_eq!(html.matches("class=\"flip").count(), NICHES.len());
+        assert_eq!(html.matches("aria-checked=\"true\"").count(), 1);
+        assert!(html.contains("aria-checked=\"true\"") && html.contains("selected"));
+        let hs = html.find("data-niche=\"home-services\"").unwrap();
+        let gen = html.find("data-niche=\"generic\"").unwrap();
+        let hv = html.find("data-niche=\"hvac\"").unwrap();
+        assert!(
+            hs < hv && hv < gen,
+            "Home Services first, Generic / Other last"
+        );
+        assert!(html.contains("Generic / Other"));
+        // The back of the card lists the niche's flow templates.
+        let one = vec![demo_line::DemoTemplate {
+            id: "home-services-apologize".to_string(),
+            name: "Home Services — Apologize".to_string(),
+            text: "Sorry we missed your call!".to_string(),
+        }];
+        let back = niche_cards(&[(&NICHES[0], one)], "generic");
+        assert!(back.contains("1 flow template for this niche"));
+        assert!(back.contains("Apologize"));
+    }
+
+    #[test]
+    fn the_config_carries_every_niche_with_its_own_flow_templates() {
+        let rows = vec![(
+            &NICHES[0],
+            vec![demo_line::DemoTemplate {
+                id: "home-services-apologize".to_string(),
+                name: "Home Services — Apologize".to_string(),
+                text: "Sorry we missed your call! This is {business}.".to_string(),
+            }],
+        )];
+        let cfg = niches_json(&rows);
+        assert_eq!(cfg[0]["slug"], "home-services");
+        assert_eq!(cfg[0]["business"], "Rivera & Sons");
+        assert_eq!(cfg[0]["templates"][0]["id"], "home-services-apologize");
+        assert_eq!(
+            cfg[0]["templates"][0]["text"],
+            "Sorry we missed your call! This is Rivera & Sons."
         );
     }
 }

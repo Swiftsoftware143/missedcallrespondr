@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>__VTITLE__ demo — MissedCall Respondr</title>
+<title>__PAGE_TITLE__</title>
 <style>
   :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --brand:#2563eb; --brand-dark:#1d4ed8; --ok:#16a34a; --bg:#f8fafc; }
   * { box-sizing: border-box; }
@@ -12,9 +12,6 @@
   header { background:#0f172a; color:#fff; padding:14px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
   header .brand { font-weight:700; letter-spacing:.2px; }
   header .badge { font-size:12px; background:#1e293b; border:1px solid #334155; color:#93c5fd; padding:2px 8px; border-radius:999px; }
-  nav.tabs { margin-left:auto; display:flex; gap:6px; }
-  nav.tabs a { color:#cbd5e1; text-decoration:none; padding:6px 12px; border-radius:999px; font-size:14px; }
-  nav.tabs a.on { background:#2563eb; color:#fff; }
   main { max-width:1040px; margin:0 auto; padding:28px 20px 60px; }
   h1 { font-size:30px; line-height:1.2; margin:0 0 6px; }
   .sub { color:var(--muted); margin:0 0 22px; }
@@ -24,12 +21,13 @@
   .card h2 { font-size:16px; margin:0 0 10px; }
   label { display:block; font-size:12px; font-weight:600; color:#334155; margin:10px 0 4px; }
   input, select { width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:15px; }
-  button.primary { margin-top:12px; width:100%; padding:12px 14px; background:var(--brand); color:#fff; border:0; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
+  button.primary, a.primarylink { display:block; text-align:center; text-decoration:none; margin-top:12px; width:100%; padding:12px 14px; background:var(--brand); color:#fff; border:0; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
+  .primarylink:hover { background:var(--brand-dark); }
   button.primary:disabled { background:#94a3b8; cursor:not-allowed; }
   .demo-number { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; background:#eff6ff; border:1px dashed #93c5fd; border-radius:12px; margin-bottom:6px; }
   .demo-number .num { font-size:20px; font-weight:700; letter-spacing:.5px; }
   .demo-number .lbl { font-size:12px; color:#1e40af; text-transform:uppercase; letter-spacing:.6px; }
-  .hint { font-size:12px; color:var(--muted); }
+  .hint { font-size:12px; color:var(--muted); margin:0 0 12px; }
   .phone { background:#0f172a; border-radius:26px; padding:18px; min-height:330px; display:flex; flex-direction:column; }
   .phone .screen { background:#fff; border-radius:18px; flex:1; padding:16px; display:flex; flex-direction:column; gap:12px; }
   .phone .who { font-size:12px; color:var(--muted); text-align:center; }
@@ -45,6 +43,7 @@
   .tplpick label { display:flex; gap:8px; align-items:flex-start; font-weight:500; font-size:13px; color:#0f172a; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0; cursor:pointer; }
   .tplpick input { width:auto; margin-top:3px; }
   .calc { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px; }
+  .calc.single { grid-template-columns: 1fr; max-width: 560px; }
   @media (max-width: 820px) { .calc { grid-template-columns:1fr; } }
   .side { border:1px solid var(--line); border-radius:12px; padding:14px; }
   .side h3 { margin:0 0 8px; font-size:14px; }
@@ -58,30 +57,53 @@
   .muted { color:var(--muted); font-size:13px; }
   footer { margin-top:22px; font-size:12px; color:var(--muted); }
   .err { color:#dc2626; font-size:13px; margin-top:8px; }
+
+  /* The niche picker: FLIP CARDS (Muse seq 12675). Hover previews the flip, clicking flips and
+     locks the card ON — that card's niche picks the flow template and drives the demo call. */
+  .nichegrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; }
+  .flip { perspective:900px; background:none; border:0; padding:0; height:132px; cursor:pointer; text-align:center; font:inherit; color:inherit; }
+  .flip .turn { position:relative; display:block; width:100%; height:100%; transition:transform .5s; transform-style:preserve-3d; }
+  .flip:hover .turn, .flip:focus-visible .turn, .flip.selected .turn { transform:rotateY(180deg); }
+  .flip .face { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; border-radius:14px; border:1px solid var(--line); background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:10px; }
+  .flip .ico { font-size:26px; line-height:1; }
+  .flip .name { font-weight:700; font-size:15px; }
+  .flip .blurb { font-size:11px; color:var(--muted); line-height:1.3; }
+  .flip .back { transform:rotateY(180deg); background:#eff6ff; border-color:#93c5fd; }
+  .flip .flow { font-size:12px; font-weight:700; color:#1e40af; }
+  .flip .flows { font-size:11px; color:#1e3a8a; line-height:1.35; }
+  .flip.selected .face.front { border-color:#2563eb; }
+  .flip .pick { font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:#2563eb; font-weight:700; }
+  .picked { margin-top:12px; font-size:13px; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:8px 10px; }
 </style>
 </head>
 <body>
 <header>
   <span class="brand">MissedCall Respondr</span>
   <span class="badge">Demo · private preview</span>
-  <nav class="tabs">
-    __TABS__
-  </nav>
 </header>
 <main>
-  <h1>__VTITLE__: what one missed call turns into</h1>
-  <p class="sub">Type the last 4 digits of your phone, press call, and watch the demo line ring, go unanswered, and send the text back — on this screen.</p>
+  <h1>__HEADING__</h1>
+  <p class="sub">__LEDE__</p>
 
-  <div class="grid">
+  <section class="card" id="nicheSection">
+    <h2>1. Pick your niche</h2>
+    <p class="hint">Tap a card — it flips to show the flow template built for that niche. The text-back below and the demo call follow the niche you picked.</p>
+    <div class="nichegrid" id="nicheGrid" role="radiogroup" aria-label="Pick your niche">
+__NICHE_CARDS__
+    </div>
+    <div class="picked" id="pickedLine" aria-live="polite">__PICKED_LINE__</div>
+  </section>
+
+  <div class="grid" style="margin-top:20px">
     <section class="card">
-      <h2>1. The demo line</h2>
+      <h2>2. The demo line</h2>
       <div class="demo-number">
         <div><div class="lbl">Demo number</div><div class="num">__DEMO_NUMBER__</div></div>
         <div class="lbl">one shared line</div>
       </div>
       <label for="last4">Last 4 digits of your phone</label>
       <input id="last4" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off">
-      <label>Which text-back do you want to see?</label>
+      <label>Which text-back flow do you want to see?</label>
       <div class="tplpick" id="tplpick">__TEMPLATE_PICKS__</div>
       <button class="primary" id="callBtn">Call the demo line</button>
       <div class="err" id="err"></div>
@@ -98,8 +120,9 @@
   </div>
 
   <section class="card" style="margin-top:20px">
-    <h2>2. What it costs — two separate sides, never mixed</h2>
-    <div class="calc">
+    <h2>3. __PRICING_HEADING__</h2>
+    <div class="__CALC_CLASS__">
+<!--BEGIN saas-->
       <div class="side diy">
         <h3>SaaS — do it yourself</h3>
         <div class="big" id="diyPrice">—</div>
@@ -110,6 +133,8 @@
           __PLAN_OPTIONS__
         </select>
       </div>
+<!--END saas-->
+<!--BEGIN managed-->
       <div class="side managed">
         <h3>Managed by SwiftImpact Solutions</h3>
         <div class="big">$__MANAGED_MONTHLY__</div>
@@ -118,8 +143,19 @@
         __MANAGED_PACK__
         __MANAGED_OFFER__
       </div>
+<!--END managed-->
     </div>
+<!--BEGIN note-both-->
     <p class="muted" style="margin-top:10px">The setup fee is on the managed side only — the SaaS do-it-yourself side has no setup fee. Prices shown for the demo only — nothing is bought on this page. No card form, no checkout, no sign-up.</p>
+<!--END note-both-->
+<!--BEGIN cta-saas-->
+    <a class="primarylink" href="https://app.missedcallrespondr.com/register/">Create your account — start the do-it-yourself setup</a>
+    <p class="muted" style="margin-top:10px">Nothing is bought on this demo page: the button takes you to the normal sign-up page when you are ready.</p>
+<!--END cta-saas-->
+<!--BEGIN cta-managed-->
+    <a class="primarylink" href="https://chat.swiftimpactsolutions.com/c/sofia-e5ad4">Book your onboarding call — pick a time that suits you</a>
+    <p class="muted" style="margin-top:10px">Nothing is bought on this demo page: the button opens SwiftImpact Solutions' booking so a person walks you through onboarding on a call.</p>
+<!--END cta-managed-->
   </section>
 
   <footer>
@@ -131,18 +167,24 @@
 (function () {
   var cfg = {};
   try { cfg = JSON.parse(document.getElementById('demo-config').textContent); } catch (e) {}
-  var vertical = cfg.vertical || 'plumbers';
+  var niches = cfg.niches || [];
+  var bySlug = {};
+  niches.forEach(function (n) { bySlug[n.slug] = n; });
+  var picked = cfg.niche || cfg.vertical || (niches[0] && niches[0].slug) || '';
   var btn = document.getElementById('callBtn');
   var stateEl = document.getElementById('state');
   var thread = document.getElementById('thread');
   var errEl = document.getElementById('err');
   var last4 = document.getElementById('last4');
+  var tplpick = document.getElementById('tplpick');
+  var pickedLine = document.getElementById('pickedLine');
 
-  document.getElementById('planPick').addEventListener('change', function () {
-    var opt = this.options[this.selectedIndex];
-    document.getElementById('diyPrice').textContent = (this.value === '') ? '—' : ('$' + this.value);
-    void opt;
-  });
+  var planPick = document.getElementById('planPick');
+  if (planPick) {
+    planPick.addEventListener('change', function () {
+      document.getElementById('diyPrice').textContent = (this.value === '') ? '—' : ('$' + this.value);
+    });
+  }
 
   function showError(msg) { errEl.textContent = msg || ''; }
   function setState(text, cls) { stateEl.textContent = text; stateEl.className = 'state ' + (cls || ''); }
@@ -151,6 +193,55 @@
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) { throw new Error((j && (j.error || j.message)) || ('HTTP ' + r.status)); } return j; }); });
   }
+
+  function renderFlow(slug) {
+    var n = bySlug[slug];
+    tplpick.innerHTML = '';
+    if (!n || !n.templates || !n.templates.length) {
+      tplpick.innerHTML = '<div class="muted">No text-back template is loaded for this niche yet.</div>';
+      pickedLine.textContent = 'No flow template is loaded for ' + (n ? n.title : slug) + ' yet.';
+      return;
+    }
+    n.templates.forEach(function (t, i) {
+      var lab = document.createElement('label');
+      var inp = document.createElement('input');
+      inp.type = 'radio';
+      inp.name = 'tpl';
+      inp.value = t.id;
+      if (i === 0) { inp.checked = true; }
+      var span = document.createElement('span');
+      var b = document.createElement('b');
+      b.textContent = t.name;
+      span.appendChild(b);
+      span.appendChild(document.createElement('br'));
+      span.appendChild(document.createTextNode(t.text));
+      lab.appendChild(inp);
+      lab.appendChild(span);
+      tplpick.appendChild(lab);
+    });
+    pickedLine.textContent = n.title + ' → flow template “' + n.templates[0].name + '” (' + n.templates.length + ' flows in the library for this niche).';
+  }
+
+  function pickNiche(slug) {
+    if (!bySlug[slug]) { return; }
+    picked = slug;
+    var cards = document.querySelectorAll('.flip');
+    for (var i = 0; i < cards.length; i++) {
+      var on = cards[i].getAttribute('data-niche') === slug;
+      if (on) { cards[i].classList.add('selected'); } else { cards[i].classList.remove('selected'); }
+      cards[i].setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    renderFlow(slug);
+  }
+
+  var cards = document.querySelectorAll('.flip');
+  for (var i = 0; i < cards.length; i++) {
+    cards[i].addEventListener('click', function () { pickNiche(this.getAttribute('data-niche')); });
+    cards[i].addEventListener('keydown', function (e) {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pickNiche(this.getAttribute('data-niche')); }
+    });
+  }
+  if (picked) { pickNiche(picked); }
 
   btn.addEventListener('click', function () {
     var digits = (last4.value || '').replace(/\D/g, '');
@@ -161,7 +252,7 @@
     var pick = document.querySelector('input[name="tpl"]:checked');
     var templateId = pick ? pick.value : '';
     setState('Calling…', 'ring');
-    post('/api/v1/public/demo/call', { vertical: vertical, last4: digits, template_id: templateId })
+    post('/api/v1/public/demo/call', { vertical: picked, last4: digits, template_id: templateId })
       .then(function (res) {
         setState('Ringing…', 'ring');
         return new Promise(function (resolve) { setTimeout(function () { resolve(res); }, (res.ring_seconds || 3) * 1000); });
@@ -173,7 +264,6 @@
       .then(function (res) {
         var b = document.createElement('div');
         b.className = 'bubble';
-        b.innerHTML = '&nbsp;';
         b.textContent = res.text;
         var t = document.createElement('span');
         t.className = 'tpl';
