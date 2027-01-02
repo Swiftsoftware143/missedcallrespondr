@@ -209,6 +209,7 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     <li><a href="#contacts">Contacts</a></li>
     <li><a href="#lists">Lists</a></li>
     <li><a href="#email-branding">Email Branding</a></li>
+    <li><a href="#do-not-mail">Do Not Mail &amp; opt-outs</a></li>
     <li><a href="#team">Your team</a></li>
     <li><a href="#workspaces">Workspaces</a></li>
     <li><a href="#integrations">Integration Center</a></li>
@@ -1004,6 +1005,29 @@ html[data-theme="dark"] .meta,html[data-theme="dark"] .badge{color:#fff}
     from your account will look like in an inbox. The line under the button is the server's own answer and
     says plainly when nothing was sent &mdash; for example when the account's address is on a reserved test
     domain that cannot receive mail.
+  </p>
+
+  <h2 id="do-not-mail">Do Not Mail &amp; opt-outs</h2>
+  <p>
+    The <strong>Do Not Mail</strong> tab in the console is this workspace's own do-not-mail list. An
+    address on it receives no mail from this account: adding an address takes effect on the next
+    send, and removing one is for when the person asks to be contacted again. Every notification email
+    this app sends carries a working unsubscribe link, and one click on that link — or the mail
+    client's own one-click button — adds the address to the same list.
+  </p>
+  <p>
+    Texts have their own list: a person who refuses texting is recorded against their number at the
+    door that collected the refusal (the SMS opt-in record), and no text goes to that number again. A
+    customer who replies STOP is recorded the same way by the carrier.
+  </p>
+  <p>
+    <strong>Your opt-outs are shared with the fleet's consent service.</strong> Both lists are also
+    reported to the ConsentLayer service the other SwiftSoftware apps ask, so a person who told this
+    workspace to stop is treated as suppressed everywhere. What is not reported: a STOP or START
+    keyword the customer texted — the carrier feed already records those, and a START is a lift that
+    only the consent service's own administrator can record. If the consent service cannot be reached
+    the opt-out still works here: the report is sent in the background and a failure is logged, never
+    shown to the person.
   </p>
 
   <h2 id="team">Your team</h2>

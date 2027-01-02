@@ -687,6 +687,26 @@ html[data-theme="dark"] code{color:#fda4af}
     <li><strong>Remove</strong> &mdash; only when the person asks to be contacted again.</li>
   </ul>
 
+  <h3 id="dont-mail-consent-record">Opt-outs are recorded fleet-wide</h3>
+  <p>An opt-out recorded here is not only local. The SMS unsubscribe list and the do-not-mail list are
+  also reported to the fleet's consent service (ConsentLayer), so a person who told this workspace to
+  stop is treated as suppressed by every app that asks the same question. The operator console is
+  where those reports are explained, so the behaviour is not a surprise:</p>
+  <ul>
+    <li><strong>What is reported</strong> &mdash; an SMS number refused on this workspace's SMS opt-in
+      record (the operator door), and every do-not-mail address &mdash; added on this screen, by the
+      unsubscribe link in a mail, by the one-click button, or by the MCP door. An SMS opt-out covers
+      every purpose; an email opt-out covers the class it was recorded for (notice, bulk or
+      transactional), and a bounce or complaint covers every class.</li>
+    <li><strong>What is not</strong> &mdash; a STOP or START keyword a customer texted. The carrier feed
+      already records those, so reporting them again would be a duplicate; and a START is a lift, which
+      only the consent service's own administrator can record with evidence. Removing an address from
+      this list also does not lift a suppression elsewhere.</li>
+    <li><strong>When the consent service cannot be reached</strong> the opt-out still takes effect here.
+      The report is sent in the background with a short timeout and at most two retries; a failure is
+      logged, never shown to the person, and never blocks their opt-out.</li>
+  </ul>
+
   <h2 id="workspaces-the-top-bar-switcher">Workspaces &mdash; the top-bar switcher</h2>
   <p>One person may belong to more than one company. The switcher at the top of the console lists every
   workspace that person can enter; choosing one reloads the console into it. Everything on the screen

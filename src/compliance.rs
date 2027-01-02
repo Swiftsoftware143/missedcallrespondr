@@ -202,19 +202,27 @@ pub async fn suppress(
     reason: &str,
     source: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let addr = normalise(address);
+    // RETURNING so the sender-side push to ConsentLayer (kanban t_962bd987) has the row's own id and
+    // created_at: the id is the idempotency anchor (a re-added suppression after a DELETE is a NEW
+    // row, hence a new event), and created_at is the moment of the opt-out.
+    let row: (Uuid, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
         "INSERT INTO email_suppressions (tenant_id, address, mail_class, reason, source)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (tenant_id, address, mail_class) DO UPDATE
-            SET reason = EXCLUDED.reason, source = EXCLUDED.source, updated_at = now()",
+            SET reason = EXCLUDED.reason, source = EXCLUDED.source, updated_at = now()
+         RETURNING id, created_at",
     )
     .bind(tenant_id)
-    .bind(normalise(address))
+    .bind(&addr)
     .bind(mail_class)
     .bind(reason)
     .bind(source)
-    .execute(db)
+    .fetch_one(db)
     .await?;
+    crate::consent_push::email_suppression(
+        tenant_id, &addr, mail_class, reason, source, row.0, row.1,
+    );
     Ok(())
 }
 

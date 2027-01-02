@@ -521,6 +521,36 @@ each Twilio number's Voice webhook AND Status callback to
 configured automatically). Inbound calls and texts are verified against the Twilio
 `X-Twilio-Signature` header, so the Auth Token must be the account's real token.
 
+## ConsentLayer sender-side opt-out push (kanban t_962987)
+
+`src/consent_push.rs` reports this app's OWN opt-outs to ConsentLayer as suppression events, after
+the local row is committed and off the request path (spawned task, 3 s timeout, at most 2 retries on
+5xx / `retryable: true`, 4xx logged and never retried). Env only, never code:
+`CONSENT_LAYER_URL` + `CONSENT_LAYER_PUSH_TOKEN` (the `system_integration` credential whose
+`source_system` is `missedcall_respondr`, pilot tenant `01a2d2a4-34dc-7684-9d6d-76635726d0b9` until
+the product tenant lands) — both live in `/opt/swift/secure/consent-push-missedcall.env`, added to
+the compose `env_file` list; either unset turns the push off with one log line.
+
+- **SMS unsubscribe list** — `sms_suppression` written with `reason = 'manual'` at
+  `POST /api/v1/sms/opt-in` (`opt_in: false`, `src/handlers/sms_handler.rs`). Body: phone
+  `"+" + phone_normalized`, `channel: sms`, `purpose: null` (every purpose), `action: suppressed`,
+  `reason: opt_out`, actor `respondr_unsubscribe_list`, idempotency key
+  `missedcall_respondr:sms-suppression:<tenant_id>:<phone_normalized>:<first_opt_out_at>`. The row's
+  `first_opt_out_at` is the anchor and a fresh opt-out after a lift gets a new one (the ON CONFLICT
+  updates it when `opted_out` was false).
+- **NEVER a Telnyx STOP/START keyword.** A verified inbound text is already relayed to ConsentLayer
+  `/webhooks/texts/missedcall` (`consent_relay.rs`); a START is a lift and only a ConsentLayer admin
+  may record one. The push is gated on `reason = 'manual'`.
+- **Email do-not-mail list** — `email_suppressions` written by `compliance::suppress` (unsubscribe
+  link, one-click POST, operator screen) and by the MCP `create_suppression` door. Body: `channel:
+  email`, purpose from the class (`notification` → `service`, `bulk` → `marketing`, `transactional`
+  → `transactional`, `all` → null), `action: revoked`, `reason: opt_out` (bounce / complaint only
+  for those reasons, and those block every class), idempotency key
+  `missedcall_respondr:email-suppression:<tenant_id>:<address>:<mail_class>:<row_id>` (the row id is
+  the anchor — a re-added suppression after a DELETE is a new row, hence a new event).
+- **Skipped on purpose:** `compliance_events.rs` (the Mailgun webhook) writes its rows with
+  `source = 'provider_event'` and is never pushed — the provider feed already records it.
+
 ## Response Rules (the call-path evaluator)
 
 `response_rules` (kanban t_31f9cf38) is **evaluated**, not just stored. Before this change it was

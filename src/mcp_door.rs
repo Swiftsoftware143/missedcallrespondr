@@ -2184,13 +2184,25 @@ pub fn registry(pool: PgPool) -> Registry {
                             sqlx::query_scalar::<_, String>(SQL_CREATE_SUPPRESSION)
                                 .bind(id)
                                 .bind(tenant)
-                                .bind(address)
-                                .bind(mail_class)
-                                .bind(reason)
+                                .bind(&address)
+                                .bind(&mail_class)
+                                .bind(&reason)
                                 .fetch_optional(&pool)
                                 .await,
                             "create suppression",
                         )?;
+                        // This door writes `email_suppressions` directly, so it pushes the row to
+                        // ConsentLayer itself (kanban t_962bd987) — same event the REST/console door
+                        // sends, anchored on the row id so a replay is one event.
+                        crate::consent_push::email_suppression(
+                            tenant,
+                            &address,
+                            mail_class.as_deref().unwrap_or("notification"),
+                            reason.as_deref().unwrap_or(""),
+                            "mcp",
+                            Uuid::parse_str(&new_id).unwrap_or(id),
+                            chrono::Utc::now(),
+                        );
                         Ok(json!({ "id": new_id }))
                     })
                 }

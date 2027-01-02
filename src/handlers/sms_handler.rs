@@ -508,16 +508,28 @@ pub async fn post_opt_in(
     // for the `manual` door (an operator recording a signed form), never for a self-serve form: a
     // person who replied STOP must text START themselves.
     if !opt_in {
-        sqlx::query(
+        // `first_opt_out_at` is the moment of THIS opt-out, the same rule the STOP door applies
+        // (sms.rs): a fresh row takes now(), a row already opted out keeps its stamp, and a row a
+        // manual opt-in had lifted (opted_out = false) starts a new one. It is also the idempotency
+        // anchor of the ConsentLayer push, so a re-opt-out after a lift is a NEW event.
+        let first_opt_out_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
             "INSERT INTO sms_suppression (tenant_id, phone_normalized, opted_out, reason, last_event_at)
              VALUES ($1,$2,true,'manual',now())
              ON CONFLICT (tenant_id, phone_normalized) DO UPDATE
-                SET opted_out = true, reason = 'manual', last_event_at = now()",
+                SET opted_out = true,
+                    reason = 'manual',
+                    first_opt_out_at = CASE WHEN sms_suppression.opted_out
+                                            THEN sms_suppression.first_opt_out_at ELSE now() END,
+                    last_event_at = now()
+             RETURNING first_opt_out_at",
         )
         .bind(claims.aid)
         .bind(&normalized)
-        .execute(&state.pool)
+        .fetch_one(&state.pool)
         .await?;
+        // The app-side unsubscribe-list opt-out is pushed to ConsentLayer after the row is
+        // committed; a failed push never fails the opt-out (consent_push.rs).
+        crate::consent_push::sms_opt_out(claims.aid, &normalized, "manual", first_opt_out_at);
     } else if source == "manual" {
         sqlx::query(
             "UPDATE sms_suppression SET opted_out = false, last_event_at = now()
