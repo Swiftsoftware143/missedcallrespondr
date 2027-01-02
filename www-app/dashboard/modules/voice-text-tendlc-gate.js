@@ -4,7 +4,7 @@ import { vtPanel } from './voice-text-shared.js';
 
 const TendlcGate = vtPanel({
   key: 'tendlc_gate',
-  endpoint: 'tendlc-gate',
+  endpoint: '/voice-text/tendlc-gate',
   switchKey: 'tendlc_gate',
   title: '10DLC Gate',
   blurb: 'No text leaves this workspace until the 10DLC registration is approved and the gate is switched on.',

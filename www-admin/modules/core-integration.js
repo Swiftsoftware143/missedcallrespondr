@@ -3,7 +3,7 @@
 import { h, render, html, useState, useEffect, S, API, viewState, renderApp, setRenderApp, loadMe, loadFollowUpDue, loadTicketOpen, utcIso, utcDate, utcStamp, plural, creditCell, showUpgradePrompt, PLATFORM_ADMIN_ROLES, TENANT_APP, feedbackToast, openFeedbackModal } from './core.js';
 
 const CoreIntegration = () => {
-  const st = viewState('core', { status: null, lists: [], listsErr: null, campaigns: [], checked: false, keyIn: '', busy: null, msg: null, hubSync: null, syncBusy: false, syncMsg: null, bookCals: [], bookWs: '', bookUpgrade: '', bookErr: null, bookConnected: false, bookCamp: {}, bookBusy: null, bookMsg: null });
+  const st = viewState('core', { status: null, lists: [], listsErr: null, campaigns: [], checked: false, keyIn: '', busy: null, msg: null, hubSync: null, syncBusy: false, syncMsg: null, bookCals: [], bookWs: '', bookUpgrade: '', bookErr: null, bookConnected: false, bookCamp: {}, bookBusy: null, bookMsg: null, bookConvs: [], bookConvErr: null });
   const load = async () => {
     try { const s = await API.get('/integrations/coreswift/status'); st.status = s;
       // The workspace's lead-sync switch (kanban t_92edf064): the same document every capture door
@@ -25,12 +25,22 @@ const CoreIntegration = () => {
        owner's external calendar is mirrored; when it is not, an opening can be double-booked, so the
        option says so instead of quietly promising a time. */
     try {
-      const b = await API.get('/booking/workspace');
-      const cat = (b && b.catalogue) || {};
-      st.bookCals = cat.calendars || []; st.bookConnected = !!cat.connected;
-      st.bookErr = cat.error || null; st.bookUpgrade = cat.upgrade_hint || '';
-      st.bookWs = (b && b.calendar && b.calendar.calendar_id) || '';
+      /* The catalogue has its OWN read (`GET /booking/calendars`); the picker used to take the copy
+         embedded in /booking/workspace, so the standalone route had no caller (ui-coverage
+         t_6c8ae42d). The screen now loads the catalogue from its own endpoint and the saved
+         default from /booking/workspace. */
+      const cl = await API.get('/booking/calendars');
+      st.bookCals = (cl && cl.calendars) || []; st.bookConnected = !!(cl && cl.connected);
+      st.bookErr = (cl && cl.error) || null; st.bookUpgrade = (cl && cl.upgrade_hint) || '';
     } catch(e) { st.bookCals = []; st.bookConnected = false; st.bookErr = (e && e.message) || 'Could not load the CoreSwift calendar list.'; }
+    try {
+      const b = await API.get('/booking/workspace');
+      st.bookWs = (b && b.calendar && b.calendar.calendar_id) || '';
+    } catch(e) { st.bookWs = ''; }
+    /* The "Booked / Scheduled" audit trail (GET /booking/conversations): what day was asked for,
+       the slots offered, and the CoreSwift booking once one was recorded. */
+    try { const cv = await API.get('/booking/conversations'); st.bookConvs = (cv && cv.conversations) || []; st.bookConvErr = null; }
+    catch(e) { st.bookConvs = []; st.bookConvErr = (e && e.message) || 'Could not load the booking conversations.'; }
     /* Each campaign may target a different service's calendar, so the current choice is read per
        campaign rather than inferred from the workspace default. */
     st.bookCamp = {};
@@ -194,6 +204,17 @@ const CoreIntegration = () => {
           <td><button class="btn btn-sm btn-outline" id=${'booking-cam-save-' + c.id} disabled=${st.bookBusy === 'c' + c.id} onClick=${() => saveCampaignCal(c.id)}>${st.bookBusy === 'c' + c.id ? 'Saving...' : 'Save'}</button></td>
         </tr>`)}</tbody></table>
       </div>` : ''}
+    </div>
+    <div class="card" id="booked-conversations-card">
+      <h3 class="font-semibold mb-2">Booked conversations — the booking audit trail</h3>
+      <p class="text-sm text-gray-500 mb-2">What each texted conversation asked for, the openings it was offered, and the CoreSwift booking once one was recorded. Numbers are masked to the last four digits.</p>
+      ${st.bookConvErr ? html`<p class="text-sm text-amber-700">${st.bookConvErr}</p>`
+        : (st.bookConvs || []).length === 0 ? html`<p class="text-sm text-gray-400">No booking conversations yet.</p>`
+        : html`<table class="table" id="booked-conversations-table"><thead><tr><th>Phone</th><th>State</th><th>Calendar</th><th>Asked for</th><th>Offered</th><th>Booked</th><th>Updated</th></tr></thead><tbody>${(st.bookConvs || []).map(c => html`<tr>
+          <td>${c.phone || '-'}</td><td>${c.state || '-'}</td><td>${c.calendar_slug || '-'}</td><td>${c.requested_date || '-'}</td>
+          <td class="text-gray-500">${Array.isArray(c.offered) ? c.offered.join(', ') : (c.offered || '-')}</td>
+          <td>${c.booked_start || '-'}</td><td class="text-gray-500">${c.updated_at ? String(c.updated_at).slice(0, 19).replace('T', ' ') : '-'}</td>
+        </tr>`)}</tbody></table>`}
     </div>
     <div class="card">
       <h3 class="font-semibold mb-2">Campaign → CoreSwift List</h3>

@@ -4,7 +4,7 @@ import { vtPanel } from './voice-text-shared.js';
 
 const ThreadBooking = vtPanel({
   key: 'thread_booking',
-  endpoint: 'thread-booking',
+  endpoint: '/voice-text/thread-booking',
   title: 'Thread Booking',
   blurb: 'Offers numbered appointment slots inside the text thread; replying with a number books it. The offer lasts 30 minutes.',
   fields: [['offer_minutes', 'Offer lasts (min)']],

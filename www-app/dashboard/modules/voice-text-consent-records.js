@@ -4,13 +4,16 @@ import { vtPanel } from './voice-text-shared.js';
 
 const ConsentRecords = vtPanel({
   key: 'consent_records',
-  endpoint: 'consent',
+  endpoint: '/voice-text/consent',
   title: 'Consent Records',
   blurb: 'Append-only consent log per phone and channel, never deleted. STOP is honored across the whole workspace. The CSV export is GET /api/v1/voice-text/consent.csv.',
   fields: [['on', 'Capability on'], ['count', 'Records']],
+  downloads: [
+    { label: 'Export the consent log as CSV', button: 'Download CSV', path: '/voice-text/consent.csv', filename: 'consent-log.csv', ok: 'Consent log downloaded.' }
+  ],
   actions: [
   {
-    label: 'Record consent', button: 'Record', method: 'POST', path: 'consent', ok: 'Consent recorded.',
+    label: 'Record consent', button: 'Record', method: 'POST', path: '/voice-text/consent', ok: 'Consent recorded.',
     fields: [{name: 'phone', label: 'Phone', placeholder: '+15551234567'}, {name: 'channel', label: 'Channel (sms or voice)', placeholder: 'sms'}]
   }
   ],

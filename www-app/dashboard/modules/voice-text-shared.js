@@ -52,14 +52,19 @@ export const VT_NAV = [
 
 /**
  * One capability panel. `def` = { key, endpoint, title, blurb, fields: [[dataKey, label]],
- * switchKey?, action?: { label, button, method, path, fields: [{name, label, placeholder}], ok } }.
+ * switchKey?, actions?: [{ label, button, method, path, fields: [{name, label, placeholder}], ok }],
+ * downloads?: [{ label, button, path, filename, ok }] }.
+ * `endpoint` and every action `path` / download `path` is the FULL path under /api/v1
+ * ('/voice-text/<name>'), so the panel that owns a route names it as a path literal.
  */
 export function vtPanel(def) {
   const Comp = () => {
     const st = viewState('vt_' + def.key, { data: null, loaded: false, error: null, msg: null, busy: false, form: {}, use: undefined });
     const load = async () => {
       st.error = null;
-      try { st.data = await API.get('/voice-text/' + def.endpoint); }
+      // `def.endpoint` is the FULL path under /api/v1 (e.g. '/voice-text/hub-link'), so the module
+      // that owns a panel names the route it calls as a path literal (ui-coverage watch, t_6c8ae42d).
+      try { st.data = await API.get(def.endpoint); }
       catch (e) { st.error = e.message; st.data = null; }
       // USE vs AVAILABILITY (Duet 01MAY9WHXG): the capability stays on and settable; use stays off
       // until the owner turns sending on. Read the gate's answer once so the panel can say so.
@@ -86,14 +91,37 @@ export function vtPanel(def) {
       try {
         const body = {};
         (a.fields || []).forEach(f => { const v = (st.form[f.name] || '').trim(); if (v) body[f.name] = v; });
-        if (a.method === 'DELETE') await API.del('/voice-text/' + a.path);
-        else if (a.method === 'PUT') await API.put('/voice-text/' + a.path, body);
-        else await API.post('/voice-text/' + a.path, body);
+        if (a.method === 'DELETE') await API.del(a.path);
+        else if (a.method === 'PUT') await API.put(a.path, body);
+        else await API.post(a.path, body);
         st.msg = a.ok || 'Saved.';
         if (a.clear !== false) st.form = {};
         st.loaded = false; await load();
       } catch (e) { st.busy = false; st.msg = 'Could not save: ' + e.message; renderApp(); }
     };
+    // A GET that returns a FILE (the consent log's CSV export). The console's API client parses
+    // every answer as JSON, so a download fetches it itself with the session bearer and hands the
+    // bytes to the browser — the CSV route is reached by a real control, not just documented.
+    const download = async (a) => {
+      if (!a) return;
+      st.busy = true; st.msg = null; renderApp();
+      try {
+        const r = await fetch(window.location.origin + '/api/v1' + a.path, { headers: { Authorization: 'Bearer ' + API.token } });
+        if (!r.ok) {
+          let m = 'Download failed (' + r.status + ')';
+          try { const d = await r.json(); if (d && (d.error || d.message)) m = d.error || d.message; } catch (e) {}
+          throw new Error(m);
+        }
+        const url = URL.createObjectURL(await r.blob());
+        const link = document.createElement('a');
+        link.href = url; link.download = a.filename || 'download.csv';
+        document.body.appendChild(link); link.click(); link.remove();
+        URL.revokeObjectURL(url);
+        st.msg = a.ok || 'Downloaded.';
+      } catch (e) { st.msg = 'Could not download: ' + e.message; }
+      st.busy = false; renderApp();
+    };
+    const dl = def.downloads || [];
     return html`<div>
       <div class="flex items-center justify-between mb-4" style="flex-wrap:wrap;gap:8px">
         <h2 class="text-xl font-bold">${def.title}</h2>
@@ -117,6 +145,10 @@ export function vtPanel(def) {
         <div class="text-sm font-medium mb-2">${a.label}</div>
         ${(a.fields || []).map(f => html`<input class="input mb-2" id="vt-${def.key}-${f.name}" placeholder=${f.placeholder || f.label} value=${st.form[f.name] || ''} onInput=${e => { st.form[f.name] = e.target.value; }} />`)}
         <button type="button" class="btn btn-sm" id="vt-run-${def.key}-${a.method}" disabled=${st.busy} onClick=${() => run(a)}>${a.button || a.label}</button>
+      </div>`)}
+      ${dl.map(a => html`<div class="card" id="vt-download-${def.key}">
+        <div class="text-sm font-medium mb-2">${a.label}</div>
+        <button type="button" class="btn btn-sm" id="vt-download-run-${def.key}" disabled=${st.busy} onClick=${() => download(a)}>${a.button || a.label}</button>
       </div>`)}
     </div>`;
   };

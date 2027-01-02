@@ -4,7 +4,7 @@ import { vtPanel } from './voice-text-shared.js';
 
 const VoiceReceptionist = vtPanel({
   key: 'voice_receptionist',
-  endpoint: 'voice-receptionist',
+  endpoint: '/voice-text/voice-receptionist',
   title: 'Voice Receptionist',
   blurb: 'Answers a call the owner could not pick up: says it is an automated assistant, answers from the business knowledge, books a slot or takes a message. Off by default.',
   fields: [['business_name', 'Business name'], ['timezone', 'Time zone'], ['sending_number', 'Sending number'], ['max_turns', 'Max turns'], ['after_hours_only', 'After hours only'], ['knowledge', 'Business knowledge']],

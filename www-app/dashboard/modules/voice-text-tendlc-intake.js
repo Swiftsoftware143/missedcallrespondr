@@ -4,7 +4,7 @@ import { vtPanel } from './voice-text-shared.js';
 
 const TendlcIntake = vtPanel({
   key: 'tendlc_intake',
-  endpoint: 'tendlc',
+  endpoint: '/voice-text/tendlc',
   switchKey: 'tendlc_intake',
   title: '10DLC Intake',
   blurb: 'The carrier registration intake: legal name, entity, address and opt-in wording, checked for the usual carrier rejections before saving. The business tax id never leaves the store through this screen.',

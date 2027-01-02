@@ -38,6 +38,10 @@ const SmsCompliance = () => {
     opt_in_proof_url: '', provider: 'telnyx', sample_messages: ''
   });
   const [quiet, setQuiet] = useState({ start: 9, end: 20, timezone: '' });
+  // The carrier's own verdict on the 10DLC registration (platform admin only —
+  // PUT /sms/registration/verdict). A tenant cannot verify itself.
+  const [verdict, setVerdict] = useState({ brand_status: 'VERIFIED', brand_score: '', daily_cap: '', rejection_reason: '' });
+  const [verdictBusy, setVerdictBusy] = useState(false);
 
   const load = () => {
     setError(null);
@@ -81,6 +85,17 @@ const SmsCompliance = () => {
     API.put('/sms/quiet-hours', quiet)
       .then(() => { setNotice('Quiet hours saved.'); load(); })
       .catch((e) => setError(e.message));
+  };
+
+  const applyVerdict = () => {
+    setError(null); setNotice(null); setVerdictBusy(true);
+    const body = { brand_status: verdict.brand_status };
+    if (String(verdict.brand_score).trim() !== '') body.brand_score = Number(verdict.brand_score);
+    if (String(verdict.daily_cap).trim() !== '') body.daily_cap = Number(verdict.daily_cap);
+    if (String(verdict.rejection_reason).trim() !== '') body.rejection_reason = String(verdict.rejection_reason).trim();
+    API.put('/sms/registration/verdict', body)
+      .then((d) => { setVerdictBusy(false); setNotice('Carrier verdict applied: ' + ((d && d.brand_status) || body.brand_status) + '.'); load(); })
+      .catch((e) => { setVerdictBusy(false); setError(e.message); });
   };
 
   if (!status) return html`<div class="card" style="padding:16px">${error ? html`<div style="color:var(--danger)">${error}</div>` : 'Loading SMS compliance…'}</div>`;
@@ -147,6 +162,24 @@ const SmsCompliance = () => {
       </div>
       <div style="margin-top:12px">
         <button type="button" data-reg-submit disabled=${status.registration.brand_status === 'VERIFIED'} onClick=${submit} style="padding:9px 16px;background:var(--accent);color:#fff;border:0;border-radius:8px;cursor:pointer;opacity:${status.registration.brand_status === 'VERIFIED' ? '.5' : '1'}">Submit for review</button>
+      </div>
+    <//>
+
+    <${Card} title="Carrier verdict (platform admin)">
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:10px">
+        The carrier's own verdict on this workspace's 10DLC registration. Only a platform administrator can
+        apply it — a tenant cannot verify itself. The brand status above changes only through this door.
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label style="font-size:13px">Carrier verdict<br/><select data-verdict-status value=${verdict.brand_status} onChange=${(e) => setVerdict({ ...verdict, brand_status: e.target.value })} style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px">
+          <option value="VERIFIED">VERIFIED</option><option value="REJECTED">REJECTED</option><option value="PENDING">PENDING</option><option value="UNVERIFIED">UNVERIFIED</option>
+        </select></label>
+        <label style="font-size:13px">Brand score (optional)<br/><input data-verdict-score type="number" value=${verdict.brand_score} placeholder="e.g. 78" onInput=${(e) => setVerdict({ ...verdict, brand_score: e.target.value })} style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px"/></label>
+        <label style="font-size:13px">Daily cap (optional)<br/><input data-verdict-cap type="number" value=${verdict.daily_cap} placeholder="messages per day" onInput=${(e) => setVerdict({ ...verdict, daily_cap: e.target.value })} style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px"/></label>
+        <label style="font-size:13px">Rejection reason (optional)<br/><input data-verdict-reason value=${verdict.rejection_reason} placeholder="what the carrier said" onInput=${(e) => setVerdict({ ...verdict, rejection_reason: e.target.value })} style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px"/></label>
+      </div>
+      <div style="margin-top:12px">
+        <button type="button" data-verdict-apply disabled=${verdictBusy} onClick=${applyVerdict} style="padding:9px 16px;background:var(--accent);color:#fff;border:0;border-radius:8px;cursor:pointer">Apply verdict</button>
       </div>
     <//>
 

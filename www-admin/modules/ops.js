@@ -930,7 +930,7 @@ const ImpersonateTenants = () => {
    generic failure. The button is inert until a row is picked and is armed with the count. */
 
 const TenantsScreen = () => {
-  const st = viewState('tenants', { list: null, err: null, picked: {}, busy: null, msg: null, ok: true, plans: [], showProbes: false, showPortfolio: false, sms: null });
+  const st = viewState('tenants', { list: null, err: null, picked: {}, busy: null, msg: null, ok: true, plans: [], showProbes: false, showPortfolio: false, sms: null, smsMsg: null, smsBusy: false });
   // PROBE VISIBILITY (cron 2026-10-25). `list_all_tenants` holds harness-tagged workspaces back
   // unless the caller passes `?include_probe=1` (it binds exactly that bool; `~* '^CNRY'` rows stay
   // visible because the nightly canary is the proof the sweep works). This console never sent the
@@ -964,6 +964,20 @@ const TenantsScreen = () => {
     st.busy = null; renderApp();
   };
   const reload = async () => { st.busy = 'list'; st.picked = {}; st.msg = null; renderApp(); await load(); };
+  /* POST /admin/sms/credits/run-grants — apply this month's plan grant for every workspace now.
+     The grant is lazy and catches up on its own, so this is the operator's "run it now" control
+     instead of the route being reachable only with a curl (ui-coverage t_6c8ae42d). Idempotent. */
+  const runGrants = async () => {
+    st.smsBusy = true; st.smsMsg = null; renderApp();
+    try {
+      const r = await API.post('/admin/sms/credits/run-grants', {});
+      st.smsMsg = { ok: !!(r && r.success), text: (r && r.period ? r.period + ': ' : '') + (r && r.accounts_with_a_grant !== undefined
+        ? r.credits_added + ' credit(s) granted across ' + r.accounts_with_a_grant + ' workspace(s), ' + r.accounts_skipped_no_grant + ' skipped'
+        : 'Grant run finished') + (r && (r.failures || []).length ? ' — ' + r.failures.length + ' failure(s): ' + r.failures.slice(0, 3).join('; ') : '') };
+      await load();
+    } catch (e) { st.smsMsg = { ok: false, text: 'Could not run the grant: ' + ((e && e.message) || 'unknown error') }; }
+    st.smsBusy = false; renderApp();
+  };
   // ── THE LIST AS A FILE (cron `default`, 2026-11-20) ──────────────────────────────────────────
   // The workspace list is the one table an operator takes OUT of the product — to follow up on a
   // signup, to check who sits on which plan, or to hand the books a list. `/admin/tenants/export`
@@ -1171,8 +1185,12 @@ const TenantsScreen = () => {
     ${st.sms && html`<div class="mb-3" data-tenants="sms-balances">
       <div class="flex items-center justify-between mb-1">
         <h3 class="text-sm font-bold text-gray-800">💬 Text-credit balances</h3>
-        <span class="text-xs ${st.sms.accounts_below_threshold > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'}" data-sms-below-count=${st.sms.accounts_below_threshold}>${st.sms.accounts_below_threshold} workspace(s) below their low-balance threshold</span>
+        <div class="flex items-center gap-2">
+          <span class="text-xs ${st.sms.accounts_below_threshold > 0 ? 'text-red-600 font-semibold' : 'text-gray-500'}" data-sms-below-count=${st.sms.accounts_below_threshold}>${st.sms.accounts_below_threshold} workspace(s) below their low-balance threshold</span>
+          <button class="btn btn-sm btn-outline" data-sms="run-grants" disabled=${st.smsBusy ? true : false} onClick=${runGrants}>${st.smsBusy ? '...' : "Run this month's grant"}</button>
+        </div>
       </div>
+      ${st.smsMsg && html`<div class="text-xs mb-1 ${st.smsMsg.ok ? 'text-green-700' : 'text-red-600'}" data-sms="grants-msg">${st.smsMsg.text}</div>`}
       <div class="overflow-auto" style="max-height:220px"><table class="table" id="smsBalancesTable" data-tenants="sms-balances-table">
         <thead><tr><th>Workspace</th><th>Mode</th><th>Balance</th><th>Alert threshold</th><th>Status</th><th>Owner</th></tr></thead>
         <tbody>${(st.sms.accounts || []).map(a => html`<tr data-sms-account=${a.slug || ''} data-below-threshold=${a.below_threshold ? 'yes' : 'no'}>

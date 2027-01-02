@@ -4,7 +4,7 @@ import { vtPanel } from './voice-text-shared.js';
 
 const LeadFinder = vtPanel({
   key: 'lead_finder',
-  endpoint: 'lead-finder',
+  endpoint: '/voice-text/lead-finder',
   title: 'Lead Finder',
   blurb: 'Texts the missed caller, asks the qualifying questions and scores the lead. Only people who called are ever texted, and nothing is sent to a landline.',
   fields: [['hot_lead_threshold', 'Hot-lead threshold'], ['leads_captured', 'Leads captured']],
