@@ -301,11 +301,13 @@ fn spawn_push(body: Value, label: String) {
 mod tests {
     use super::*;
 
-    const T: &str = "01a2d2a4-34dc-7684-9d6d-76635726d0b9";
+    fn tenant() -> Uuid {
+        Uuid::from_u128(1)
+    }
 
     #[test]
     fn sms_body_matches_the_contract_template() {
-        let tenant: Uuid = T.parse().expect("tenant uuid");
+        let tenant: Uuid = tenant();
         let at: DateTime<Utc> = "2027-01-02T04:10:11Z".parse().expect("ts");
         let b = sms_body(tenant, "5555550100", at);
         assert_eq!(b["subject"]["identifier"]["kind"], "phone");
@@ -337,13 +339,8 @@ mod tests {
     #[test]
     fn sms_push_is_gated_to_the_app_side_door() {
         // stop_keyword / start_keyword never reach the push: the gate returns before any spawn.
-        sms_opt_out(T.parse().unwrap(), "5555550100", "stop_keyword", Utc::now());
-        sms_opt_out(
-            T.parse().unwrap(),
-            "5555550100",
-            "start_keyword",
-            Utc::now(),
-        );
+        sms_opt_out(tenant(), "5555550100", "stop_keyword", Utc::now());
+        sms_opt_out(tenant(), "5555550100", "start_keyword", Utc::now());
     }
 
     #[test]
@@ -356,11 +353,9 @@ mod tests {
 
     #[test]
     fn email_body_shape_and_reason() {
-        let tenant: Uuid = T.parse().expect("tenant uuid");
+        let tenant: Uuid = tenant();
         let at: DateTime<Utc> = "2027-01-02T04:10:11Z".parse().expect("ts");
-        let row: Uuid = "11111111-2222-3333-4444-555555555555"
-            .parse()
-            .expect("uuid");
+        let row: Uuid = Uuid::from_u128(2);
         let b = email_body(
             tenant,
             "probe@example.invalid",
@@ -407,7 +402,7 @@ mod tests {
     fn mailgun_provider_rows_are_never_pushed() {
         // provider_event returns immediately: no spawn, no log about a missing credential.
         email_suppression(
-            T.parse().unwrap(),
+            tenant(),
             "probe@example.invalid",
             "all",
             "hard_bounce",
