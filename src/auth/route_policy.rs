@@ -819,11 +819,16 @@ mod tests {
         // `/demo/:vertical`, its three PUBLIC model calls (`/api/v1/public/demo/line`, `/call`,
         // `/call/:id/miss`, PUBLIC_ROUTES 22 -> 25) and the admin switch
         // `GET|PUT /api/v1/admin/demo-line`. Five new `.route` literals, all distinct.
-        assert_eq!(lits.len(), 199, "mounted .route entries");
+        // 199 -> 198 on 2027-01-01 (kanban t_6c8ae42d): the dead failed-mail signup door
+        // `POST /api/v1/auth/initial-password` removed — signup stopped returning a session on
+        // 2026-12-14, so no token could carry the `pwd_minted` claim the handler demanded and the
+        // ui-coverage watch surfaced it as a route with no caller. One PROTECTED literal fewer:
+        // PUBLIC_ROUTES and INTERNAL_ROUTES are untouched.
+        assert_eq!(lits.len(), 198, "mounted .route entries");
         let mut uniq: Vec<&str> = lits.clone();
         uniq.sort_unstable();
         uniq.dedup();
-        assert_eq!(uniq.len(), 199, "distinct mounted paths");
+        assert_eq!(uniq.len(), 198, "distinct mounted paths");
         // The MCP door is a Router mounted as a SERVICE, so it never appears in the `.route(` scan
         // above. Counted here instead, so a second door (or a moved one) cannot appear unnoticed.
         // Added 2026-11-24 (kanban t_9e143c06): `/mcp` is the app's own read-only MCP door.

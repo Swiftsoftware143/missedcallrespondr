@@ -654,7 +654,7 @@ pub async fn list_queue(
 //
 // Declared HERE, not in `src/routes.rs`, for the same reason the SendGrid receiver
 // (`private_email::webhook_handler`) and the personal API-key router are: `src/auth/route_policy.rs`
-// pins the exact `.route("…")` literal census of the one routing file, so a module declares its own
+// pins the exact `.route(...)` literal census of the one routing file, so a module declares its own
 // routes and `routes.rs` names only the prefix it is nested under. The prefix is
 // `/api/v1/sms` (see `protected_routes`), which is where every sibling app and the console call.
 // ------------------------------------------------------------------------------------------------

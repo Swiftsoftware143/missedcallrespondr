@@ -261,7 +261,7 @@ pub async fn impersonate(
         aid: target_tenant_id,
         role: "impersonated".to_string(),
         // An impersonation session is not a signup door: it may never claim the minted-password
-        // privilege that `set_initial_password` accepts.
+        // privilege (the `pwd_minted` claim, since the door that accepted it was removed 2027-01-01).
         pwd_minted: false,
         exp: now + 900,
         iat: now,

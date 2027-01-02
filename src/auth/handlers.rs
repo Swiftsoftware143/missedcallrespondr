@@ -45,9 +45,8 @@ async fn keep_or_default_wsid(
 }
 use crate::{
     config::{
-        AuthResponse, ChangePasswordRequest, Claims, ForgotPasswordRequest, InitialPasswordRequest,
-        LoginRequest, MeResponse, RegisterRequest, ResetPasswordRequest, TeamMember,
-        TeamMemberResponse,
+        AuthResponse, ChangePasswordRequest, Claims, ForgotPasswordRequest, LoginRequest,
+        MeResponse, RegisterRequest, ResetPasswordRequest, TeamMember, TeamMemberResponse,
     },
     error::AppError,
     security::email_addr,
@@ -822,66 +821,6 @@ pub async fn logout_all(
         "message": "Every other device has been signed out. This one stays signed in.",
         "token": token,
     })))
-}
-
-/// `POST /api/v1/auth/initial-password` — `{password}`.
-///
-/// THE DOOR FOR A CUSTOMER WHOSE FIRST PASSWORD NEVER ARRIVED. `register` mints the first password
-/// and mails it; when that send fails the account exists but nobody can sign into it, and the signup
-/// page used to send the customer to a reset-code email that would fail for the same reason. This
-/// endpoint lets that ONE session — the token `register` returned, whose claim `pwd_minted` says
-/// "a password was minted and was not delivered" — choose a password directly.
-///
-/// Refused for every other credential: a `login` token and an impersonation token carry
-/// `pwd_minted: false`, so a session that already PROVES knowledge of a password can never replace
-/// it without `change_password`'s current-password check.
-///
-/// On success the hash is written AND `sessions_valid_from` moves to now — which invalidates the very
-/// token used here, so the claim cannot be replayed, and ends every session minted before this
-/// moment. Answers `{"status":"ok"}`; the page then sends the customer to sign in with it.
-pub async fn set_initial_password(
-    Extension(claims): Extension<Claims>,
-    State(state): State<AppState>,
-    Json(req): Json<InitialPasswordRequest>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    if !claims.pwd_minted {
-        return Err(AppError::Unauthorized(
-            "This session may not set a password without the current one".into(),
-        ));
-    }
-    if req.password.len() < 8 {
-        return Err(AppError::BadRequest(
-            "Password must be at least 8 characters".into(),
-        ));
-    }
-
-    let new_hash = hash_password(&req.password).map_err(|e| AppError::Internal(e.to_string()))?;
-    // `AND password_undelivered` is the whole safety of this door: it can be used exactly ONCE per
-    // account, and only while the minted first password was never delivered. Measured live
-    // 2026-10-27: with the JWT claim alone, a second call in the same second passed the
-    // `sessions_valid_from` comparison and silently REPLACED the password the first call had set.
-    let updated = sqlx::query(
-        "UPDATE users SET password_hash = $1, password_undelivered = false, \
-                sessions_valid_from = NOW(), \
-                email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() \
-           WHERE id = $2 AND password_undelivered",
-    )
-    .bind(&new_hash)
-    .bind(claims.sub)
-    .execute(&state.pool)
-    .await?;
-    if updated.rows_affected() == 0 {
-        return Err(AppError::Unauthorized(
-            "A password has already been set for this account. Sign in with it, or use the reset code."
-                .into(),
-        ));
-    }
-
-    tracing::info!(
-        user = %claims.sub,
-        "initial password chosen by the signup session — the minted one never reached the customer"
-    );
-    Ok(Json(serde_json::json!({"status": "ok"})))
 }
 
 /// `PUT /api/v1/auth/profile` — `{name?, username?, company?}` (programme t_2cb77960, card

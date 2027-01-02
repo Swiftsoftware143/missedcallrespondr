@@ -366,15 +366,11 @@ pub fn create_router(state: AppState, mcp: Arc<mcp_door::Door>) -> Router {
         // `auth::route_policy::PUBLIC_ROUTES`, so an anonymous caller is refused at the boundary, and
         // the handler refuses a durable API key via `claims.via_api_key`.
         .route("/api/v1/auth/erase-data", post(auth_handlers::erase_data))
-        // The door for a customer whose first password never arrived: `register` mints it and mails
-        // it, and when that send fails the account is otherwise unreachable (a reset code would fail
-        // the same way). Authenticated by the token `register` returned, and accepted ONLY while that
-        // token's `pwd_minted` claim is set — every other session carries `false`, so this can never
-        // become a password-overwrite path. See `auth_handlers::set_initial_password`.
-        .route(
-            "/api/v1/auth/initial-password",
-            post(auth_handlers::set_initial_password),
-        )
+        // The failed-mail signup door `POST /api/v1/auth/initial-password` was REMOVED on
+        // 2027-01-01 (kanban t_6c8ae42d): signup stopped returning a session on 2026-12-14 (it now
+        // mails a single-use set-password link and NO session), so no token could ever carry the
+        // `pwd_minted` claim the handler demanded — the route had no caller and refused every
+        // credential. The ui-coverage watch surfaced it as a dead endpoint; it is gone, not hidden.
         // The REQUEST half of the sign-in-address change (kanban t_0d1aa081). Authenticated on
         // purpose: it writes the SESSION's own `users` row (no path id to spoof) and only a pending
         // `email_changes` row — the address itself moves when the link mailed to the NEW address is

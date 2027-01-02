@@ -184,11 +184,12 @@ pub struct Claims {
     pub email: String,
     pub aid: uuid::Uuid,
     pub role: String,
-    /// TRUE only on the token `register` returns when it had to MINT the first password and the
-    /// mail carrying it did not leave the building. `set_initial_password` is the only handler that
-    /// accepts it, and setting the password ends the token (`sessions_valid_from`), so the claim can
-    /// never be replayed. Every other mint leaves it `false`; `#[serde(default)]` keeps tokens
-    /// issued before this field existed decodable (they were all delivered-password sessions).
+    /// Was TRUE only on the token `register` returned when it had to MINT the first password and
+    /// the mail carrying it did not leave the building; the handler that accepted it
+    /// (`set_initial_password`, POST /api/v1/auth/initial-password) was removed on 2027-01-01
+    /// (kanban t_6c8ae42d) — signup stopped returning a session on 2026-12-14 and mails a
+    /// single-use set-password link instead, so nothing mints `true` any more. The field stays so
+    /// tokens issued before this door existed stay decodable; every mint leaves it `false`.
     #[serde(default)]
     pub pwd_minted: bool,
     pub exp: usize,
@@ -367,11 +368,6 @@ pub struct MeResponse {
 pub struct ChangePasswordRequest {
     pub current_password: String,
     pub new_password: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct InitialPasswordRequest {
-    pub password: String,
 }
 
 #[derive(Debug, Deserialize)]
