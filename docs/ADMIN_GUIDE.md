@@ -532,9 +532,11 @@ the product tenant lands) — both live in `/opt/swift/secure/consent-push-misse
 the compose `env_file` list; either unset turns the push off with one log line.
 
 - **SMS unsubscribe list** — `sms_suppression` written with `reason = 'manual'` at
-  `POST /api/v1/sms/opt-in` (`opt_in: false`, `src/handlers/sms_handler.rs`). Body: phone
-  `"+" + phone_normalized`, `channel: sms`, `purpose: null` (every purpose), `action: suppressed`,
-  `reason: opt_out`, actor `respondr_unsubscribe_list`, idempotency key
+  `POST /api/v1/sms/opt-in` (`opt_in: false`, `src/handlers/sms_handler.rs`). Body: phone in E.164
+  (`sms::normalize_phone` gives the last 10 digits, so a 10-digit value is pushed as `+1<10>` — a
+  ConsentLayer `+5555550101` would be a different identity from `+15555550101`), `channel: sms`,
+  `purpose: null` (every purpose), `action: suppressed`, `reason: opt_out`, actor
+  `respondr_unsubscribe_list`, idempotency key
   `missedcall_respondr:sms-suppression:<tenant_id>:<phone_normalized>:<first_opt_out_at>`. The row's
   `first_opt_out_at` is the anchor and a fresh opt-out after a lift gets a new one (the ON CONFLICT
   updates it when `opted_out` was false).

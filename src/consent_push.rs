@@ -95,12 +95,26 @@ fn email_reason(local_reason: &str) -> &'static str {
     }
 }
 
+/// The E.164 value ConsentLayer stores for an SMS subject. This app's own `sms::normalize_phone`
+/// drops the country code and keeps the last 10 digits (NANP); ConsentLayer normalizes a bare
+/// 10-digit number to `+1<10>` (consent-domain `phone()`), so the push must carry the `+1` or the
+/// event lands on a DIFFERENT identity (`+5555550101` ≠ `+15555550101`) and the check never matches.
+fn e164(phone_normalized: &str) -> String {
+    let digits = phone_normalized.trim_start_matches('+');
+    if digits.len() == 10 {
+        format!("+1{digits}")
+    } else {
+        format!("+{digits}")
+    }
+}
+
 /// The exact body of an SMS unsubscribe-list suppression event (the contract's body template).
 fn sms_body(tenant_id: Uuid, phone_normalized: &str, first_opt_out_at: DateTime<Utc>) -> Value {
     let at = stamp(first_opt_out_at);
     let digits = phone_normalized.trim_start_matches('+');
+    let value = e164(digits);
     json!({
-        "subject": { "identifier": { "kind": "phone", "value": format!("+{digits}") } },
+        "subject": { "identifier": { "kind": "phone", "value": value } },
         "event": {
             "channel": "sms",
             "purpose": null,
@@ -295,7 +309,7 @@ mod tests {
         let at: DateTime<Utc> = "2027-01-02T04:10:11Z".parse().expect("ts");
         let b = sms_body(tenant, "5555550100", at);
         assert_eq!(b["subject"]["identifier"]["kind"], "phone");
-        assert_eq!(b["subject"]["identifier"]["value"], "+5555550100");
+        assert_eq!(b["subject"]["identifier"]["value"], "+15555550100");
         let e = &b["event"];
         assert_eq!(e["channel"], "sms");
         assert!(
